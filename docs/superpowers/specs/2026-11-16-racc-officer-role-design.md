@@ -3,7 +3,7 @@
 **Date:** 2026-11-16
 **Status:** Being built on `claude/sweet-wozniak-9fzjme`, with the owner's
 decisions in. WP0 is in (`ae37c40`, 22 Nov 2026), WP1 is in (`c7eae2c`, `4d4416f`,
-23 Nov) WP2 is in (25 Nov) and WP3 is in (`afa0935`, 26 Nov); WP4 is next. The
+23 Nov) WP2 is in (25 Nov) WP3 is in (`afa0935`, 26 Nov) and WP4 is in (`ee8af9f`, 1 Dec); WP5, the screens, is next. The
 case study removal is merged (`b6940c3`) and has been live on the demo since 22
 Nov; the lifecycle branch is not merged yet ("Before WP0"). An independent
 review read this note against the code on 22 Nov 2026. What it changed is
@@ -1099,6 +1099,30 @@ copy uses the real one).
   rewritten, and each cell that moved is read against this note's tables.
 
 ### WP4. Oversight: who holds a record, how a case ends
+
+**Done (`ee8af9f`, 1 Dec 2026).** Reviewed three ways (no blocker; the two
+majors fixed), read again; 3,876 tests pass. In the route table only the
+Officer's four oversight doors and the two new routes moved. The ISA's
+console answer is unchanged but for the no-social-worker hint, and the
+casework answer carries none of the IT data a sentinel test plants. Decided
+by the planner on the way:
+
+- **An account with no name is "Unnamed account #<id>"** in the social
+  workers list, the casework answer and Transfer's sentences
+  (`accounts.display.name_or_number`), never its address. The ISA's Records
+  filter, Social Worker field and Transfer drawer read that list, so they
+  show the label where they used to show the address; the ISA still sees
+  the address in Users. Audit-trail lines keep `display_name`.
+- **The Social Worker field refuses an archived account** as a new holder,
+  for the ISA as well, as Transfer already did. A record already held by
+  one still saves.
+- **Default l, worded:** a deactivated holder is "(inactive)", an active
+  one that is no longer a social worker "(not a social worker)".
+- **Records' `isAdmin` became `OVERSEES_CASEWORK`**, so the Officer also has
+  the social worker column and filter, Terminate and Remove duplicate there,
+  all of which the server already allows it.
+- **The casework desk screen is WP5**; its two endpoints are in.
+
 
 - `OVERSEES_CASEWORK` gains the Officer: the Social Worker field, Transfer,
   Remove duplicate, `may_close_case`. `GET /api/social-workers/` and
