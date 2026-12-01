@@ -81,7 +81,7 @@ class AddRecord(_Base):
     # OVERSEES_CASEWORK not: the Officer's shape between WP3 and WP4. Adding a
     # record is the KEEPS_RECORDS question; naming its social worker is
     # validate_social_worker's, which reads OVERSEES_CASEWORK.
-    SW_REFUSAL = "Only an administrator can move a record to another social worker."
+    SW_REFUSAL = "Only the RACC Officer or the ISA (Administrator) can move a record to another social worker."
 
     def test_a_record_keeper_who_oversees_nothing_adds_a_record_that_belongs_to_nobody(self):
         admit(self, "KEEPS_RECORDS")

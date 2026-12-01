@@ -33,7 +33,7 @@ SOCIAL_WORK = (Role.OFFICER, Role.STAFF)
 WORKS_ANY_RECORD = (Role.OFFICER,)
 
 # Chooses holders, transfers records, closes by outcome, removes a duplicate.
-OVERSEES_CASEWORK = (Role.ADMINISTRATOR,)
+OVERSEES_CASEWORK = (Role.ADMINISTRATOR, Role.OFFICER)
 
 # May be Child.social_worker.
 HOLDS_RECORDS = (Role.STAFF,)

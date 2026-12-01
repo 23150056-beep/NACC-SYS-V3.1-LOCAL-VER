@@ -575,7 +575,7 @@ class NoSocialWorkerTest(ConsoleCase):
 
         queue = self.need("no_social_worker")
         self.assertEqual(queue["count"], 1)
-        self.assertEqual(queue["hint"], "Only you can open them until a social worker is assigned")
+        self.assertEqual(queue["hint"], "Only the ISA and the RACC Officer can open them until a social worker is assigned")
         item = queue["items"][0]
         self.assertEqual(item["label"], f"C-{orphan.pk:04d} · Cara Diaz")
         self.assertEqual(item["sub"], "Foster Care · added 4 days ago")

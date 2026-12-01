@@ -25,7 +25,7 @@ export const SOCIAL_WORK = ['Officer', 'Staff'];
 export const WORKS_ANY_RECORD = ['Officer'];
 
 // Chooses holders, transfers records, closes by outcome, removes a duplicate.
-export const OVERSEES_CASEWORK = ['Administrator'];
+export const OVERSEES_CASEWORK = ['Administrator', 'Officer'];
 
 // May be Child.social_worker.
 export const HOLDS_RECORDS = ['Staff'];

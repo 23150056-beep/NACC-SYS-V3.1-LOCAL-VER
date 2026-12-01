@@ -256,3 +256,57 @@ class AdminOverviewQueryCountTest(_World):
         more = {m["kind"]: m["count"] for m in response.data["security_log_more"]}
         self.assertEqual(more["lockout"], 5)
         self.assertEqual(more["request"], 5)
+
+
+class CaseworkDeskQueryCountTest(_World):
+    """GET /api/casework/overview/ and GET /api/social-workers/ (the RACC
+    Officer's desk): what the console's records queues cost, and no more, so
+    the count does not grow with the children, the holders or the requests."""
+    CEILING = 10          # the console's is 26, with everything of IT's besides
+    WORKERS_CEILING = 1   # the list, the counts and the roles in one
+
+    def setUp(self):
+        super().setUp()
+        self.officer = User.objects.create_user(
+            email="o@x.ph", username="o@x.ph", password="pw12345678",
+            role=Role.objects.get_or_create(role_name=Role.OFFICER)[0])
+
+    def test_the_desk_does_not_grow_with_the_records(self):
+        self.add_children(2)
+        url = "/api/casework/overview/"
+        few, _ = self.count(self.officer, url)
+        self.add_children(5)
+        for i in range(4):
+            Child.objects.create(first_name="Orphan", last_name=str(i), case_type="Adoption")
+            self.make_psychologist(f"extra{i}")
+        many, response = self.count(self.officer, url)
+        self.assertEqual(few, many, "grew with the rows")
+        self.assertLessEqual(many, self.CEILING)
+        self.assertEqual(4, next(n for n in response.data["needs"]
+                                 if n["key"] == "no_social_worker")["count"])
+
+    def test_the_desk_costs_less_than_the_console(self):
+        self.add_children(2)
+        desk, _ = self.count(self.officer, "/api/casework/overview/")
+        console, _ = self.count(self.admin, "/api/admin/overview/")
+        self.assertLess(desk, console)
+
+    def test_the_social_worker_list_is_one_query_and_does_not_grow(self):
+        self.add_children(2)
+        url = "/api/social-workers/"
+        few, _ = self.count(self.officer, url)
+        self.add_children(5)
+        many, response = self.count(self.officer, url)
+        self.assertEqual(few, many, "grew with the rows")
+        self.assertLessEqual(many, self.WORKERS_CEILING)
+        listed = {r["id"]: r for r in response.data}
+        self.assertEqual(7, listed[self.staff.pk]["records"])
+
+    def test_the_list_is_one_query(self):
+        from django.test.utils import CaptureQueriesContext
+        self.add_children(1)
+        self.client.force_authenticate(self.officer)
+        self.client.get("/api/social-workers/")
+        with CaptureQueriesContext(connection) as queries:
+            self.client.get("/api/social-workers/")
+        self.assertEqual(1, len(queries), [q["sql"][:120] for q in queries])

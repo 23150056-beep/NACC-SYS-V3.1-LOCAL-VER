@@ -219,7 +219,10 @@ function TransferDrawer({ onClose, onMoved }) {
   // are counted from the very list the checklist shows, so they cannot disagree.
   const fetchLists = useCallback(async () => {
     const [users, children] = await Promise.all([
-      api.get('/users/', { params: { include_archived: 'true' } }),
+      // Who may hold a record, from the one list every screen reads
+      // (GET /social-workers/, never the user directory: the RACC Officer
+      // uses this drawer too and is not sent to IT's list).
+      api.get('/social-workers/'),
       api.get('/children/'),
     ]);
     return { users: users.data, children: children.data };
@@ -232,7 +235,7 @@ function TransferDrawer({ onClose, onMoved }) {
   useEffect(() => { load(); }, [load]);
 
   const socialWorkers = useMemo(
-    () => (lists?.users || []).filter((u) => u.role_name === 'Staff'),
+    () => (lists?.users || []).filter((u) => u.may_hold),
     [lists],
   );
   // Active records by holder.
@@ -252,19 +255,19 @@ function TransferDrawer({ onClose, onMoved }) {
   // are ever offered in To. An account that can no longer sign in comes first,
   // since that is the usual reason to be here.
   const holderPool = useMemo(
-    () => (lists?.users || []).filter((u) => u.role_name === 'Staff' || byHolder.has(u.id)),
+    () => (lists?.users || []).filter((u) => u.may_hold || byHolder.has(u.id)),
     [lists, byHolder],
   );
   const holders = useMemo(
     () => holderPool.filter((u) => byHolder.has(u.id))
-      .sort((a, b) => (a.status === 'active') - (b.status === 'active')
+      .sort((a, b) => a.active - b.active
         || byHolder.get(b.id).length - byHolder.get(a.id).length
-        || nameOf(a).localeCompare(nameOf(b))),
+        || a.name.localeCompare(b.name)),
     [holderPool, byHolder],
   );
   const receivers = useMemo(
-    () => socialWorkers.filter((u) => u.status === 'active' && String(u.id) !== from)
-      .sort((a, b) => nameOf(a).localeCompare(nameOf(b))),
+    () => socialWorkers.filter((u) => u.active && String(u.id) !== from)
+      .sort((a, b) => a.name.localeCompare(b.name)),
     [socialWorkers, from],
   );
   const records = byHolder.get(Number(from)) || [];
@@ -314,7 +317,7 @@ function TransferDrawer({ onClose, onMoved }) {
       setTicked((now) => new Set([...now].filter((id) => still.has(id))));
       if (still.size === 0) { setFrom(''); setTo(''); }
       // The one they were going to may have been deactivated in the meantime.
-      else if (!fresh.users.some((u) => String(u.id) === to && u.status === 'active')) setTo('');
+      else if (!fresh.users.some((u) => String(u.id) === to && u.may_hold)) setTo('');
     } catch {
       setLoadFailed(true);
     }
@@ -324,7 +327,7 @@ function TransferDrawer({ onClose, onMoved }) {
     if (!fromUser || !toUser || chosen.length === 0) return;
     const n = chosen.length;
     const ok = await confirm({
-      title: `Move ${num(n)} ${plural(n, 'record', 'records')} from ${nameOf(fromUser)} to ${nameOf(toUser)}?`,
+      title: `Move ${num(n)} ${plural(n, 'record', 'records')} from ${fromUser.name} to ${toUser.name}?`,
       description: 'Only who holds the records changes. Each keeps its psychologist and its appointments. The move is written to the audit trail.',
       confirmLabel: `Yes, move ${plural(n, 'it', 'them')}`,
     });
@@ -355,7 +358,7 @@ function TransferDrawer({ onClose, onMoved }) {
       setSaving(false);
     }
     refreshChildren().catch(() => {});
-    await onMoved(done, nameOf(fromUser));
+    await onMoved(done, fromUser.name);
   });
 
   const ready = !!fromUser && !!toUser && chosen.length > 0;
@@ -405,7 +408,7 @@ function TransferDrawer({ onClose, onMoved }) {
             Only who holds a record changes. Its psychologist and appointments stay with it.
             Closed records are not moved.
           </div>
-          <FormField label="From" hint={fromUser && fromUser.status !== 'active' ? 'This account is deactivated, so nobody can open these records until they are moved.' : null}>
+          <FormField label="From" hint={fromUser && !fromUser.active ? 'This account is deactivated, so nobody can open these records until they are moved.' : null}>
             <Select value={from} onChange={(e) => pickFrom(e.target.value)} disabled={saving}>
               <option value="">Choose a social worker…</option>
               {holders.map((u) => {
@@ -416,7 +419,7 @@ function TransferDrawer({ onClose, onMoved }) {
                 // the checklist counts the same records.
                 return (
                   <option key={u.id} value={u.id}>
-                    {nameOf(u)}{u.status !== 'active' ? ' (inactive)' : u.role_name !== 'Staff' ? ' (not a social worker)' : ''} — {num(n)} {plural(n, 'record', 'records')}
+                    {u.name}{!u.active ? ' (inactive)' : !u.may_hold ? ' (not a social worker)' : ''} — {num(n)} {plural(n, 'record', 'records')}
                   </option>
                 );
               })}
@@ -425,7 +428,7 @@ function TransferDrawer({ onClose, onMoved }) {
           <FormField label="To" hint="Only active social workers can take records.">
             <Select value={to} onChange={(e) => { setTo(e.target.value); setProblem(''); }} disabled={saving || !from}>
               <option value="">{from ? 'Choose a social worker…' : 'Choose who they move from first'}</option>
-              {receivers.map((u) => <option key={u.id} value={u.id}>{nameOf(u)}</option>)}
+              {receivers.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}
             </Select>
           </FormField>
 
@@ -454,7 +457,7 @@ function TransferDrawer({ onClose, onMoved }) {
               </ul>
               {capped && (
                 <div style={{ marginTop: 8, fontSize: 12, lineHeight: 1.5, color: 'var(--text-muted)' }}>
-                  {nameOf(fromUser)} holds {num(records.length)} active records and one move takes at most {num(MAX_RECORDS)}, so the first {num(MAX_RECORDS)} are ticked. Move them, then open this again for the rest.
+                  {fromUser.name} holds {num(records.length)} active records and one move takes at most {num(MAX_RECORDS)}, so the first {num(MAX_RECORDS)} are ticked. Move them, then open this again for the rest.
                 </div>
               )}
             </div>

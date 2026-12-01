@@ -256,7 +256,7 @@ export default function ChildDrawer({ child, upcoming = [], canEdit, canTerminat
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
           {/* Edit is the main action; the ones that end or undo something sit
               on the other side of the row so they are not pressed by habit.
-              Remove-duplicate is the ISA's, only for a record added by
+              Remove-duplicate is the ISA's and the RACC Officer's, only for a record added by
               mistake, and the server says whether this one may go. */}
           <span style={{ display: 'inline-flex', gap: 10, flexWrap: 'wrap' }}>
             {canTerminate && (

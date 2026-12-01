@@ -22,6 +22,25 @@ class UsesTheSystem(BasePermission):
                     and _role_name(request) in capabilities.EVERY_ROLE)
 
 
+class SeesEveryRecord(BasePermission):
+    """Signed in as a role whose scope is every record
+    (capabilities.SEES_EVERY_RECORD). A read-only question: what may be
+    DECIDED about those records is `OverseesCasework`."""
+
+    def has_permission(self, request, view):
+        return bool(request.user and request.user.is_authenticated
+                    and _role_name(request) in capabilities.SEES_EVERY_RECORD)
+
+
+class OverseesCasework(BasePermission):
+    """Chooses holders, transfers, closes by outcome, removes a duplicate and
+    reads the casework queues (capabilities.OVERSEES_CASEWORK)."""
+
+    def has_permission(self, request, view):
+        return bool(request.user and request.user.is_authenticated
+                    and _role_name(request) in capabilities.OVERSEES_CASEWORK)
+
+
 class KeepsRecords(BasePermission):
     def has_permission(self, request, view):
         return bool(request.user and request.user.is_authenticated

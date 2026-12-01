@@ -268,10 +268,11 @@ class ChildViewSet(viewsets.ModelViewSet):
     @action(detail=True, methods=["post"])
     def terminate(self, request, pk=None):
         """Archive a case with a required reason (V2). Sets the child inactive
-        and writes a TerminationRecord. Admin or assigned psychologist only."""
+        and writes a TerminationRecord. The ISA, the RACC Officer or the assigned
+        psychologist only (children/termination.py gives each their list)."""
         child = self.get_object()
         if not may_close_case(request, child):
-            return Response({"detail": "Only the assigned psychologist or an administrator can terminate this case."},
+            return Response({"detail": "Only the assigned psychologist, the RACC Officer or the ISA (Administrator) can terminate this case."},
                             status=status.HTTP_403_FORBIDDEN)
         if child.status == Child.INACTIVE:
             return Response({"detail": "This case is already inactive."},
@@ -312,7 +313,7 @@ class ChildViewSet(viewsets.ModelViewSet):
         same function (children/termination.py)."""
         child = self.get_object()
         if not may_close_case(request, child):
-            return Response({"detail": "Only the assigned psychologist or an administrator can terminate this case."},
+            return Response({"detail": "Only the assigned psychologist, the RACC Officer or the ISA (Administrator) can terminate this case."},
                             status=status.HTTP_403_FORBIDDEN)
         reasons, facts = termination.reasons_for(role_of(request), child)
         return Response({"reasons": reasons, "facts": facts})
@@ -335,7 +336,7 @@ class ChildViewSet(viewsets.ModelViewSet):
         Record (first_name, last_name, or last_name and birth_date), matched by
         the duplicate check's own rule. By id alone it stays a 404, so no
         worker can walk the ids and collect other workers' closed cases. An
-        ACTIVE case held by someone else still goes to the ISA."""
+        ACTIVE case held by someone else still goes to the RACC Officer or the ISA."""
         role = role_of(request)
         taking_over, previous = False, None
         try:
@@ -350,7 +351,7 @@ class ChildViewSet(viewsets.ModelViewSet):
                 raise
             taking_over, previous = True, child.social_worker
         if role not in capabilities.KEEPS_RECORDS:
-            return Response({"detail": "Only staff or an administrator can reopen a terminated case."},
+            return Response({"detail": "Only staff, the RACC Officer or the ISA (Administrator) can reopen a terminated case."},
                             status=status.HTTP_403_FORBIDDEN)
         if child.status != Child.INACTIVE:
             return Response({"detail": "This case is already active."},
@@ -375,7 +376,7 @@ class ChildViewSet(viewsets.ModelViewSet):
 
     @action(detail=True, methods=["post"], url_path="remove-duplicate")
     def remove_duplicate(self, request, pk=None):
-        """The ISA takes out a record that was made by mistake for a child who
+        """The ISA or the RACC Officer takes out a record that was made by mistake for a child who
         already has one (children/duplicates.py has the rule).
 
         Body: duplicate_of, the id of the record this one repeats, and
@@ -387,7 +388,7 @@ class ChildViewSet(viewsets.ModelViewSet):
         Checked before the record is looked up, so anyone else is told no
         whether or not the id exists."""
         if role_of(request) not in capabilities.OVERSEES_CASEWORK:
-            return Response({"detail": "Only the ISA (Administrator) can remove a duplicate record."},
+            return Response({"detail": "Only the RACC Officer or the ISA (Administrator) can remove a duplicate record."},
                             status=status.HTTP_403_FORBIDDEN)
         try:
             done = duplicates.remove(pk, request.data.get("duplicate_of"),
@@ -398,7 +399,7 @@ class ChildViewSet(viewsets.ModelViewSet):
 
     @action(detail=False, methods=["post"], url_path="transfer")
     def transfer_records(self, request):
-        """The ISA moves records from one social worker to another, many at a
+        """The ISA or the RACC Officer moves records from one social worker to another, many at a
         time (children/transfer.py has the rules).
 
         Body: from_social_worker, to_social_worker (account ids) and children
@@ -411,7 +412,7 @@ class ChildViewSet(viewsets.ModelViewSet):
         The role is checked before the body is read, so anyone else is told no
         whatever they send."""
         if role_of(request) not in capabilities.OVERSEES_CASEWORK:
-            return Response({"detail": "Only the ISA (Administrator) can move records between social workers."},
+            return Response({"detail": "Only the RACC Officer or the ISA (Administrator) can move records between social workers."},
                             status=status.HTTP_403_FORBIDDEN)
         try:
             done = transfer.move(request.user, *transfer.parse(request.data))
@@ -483,7 +484,7 @@ class ChildViewSet(viewsets.ModelViewSet):
         """
         role = role_of(request)
         if role not in capabilities.KEEPS_RECORDS:
-            return Response({"detail": "Staff or administrators only."},
+            return Response({"detail": "Only staff, the RACC Officer or the ISA (Administrator) can check for a duplicate."},
                             status=status.HTTP_403_FORBIDDEN)
         q = _intake_match(request.query_params.get("first_name"),
                           request.query_params.get("last_name"),

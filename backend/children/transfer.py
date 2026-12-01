@@ -3,9 +3,9 @@
 
 Each social worker keeps their own records (accounts/scoping.py), and archiving
 an account moves nothing, so a colleague who leaves or goes on long leave takes
-their caseload out of reach until the ISA moves it. Until now that was one
+their caseload out of reach until the ISA or the RACC Officer moves it. Until now that was one
 record at a time, through the record form's Social Worker field. This is the
-same move for many at once, and the ISA's alone (`POST /api/children/transfer/`).
+same move for many at once, and the ISA's and the RACC Officer's alone (`POST /api/children/transfer/`).
 
 The rules, all of them checked before anything is written:
 
@@ -45,7 +45,7 @@ from django.utils import timezone
 
 from accounts import email_notifications
 from accounts.capabilities import may_hold_records
-from accounts.display import display_name
+from accounts.display import display_name, name_or_number
 from activity.models import ActivityLog
 from children.models import Child
 from scheduling.visibility import case_ref
@@ -147,6 +147,12 @@ def _movable(row, source):
             and row["social_worker_id"] == source.pk)
 
 
+def _who(user):
+    """A person as the sentences an Officer may read name them: what was typed
+    into the account, never its email address."""
+    return name_or_number(user)
+
+
 def _why_not(row, target, holders):
     if row is None:
         return "no longer exists"
@@ -154,10 +160,10 @@ def _why_not(row, target, holders):
         return "closed"
     held = row["social_worker_id"]
     if held == target.pk:
-        return f"already with {display_name(target)}"
+        return f"already with {_who(target)}"
     if held is None:
         return "has no social worker"
-    return f"held by {display_name(holders.get(held))}"
+    return f"held by {_who(holders.get(held))}"
 
 
 def _stale(ids, rows, source, target):
@@ -175,7 +181,7 @@ def _stale(ids, rows, source, target):
     if len(problems) > NAMED_IN_A_SENTENCE:
         shown += f"; and {len(problems) - NAMED_IN_A_SENTENCE} more"
     return Refused({
-        "detail": f"These are not {display_name(source)}'s active records any more: {shown}. "
+        "detail": f"These are not {_who(source)}'s active records any more: {shown}. "
                   "Nothing was moved - check the list and try again.",
         "problems": problems}, status=409)
 
@@ -245,7 +251,7 @@ def move(by, from_id, to_id, ids):
             # the two waits for the other and then sees the result.
             target = _social_worker(to_id, "to_social_worker", lock=True)
             if target.status != User.ACTIVE:
-                raise Refused({"to_social_worker": f"{display_name(target)}'s account is not active, "
+                raise Refused({"to_social_worker": f"{_who(target)}'s account is not active, "
                                                    "so records cannot be moved to it."})
             if source.pk == target.pk:
                 raise Refused({"to_social_worker": "Choose a different social worker to move them to."})
@@ -281,5 +287,5 @@ def move(by, from_id, to_id, ids):
     # transaction that fails later mails nothing.
     email_notifications.records_transferred(target, source, len(ids), by=by)
     return {"moved": len(ids),
-            "to": {"id": target.pk, "name": display_name(target)},
+            "to": {"id": target.pk, "name": _who(target)},
             "children": [{"id": pk, "ref": case_ref(pk)} for pk in sorted(ids)]}

@@ -747,7 +747,7 @@ export default function ChildForm({ form, setForm, draftKey, psychologists, soci
                       <div key={`held-${i}`} style={{ fontSize: 13 }}>
                         A record for this child is already held by{' '}
                         <strong>{m.held_by || 'no social worker yet'}</strong>.
-                        Ask the ISA (Administrator) to transfer it to you instead of adding a second record.
+                        Ask the RACC Officer or the ISA (Administrator) to transfer it to you instead of adding a second record.
                       </div>
                     )) : (
                       <div key={m.id} style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
@@ -1040,9 +1040,9 @@ export default function ChildForm({ form, setForm, draftKey, psychologists, soci
             ) : (
               <>
                 {socialWorkers && (
-                  /* The ISA only: whose record this is. A SW's new record is
-                     theirs, and only the ISA moves one (accounts/scoping.py). */
-                  <F label="Social Worker" hint="Only this social worker, and the ISA, can see the record." style={{ marginBottom: 20 }}>
+                  /* The ISA and the RACC Officer: whose record this is. A SW's new record is
+                     theirs, and only the ISA and the RACC Officer move one (accounts/scoping.py). */
+                  <F label="Social Worker" hint="Only this social worker, the RACC Officer and the ISA can see the record." style={{ marginBottom: 20 }}>
                     <Select value={form.social_worker || ''} onChange={(e) => setForm({ ...form, social_worker: e.target.value })}>
                       <option value="">— No social worker yet —</option>
                       {socialWorkers.map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}

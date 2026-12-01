@@ -2,9 +2,9 @@
 
 The Officer sees every record - active and closed, whoever holds it, and the
 ones nobody holds - and on any of them may do what that record's social worker
-may do. It does NOT oversee casework yet (the Social Worker field, Transfer,
-closing by outcome, removing a duplicate: WP4), is never IT and never a
-psychologist.
+may do. Oversight (the Social Worker field, Transfer, closing by outcome,
+removing a duplicate) is WP4's and is tested in test_officer_oversight.py; it is
+never IT and never a psychologist.
 
 This module is the Officer's counterpart of test_own_records.py, which closes
 every door to a social worker's colleagues' records: each is OPEN to the
@@ -27,7 +27,6 @@ from clinical.models import (AgencyFormTemplate, CaseReferral, OpinionnaireInvit
 
 User = get_user_model()
 MEDIA = "/tmp/officer-records-test-media"
-SW_REFUSAL = "Only an administrator can move a record to another social worker."
 
 
 @override_settings(MEDIA_ROOT=MEDIA)
@@ -217,20 +216,24 @@ class AddAndEditTest(OfficerRecordsCase):
         self.assertIsNone(Child.objects.get(pk=res.data["id"]).social_worker)
         self.assertIsNone(res.data["social_worker"])
 
-    def test_naming_a_holder_stays_the_oversight_of_wp4(self):
+    def test_naming_a_holder_is_the_oversight_wp4_gave_the_officer(self):
         res = self.api().post(
             "/api/children/", complete(first_name="Dina", social_worker=self.editha.id),
             format="json")
-        self.assertEqual(400, res.status_code)
-        self.assertEqual([SW_REFUSAL], res.data["social_worker"])
-        self.assertFalse(Child.objects.filter(first_name="Dina").exists())
+        self.assertEqual(201, res.status_code, res.data)
+        self.assertEqual(self.editha.id, Child.objects.get(first_name="Dina").social_worker_id)
 
-    def test_the_social_worker_field_cannot_be_changed_by_an_edit_either_way(self):
-        for target in (self.editha.id, None):
+    def test_the_social_worker_field_can_be_changed_by_an_edit_and_never_to_a_non_worker(self):
+        for target in (self.editha.id, None, self.rosa.id):
             res = self.api().patch(f"/api/children/{self.ben.id}/",
                                    {"social_worker": target}, format="json")
-            self.assertEqual(400, res.status_code, res.data)
-            self.assertEqual([SW_REFUSAL], res.data["social_worker"])
+            self.assertEqual(200, res.status_code, res.data)
+            self.ben.refresh_from_db()
+            self.assertEqual(target, self.ben.social_worker_id)
+        for target in (self.officer, self.admin, self.psy):
+            res = self.api().patch(f"/api/children/{self.ben.id}/",
+                                   {"social_worker": target.id}, format="json")
+            self.assertEqual(400, res.status_code, target.email)
         # Naming the holder it has is fine: the edit form resends everything.
         same = self.api().patch(f"/api/children/{self.ben.id}/",
                                 {"social_worker": self.rosa.id, "medical_notes": "ok"},
@@ -395,22 +398,13 @@ class WhatStaysShutTest(OfficerRecordsCase):
         remark.refresh_from_db()
         self.assertEqual("x", remark.text)
 
-    def test_no_transfer_terminate_closure_reasons_or_remove_duplicate(self):
+    def test_closing_is_by_case_outcome_and_never_a_clinical_reason(self):
         client = self.api()
-        self.assertEqual(403, client.post("/api/children/transfer/", {
-            "from_social_worker": self.rosa.id, "to_social_worker": self.editha.id,
-            "children": [self.ben.id]}, format="json").status_code)
-        self.assertEqual(403, client.post(f"/api/children/{self.ben.id}/terminate/", {
-            "reason_category": "Services completed", "note": "x"}, format="json").status_code)
-        self.assertEqual(403, client.get(
-            f"/api/children/{self.ben.id}/closure-reasons/").status_code)
-        dup = Child.objects.create(first_name="Ben", last_name="Lim",
-                                   birth_date=self.ben.birth_date)
-        self.assertEqual(403, client.post(
-            f"/api/children/{dup.id}/remove-duplicate/",
-            {"duplicate_of": self.ben.id, "case_reference": f"C-{dup.id:04d}"},
-            format="json").status_code)
-        self.assertTrue(Child.objects.filter(pk=dup.id).exists())
+        res = client.post(f"/api/children/{self.ben.id}/terminate/", {
+            "reason_category": "Sessions completed", "note": "x"}, format="json")
+        self.assertEqual(400, res.status_code)
+        offered = client.get(f"/api/children/{self.ben.id}/closure-reasons/").data["reasons"]
+        self.assertEqual(TerminationRecord.CASE_OUTCOMES, [r["value"] for r in offered])
         self.ben.refresh_from_db()
         self.assertEqual((Child.ACTIVE, self.rosa), (self.ben.status, self.ben.social_worker))
 

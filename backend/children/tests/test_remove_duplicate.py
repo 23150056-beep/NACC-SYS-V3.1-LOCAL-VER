@@ -101,7 +101,7 @@ class WhoMayRemoveTest(RemoveDuplicateBase):
         for user in (self.sw, self.other_sw, self.psy):
             res = self._remove(user=user)
             self.assertEqual(403, res.status_code, user.email)
-            self.assertEqual("Only the ISA (Administrator) can remove a duplicate record.",
+            self.assertEqual("Only the RACC Officer or the ISA (Administrator) can remove a duplicate record.",
                              res.data["detail"])
         self.assertTrue(Child.objects.filter(pk=self.duplicate.pk).exists())
 

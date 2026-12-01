@@ -61,7 +61,7 @@ class TheListsHoldExactlyTheirMembers(SimpleTestCase):
         self.assertEqual((A, O, S), c.KEEPS_RECORDS)
         self.assertEqual((O, S), c.SOCIAL_WORK)
         self.assertEqual((O,), c.WORKS_ANY_RECORD)
-        self.assertEqual((A,), c.OVERSEES_CASEWORK)
+        self.assertEqual((A, O), c.OVERSEES_CASEWORK)
         self.assertEqual((S,), c.HOLDS_RECORDS)
         self.assertEqual((P, S), c.CLAIMABLE_AT_SIGNUP)
         self.assertEqual((O, P, S), c.SIGNS_IN_WITH_GOOGLE)

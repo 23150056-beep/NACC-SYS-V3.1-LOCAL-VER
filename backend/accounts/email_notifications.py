@@ -74,8 +74,8 @@ Kind = namedtuple("Kind", "key role label description")
 # again. test_email_notifications.py pins the list.
 KINDS = (
     Kind("case_request", Role.PSYCHOLOGIST, "Asked to take a case",
-         "When a social worker or the ISA asks you to take a case, so you can "
-         "accept or decline it."),
+         "When a social worker, the RACC Officer or the ISA asks you to take a "
+         "case, so you can accept or decline it."),
     Kind("request_withdrawn", Role.PSYCHOLOGIST, "A request is withdrawn",
          "When a case you were asked to take is withdrawn before you answered, "
          "or goes with a duplicate record."),
@@ -90,8 +90,8 @@ KINDS = (
          "When a psychologist declines a case you asked them to take. Their "
          "reason is never in the email; you read it on the record."),
     Kind("records_transferred", Role.STAFF, "Records moved to me",
-         "When the ISA uses Transfer records to move records to you from "
-         "another social worker."),
+         "When the RACC Officer or the ISA uses Transfer records to move "
+         "records to you from another social worker."),
     Kind("case_taken_over", Role.STAFF, "My closed case is taken over",
          "When another social worker reopens one of your closed cases at "
          "intake and it moves to their records."),
@@ -1118,12 +1118,14 @@ def maybe_sweep():
 
 @_never_raises
 def records_transferred(target, source, count, *, by):
-    """The ISA moved `count` records to `target` from `source`
+    """The ISA or the RACC Officer moved `count` records to `target` from `source`
     (children/transfer.py). Told to the receiving worker; the one who gave them
     up already has the bell's sentence and was not asked for this."""
     if target is None or target.pk == by.pk:
         return
-    n, who = _plural(count, "record"), entered_name(by, "The ISA")
+    role = getattr(getattr(by, "role", None), "role_name", None)
+    n, who = _plural(count, "record"), entered_name(
+        by, "The RACC Officer" if role == Role.OFFICER else "The ISA")
     subject = f"{n} moved to you"
     notify("records_transferred", target, subject=subject, heading=subject,
            paragraphs=[f"{who} moved {n} to you from {entered_name(source, 'a colleague')}."],

@@ -21,7 +21,7 @@ Three guards live here, one for each way it can happen:
    share a common one. The sentence follows what the duplicate check already
    discloses to this requester (children/views.py check_duplicate).
 
-3. A DUPLICATE THAT GOT IN ANYWAY. The ISA can remove one, but only a record
+3. A DUPLICATE THAT GOT IN ANYWAY. The ISA or the RACC Officer can remove one, but only a record
    holding nothing but what Add Record makes; see `remove`.
 """
 import logging
@@ -115,7 +115,7 @@ def duplicate_groups():
     """Every set of two or more records for what `same_child` calls one child,
     whoever holds them and whether they are active or closed.
 
-    The ISA's console lists these, because the checks above stop a second
+    The ISA's console and the RACC Officer's casework desk list these, because the checks above stop a second
     record being ADDED and say nothing about the pairs that got in before they
     existed. It judges "the same" with `_key` and the three-part rule above and
     nothing of its own, so the console and the intake form cannot disagree
@@ -163,9 +163,9 @@ def refusal_for_second_record(request, first, last, birth):
     holder = display_name(active[0].social_worker)
     if holder:
         return (f"A record for this child is already held by {holder}. "
-                "Ask the ISA (Administrator) to transfer it to you.")
+                "Ask the RACC Officer or the ISA (Administrator) to transfer it to you.")
     return ("A record for this child already exists and is not with a social "
-            "worker yet. Ask the ISA (Administrator) to assign it to you.")
+            "worker yet. Ask the RACC Officer or the ISA (Administrator) to assign it to you.")
 
 
 def save_new(serializer, **extra):
@@ -279,7 +279,7 @@ def remove(duplicate_pk, original_pk, case_reference, *, by):
     the record to remove does not exist. Nothing is changed unless all of it
     can be.
 
-    Only the ISA calls this (ChildViewSet.remove_duplicate). The two records
+    Only the ISA and the RACC Officer call this (ChildViewSet.remove_duplicate). The two records
     must match on first name, last name and birth date; the one removed must
     hold nothing but what Add Record makes; and its own case number has to be
     typed, as the confirmation. Its case referral files go with it, and so do

@@ -17,7 +17,7 @@ fresh agreement texts that number once to say so
 noticed: the wrong handset gets a text that says "Not you?".
 
 `texts_allowed()` is the one test every custodian text goes through
-(accounts/sms_notifications.py). The ISA and social workers record all of this;
+(accounts/sms_notifications.py). The ISA, the RACC Officer and social workers record all of this;
 a psychologist cannot change it.
 """
 from django.utils import timezone
@@ -92,7 +92,7 @@ def apply(attrs, instance, user, role):
                          custodian_sms_consent_at=None, custodian_sms_consent_by=None)
             return {}
         if changed:
-            return {changed[0]: "Only the social worker or the ISA records the custodian."}
+            return {changed[0]: "Only the social worker, the RACC Officer or the ISA records the custodian."}
         for f in FIELDS:
             attrs.pop(f, None)
         return {}

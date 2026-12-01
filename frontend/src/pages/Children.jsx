@@ -11,7 +11,7 @@ import { useToast } from '../context/ToastContext';
 import { useConfirm, useNotice } from '../context/ConfirmContext';
 import { useLayout } from '../context/LayoutContext';
 import { ALL_CLOSURE_REASONS, unaskedAnswers } from '../config/caseData';
-import { KEEPS_RECORDS } from '../config/roles';
+import { KEEPS_RECORDS, OVERSEES_CASEWORK } from '../config/roles';
 import { loadAll } from '../utils/load';
 import { useChildren } from '../context/ChildrenContext';
 import { firstError } from '../utils/errors';
@@ -154,7 +154,9 @@ export default function Children() {
   const navigate = useNavigate();
   const layout = useLayout();
   const canManage = KEEPS_RECORDS.includes(user?.role_name);
-  const isAdmin = user?.role_name === 'Administrator';
+  // Chooses who holds a record, closes by outcome, removes a duplicate: the
+  // ISA and the RACC Officer (config/roles.js, the server's rule).
+  const isAdmin = OVERSEES_CASEWORK.includes(user?.role_name);
   const isPsych = user?.role_name === 'Psychologist';
   // The shared list (context/ChildrenContext), closed cases included. Every
   // `load()` below asks the server again, so a write is shown as it lands.
@@ -162,7 +164,7 @@ export default function Children() {
   const [psychologists, setPsychologists] = useState([]);
   // Social worker accounts, for the ISA's filter and the form's owner field.
   // Each SW sees only the records they hold (accounts/scoping.py), so only
-  // the ISA ever chooses or moves one.
+  // the ISA and the RACC Officer ever choose or move one.
   const [socialWorkers, setSocialWorkers] = useState([]);
   const [swFilter, setSwFilter] = useState('');
   const [blocks, setBlocks] = useState([]);
@@ -215,9 +217,10 @@ export default function Children() {
       // ends: the endpoint is IsAdminOrStaff, and the list is only rendered
       // behind canManage. Asking as a psychologist earned a guaranteed 403.
       canManage && (() => api.get('/psychologists/').then((r) => setPsychologists(r.data))),
-      isAdmin && (() => api.get('/users/').then((r) => setSocialWorkers((r.data || [])
-        .filter((u) => u.role_name === 'Staff' && u.status === 'active')
-        .map((u) => ({ id: u.id, name: u.fullname || u.email }))
+      // Who may hold a record (GET /social-workers/): the ISA and the RACC
+      // Officer read the same list, and neither is sent to the user directory.
+      isAdmin && (() => api.get('/social-workers/').then((r) => setSocialWorkers((r.data || [])
+        .map((u) => ({ id: u.id, name: u.name, active: u.active, mayHold: u.may_hold }))
         .sort((a, b) => a.name.localeCompare(b.name))))),
       // Availability blocks power the assignment-time comparison panel — admin/staff only.
       canManage && (() => api.get('/availability/').then((r) => setBlocks(r.data))),
@@ -924,7 +927,9 @@ export default function Children() {
               <Select size="sm" value={swFilter} onChange={(e) => setSwFilter(e.target.value)} aria-label="Filter by social worker">
                 <option value="">Every social worker</option>
                 <option value="none">No social worker yet</option>
-                {socialWorkers.map((w) => <option key={w.id} value={String(w.id)}>{w.name}</option>)}
+                {/* A holder that cannot hold records any more still has its
+                    records in the list, so it is here, marked. */}
+                {socialWorkers.map((w) => <option key={w.id} value={String(w.id)}>{w.mayHold ? w.name : `${w.name} ${w.active ? '(not a social worker)' : '(inactive)'}`}</option>)}
               </Select>
             </div>
           )}
@@ -1057,7 +1062,7 @@ export default function Children() {
       {canManage && psychologists.length > 0 && <CaseloadCard psychologists={psychologists} />}
 
       {sel && <ChildDrawer child={sel} upcoming={apptsByChild[sel.id] || []} canEdit={canEditRecord(sel)} canTerminate={canTerminate(sel)} canReopen={canManage} canRemoveDuplicate={isAdmin} others={others} onEdit={() => { openEdit(sel); setSel(null); }} onTerminate={() => setTerminating(sel)} onReopen={() => setReopening(sel)} onRemoveDuplicate={() => setRemoving(sel)} onClose={() => setSel(null)} />}
-      {form && <ChildForm form={form} setForm={setForm} draftKey={draftKey} psychologists={psychologists} socialWorkers={isAdmin ? socialWorkers : null} blocks={blocks} error={error} isPsych={isPsych} canReopen={canManage} others={others} fieldErrors={fieldErrors} refusedWith={refusedWith} saving={saving} onSubmit={save} onWithdraw={withdrawRequest} onClose={() => setForm(null)} onReopen={onDupReopen} onOpenExisting={onDupOpenExisting} />}
+      {form && <ChildForm form={form} setForm={setForm} draftKey={draftKey} psychologists={psychologists} socialWorkers={isAdmin ? socialWorkers.filter((w) => w.mayHold) : null} blocks={blocks} error={error} isPsych={isPsych} canReopen={canManage} others={others} fieldErrors={fieldErrors} refusedWith={refusedWith} saving={saving} onSubmit={save} onWithdraw={withdrawRequest} onClose={() => setForm(null)} onReopen={onDupReopen} onOpenExisting={onDupOpenExisting} />}
       {terminating && <TerminateModal child={terminating} onConfirm={terminate} onClose={() => setTerminating(null)} />}
       {removing && <RemoveDuplicateDialog child={removing} onClose={() => setRemoving(null)} onRemoved={(result, kept) => duplicateRemoved(removing, result, kept)} />}
       {reopening && (

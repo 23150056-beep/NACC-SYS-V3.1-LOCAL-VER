@@ -78,7 +78,7 @@ class OneRecordPerChildTest(TestCase):
     def test_another_social_workers_active_record_names_who_holds_it_and_no_id(self):
         res = self._add(user=self.other_sw)
         self._refused(res, "A record for this child is already held by Editha Pascua. "
-                           "Ask the ISA (Administrator) to transfer it to you.")
+                           "Ask the RACC Officer or the ISA (Administrator) to transfer it to you.")
         # A sentence and nothing else: no id to open, no case reference.
         self.assertNotIn(self._ref(), res.data["detail"])
 
@@ -86,7 +86,7 @@ class OneRecordPerChildTest(TestCase):
         Child.objects.filter(pk=self.libai.pk).update(social_worker=None)
         self._refused(self._add(user=self.other_sw),
                       "A record for this child already exists and is not with a social "
-                      "worker yet. Ask the ISA (Administrator) to assign it to you.")
+                      "worker yet. Ask the RACC Officer or the ISA (Administrator) to assign it to you.")
 
     def test_a_closed_record_is_pointed_at_the_reopen_warning(self):
         Child.objects.filter(pk=self.libai.pk).update(status=Child.INACTIVE)

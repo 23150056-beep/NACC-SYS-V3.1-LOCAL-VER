@@ -145,9 +145,12 @@ class ChildSerializer(serializers.ModelSerializer):
                     and role in capabilities.KEEPS_RECORDS):
                 return value
             raise serializers.ValidationError(
-                "Only an administrator can move a record to another social worker.")
+                "Only the RACC Officer or the ISA (Administrator) can move a record to another social worker.")
         if value is not None and not may_hold_records(value):
             raise serializers.ValidationError("Choose a social worker (SW) account.")
+        if value is not None and value.status != User.ACTIVE:
+            raise serializers.ValidationError(
+                "That account is not active, so records cannot be moved to it.")
         return value
 
     def validate_custodian_contact(self, value):
@@ -386,7 +389,7 @@ class ChildSerializer(serializers.ModelSerializer):
                 if ("assigned_psychologist" in attrs
                         and attrs["assigned_psychologist"] != self.instance.assigned_psychologist):
                     raise serializers.ValidationError(
-                        {"psychologist": "Only administrators or staff can reassign a psychologist."})
+                        {"psychologist": "Only the record's social worker, the RACC Officer or the ISA (Administrator) can choose a psychologist."})
                 attrs.pop("assignee_sees_history", None)
                 attrs.pop("status", None)
         else:

@@ -95,7 +95,7 @@ class AssignmentRequestViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin,
 
     - a psychologist, the ones addressed to them;
     - a social worker, the ones on their own records (accounts/scoping.py);
-    - the ISA, all of them.
+    - the ISA and the RACC Officer, all of them.
 
     Outside that a request 404s, the "hidden, not disclosed" convention.
     """
@@ -159,10 +159,10 @@ class AssignmentRequestViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin,
     @action(detail=True, methods=["post"])
     def withdraw(self, request, pk=None):
         req = self.get_object()
-        # The ISA, or the social worker whose record it is - get_object has
+        # The ISA, the RACC Officer, or the social worker whose record it is - get_object has
         # already narrowed a social worker to their own records.
         if role_of(request) not in capabilities.KEEPS_RECORDS:
-            return Response({"detail": "Only the ISA or the record's social worker "
+            return Response({"detail": "Only the RACC Officer, the ISA or the record's social worker "
                                        "can withdraw a request."},
                             status=status.HTTP_403_FORBIDDEN)
         try:

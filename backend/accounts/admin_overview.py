@@ -36,6 +36,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from accounts import capabilities
+from accounts.display import name_or_number, one_line
 from accounts.lockout import ADDRESS_LOCK_LABEL, NOT_AN_EMAIL, readable_sign_in_name
 from accounts.models import Role, SmsSend, User
 from accounts.names import REPLACEMENT
@@ -131,6 +132,28 @@ def _short(user):
     if first and last:
         return f"{first[0]}. {last}"
     return _person(user)
+
+
+def _named_person(user):
+    """The name the casework desk knows an account by: what was typed into the
+    account, one plain line, and never the email address."""
+    return name_or_number(user)
+
+
+def _named_short(user):
+    """`_short` for the casework desk."""
+    first = " ".join(str(user.first_name or "").split())
+    last = " ".join(str(user.last_name or "").split())
+    if first and last:
+        return one_line(f"{first[0]}. {last}")
+    return _named_person(user)
+
+
+def _namers(casework):
+    """(person, short): the console's pair, or the casework desk's, which never
+    falls back to an email address. The queue functions take their names from
+    here so the one rule does not have two copies."""
+    return (_named_person, _named_short) if casework else (_person, _short)
 
 
 def _span(days):
@@ -321,7 +344,7 @@ def _temp_passwords(now, holders):
     return _queue("temp_passwords", "people", count, hint, None, items)
 
 
-def _stuck_requests(now):
+def _stuck_requests(now, casework=False):
     """A psychologist who has not answered, and a child nobody asked again.
 
     The first is `care_gaps.ASSIGNMENT_ANSWER_DAYS`, the same week the social
@@ -331,6 +354,7 @@ def _stuck_requests(now):
     latest answer was "no" and who has no psychologist and no open question
     waits for a person to notice.
     """
+    _person, _short = _namers(casework)
     cutoff = now - timedelta(days=ASSIGNMENT_ANSWER_DAYS)
     silent = AssignmentRequest.objects.filter(
         status=AssignmentRequest.PENDING, created_at__lte=cutoff, child__status=Child.ACTIVE)
@@ -416,10 +440,10 @@ def _active_children_tally():
         psych_gone=Count("assigned_psychologist", distinct=True, filter=_PSYCH_GONE))
 
 
-def _no_social_worker(now, tally):
+def _no_social_worker(now, tally, casework=False):
     orphans = Child.objects.filter(status=Child.ACTIVE, social_worker__isnull=True)
     count = tally["no_social_worker"]
-    hint = ("Only you can open them until a social worker is assigned" if count
+    hint = ("Only the ISA and the RACC Officer can open them until a social worker is assigned" if count
             else "Every active record has a social worker")
     items = [_item(_child_label(c),
                    f"{c.case_type or 'No case type'} · added {_ago(c.created_at, now)}",
@@ -428,7 +452,7 @@ def _no_social_worker(now, tally):
     return _queue("no_social_worker", "records", count, hint, "/children", items)
 
 
-def _archived_holder(now, tally):
+def _archived_holder(now, tally, casework=False):
     """Records whose social worker or psychologist can no longer hold them.
     Archiving an account moves nothing (CLAUDE.md, "Each social worker's own
     records"), and neither does a change of role, so these sit with a holder
@@ -437,6 +461,7 @@ def _archived_holder(now, tally):
     promoted worker, reopened in place, comes back to them). A psychologist's
     caseload is the same case: the child stays "assigned" to an account that
     cannot open a single page. The key stays `archived_holder`."""
+    _person, _short = _namers(casework)
     stranded = Child.objects.filter(status=Child.ACTIVE).filter(_social_gone() | _PSYCH_GONE)
     count = tally["stranded"]
     inactive = tally["social_gone"] + tally["psych_gone"]
@@ -774,7 +799,21 @@ def _people(now, holders):
 # --- workload: where the caseload sits -------------------------------------
 
 
-def _workload(now, tally):
+def _social_worker_row(user, person, casework):
+    row = {"id": user.pk, "name": person(user), "active": user.active,
+           "inactive_account": user.status != User.ACTIVE}
+    if casework:
+        row["may_hold"] = user.status == User.ACTIVE and capabilities.may_hold_records(user)
+    return row
+
+
+def _workload(now, tally, casework=False):
+    """Where the caseload sits. On the casework desk (`casework=True`, the
+    RACC Officer's) the names never fall back to an address, and every account
+    that holds an active record is listed, whatever its role is now, marked
+    `may_hold: false` when it can no longer be given one. The console's answer
+    is unchanged."""
+    _person, _short = _namers(casework)
     today = timezone.localdate(now)
 
     # A deactivated psychologist stays in the list for as long as children are
@@ -796,11 +835,20 @@ def _workload(now, tally):
     # bars are for comparing loads, which a list by surname hides.
     psychologist_rows = sorted(psychologists, key=lambda u: (-(u.active + u.pending), -u.active))
 
-    social_workers = (User.objects.filter(role__role_name__in=capabilities.HOLDS_RECORDS)
+    social_workers = (User.objects
                       .annotate(active=Count("social_work_records",
                                              filter=Q(social_work_records__status=Child.ACTIVE)))
-                      .filter(Q(status=User.ACTIVE) | Q(active__gt=0))
                       .order_by("last_name", "first_name", "id"))
+    if casework:
+        # An account that is no longer a social worker is still a holder while
+        # it holds an active record, and the desk is where it gets moved.
+        social_workers = social_workers.filter(
+            Q(role__role_name__in=capabilities.HOLDS_RECORDS, status=User.ACTIVE)
+            | Q(active__gt=0)).select_related("role")
+    else:
+        social_workers = social_workers.filter(
+            role__role_name__in=capabilities.HOLDS_RECORDS).filter(
+            Q(status=User.ACTIVE) | Q(active__gt=0))
     social_worker_rows = sorted(social_workers, key=lambda u: -u.active)
 
     # A window that still offers a day: any weekly one, or a dated one that
@@ -820,8 +868,7 @@ def _workload(now, tally):
         "psychologists": [{"id": u.pk, "name": _person(u), "active": u.active,
                            "pending": u.pending, "inactive_account": u.status != User.ACTIVE}
                           for u in psychologist_rows],
-        "social_workers": [{"id": u.pk, "name": _person(u), "active": u.active,
-                            "inactive_account": u.status != User.ACTIVE}
+        "social_workers": [_social_worker_row(u, _person, casework)
                            for u in social_worker_rows],
         "unassigned": tally["no_psychologist"],
         "no_availability": [{"id": u.pk, "name": _person(u)} for u in unbookable],
