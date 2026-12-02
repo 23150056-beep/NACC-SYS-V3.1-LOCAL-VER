@@ -3,7 +3,7 @@
 **Date:** 2026-11-16
 **Status:** Being built on `claude/sweet-wozniak-9fzjme`, with the owner's
 decisions in. WP0 is in (`ae37c40`, 22 Nov 2026), WP1 is in (`c7eae2c`, `4d4416f`,
-23 Nov) WP2 is in (25 Nov) WP3 is in (`afa0935`, 26 Nov) and WP4 is in (`ee8af9f`, 1 Dec) and WP5 is in (`e9994d9`, 2 Dec); WP6, the documents, is next. The
+23 Nov) WP2 is in (25 Nov) WP3 is in (`afa0935`, 26 Nov) and WP4 is in (`ee8af9f`, 1 Dec) and WP5 is in (`e9994d9`, 2 Dec) and WP6 is in (`a2fda78`, 2 Dec): **the build is done.** What is left is deploying it ("Deploying it"), and the lifecycle branch. The
 case study removal is merged (`b6940c3`) and has been live on the demo since 22
 Nov; the lifecycle branch is not merged yet ("Before WP0"). An independent
 review read this note against the code on 22 Nov 2026. What it changed is
@@ -1178,6 +1178,15 @@ pixel-identical at 1440 and 1100 to before the casework desk was lifted out
 of it.
 
 ### WP6. Demo account, documents
+
+**Done (`a2fda78`, 2 Dec 2026).** Its two code items had landed in WP3. The
+documents: CLAUDE.md has a section "The RACC Officer" and every older
+section the Officer made untrue is corrected; `docs/LOCAL-SETUP.md` lists
+the demo accounts; the access matrix in `docs/CLOUD-DEPLOYMENT.md` has the
+Officer's column, checked against the route table, and the deploy order.
+Two readers checked every sentence against the code. The route-table
+test's docstring was brought up to date with it.
+
 
 - The demo Officer arrives in WP3 (above). Here: `demo_owners.active_staff`
   already deals only to Staff; a test says an Officer present on the branch
