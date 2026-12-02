@@ -3,7 +3,7 @@
 **Date:** 2026-11-16
 **Status:** Being built on `claude/sweet-wozniak-9fzjme`, with the owner's
 decisions in. WP0 is in (`ae37c40`, 22 Nov 2026), WP1 is in (`c7eae2c`, `4d4416f`,
-23 Nov) WP2 is in (25 Nov) WP3 is in (`afa0935`, 26 Nov) and WP4 is in (`ee8af9f`, 1 Dec); WP5, the screens, is next. The
+23 Nov) WP2 is in (25 Nov) WP3 is in (`afa0935`, 26 Nov) and WP4 is in (`ee8af9f`, 1 Dec) and WP5 is in (`e9994d9`, 2 Dec); WP6, the documents, is next. The
 case study removal is merged (`b6940c3`) and has been live on the demo since 22
 Nov; the lifecycle branch is not merged yet ("Before WP0"). An independent
 review read this note against the code on 22 Nov 2026. What it changed is
@@ -1147,6 +1147,26 @@ by the planner on the way:
 feature, and the packages after it moved up by one.)
 
 ### WP5. The screens
+
+**Done (`e9994d9`, 2 Dec 2026).** Reviewed three ways (no blocker; three
+majors, all the same email-card change on My Profile, fixed), read again.
+The casework desk is `pages/dashboard/CaseworkDesk.jsx` on parts lifted
+into `consoleParts.jsx`, `TransferDrawer.jsx` and one load hook; the ISA's
+console differs from before by the Officer's chip and avatar tone only. The
+role is "SWO IV/OIC (RACC Officer)", "RACC Officer" in the header chip, with
+new violet tokens; a test fails on a role-keyed table missing a role. Four
+roles checked at 1440, 1280 and 390 with axe-core; 3,879 tests pass. Decided
+on the way: the long form is not a `ROLE_ACCESS` line (drawn there it read
+as a capability gained); the audit trail's empty sentence changes for the
+Officer only; the header's own-account avatar stays amber for every role, as
+it always was. Recorded, unchanged because HEAD has them too: the "Clinical
+team" card clips its numbers at 320px, and axe reports colour contrast on
+react-big-calendar's `.rbc-active` on `/schedule` and on a dimmed archived
+row on `/users` (CLAUDE.md "Accessibility" names only the calendar's
+`aria-required-children`; WP6 corrects it). For the owner: the audit
+trail's empty sentence promises "accounts and sign-ins" to social workers
+and psychologists, whose trail never shows them; left as it was.
+
 
 Everything under "The screens", then the browser pass for all four roles.
 Every role-keyed table has its Officer entry (a check fails on a missing
