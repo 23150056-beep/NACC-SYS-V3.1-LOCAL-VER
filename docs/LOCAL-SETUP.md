@@ -68,6 +68,19 @@ reproduced exactly.
 The notes deliberately mix English, Tagalog and Ilocano, because notes written
 in Region I do.
 
+It also makes these accounts, all with the
+password `demo1234`:
+
+| Role | Sign in as |
+|---|---|
+| Social worker (SW) | `e.pascua@racco1.gov.ph`, `r.santos@racco1.gov.ph` |
+| Psychologist | `m.bulan@racco1.gov.ph`, `r.tolentino@racco1.gov.ph`, `a.suguitan@racco1.gov.ph` |
+| RACC Officer (SWO IV/OIC) | `c.dizon@racco1.gov.ph` |
+
+The RACC Officer holds no children of its own and is never dealt one: it sees
+every child's record, and is for trying the casework desk on its Dashboard,
+Records' Social worker filter, Transfer records and closing a case by outcome.
+
 ## The writing assistant
 
 On by default, and entirely local — nothing about it reaches the network. The
@@ -299,7 +312,7 @@ With `SMS_PROVIDER` unset all of this still works, free: each text
 appears in the API window as a line starting `SMS (console)`.
 
 1. **Sign in as a social worker**: `e.pascua@racco1.gov.ph` / `demo1234`
-   after `seed_demo_data`. Only a social worker or the ISA can set a
+   after `seed_demo_data`. Only a social worker, the RACC Officer or the ISA can set a
    custodian's number; a psychologist sees it and cannot change it.
 2. **Records → one of your Adoption, Foster Care, Kinship Care or Family
    Tracing children → Edit → Present Environment.** The other case types do

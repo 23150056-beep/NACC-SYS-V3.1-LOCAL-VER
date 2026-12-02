@@ -324,7 +324,7 @@ once the contracts exist.
 | Application server | Render | Singapore | Case records in transit; application logs |
 | Database | Neon (serverless PostgreSQL) | AWS `ap-southeast-1`, Singapore | Every case record, every account, every audit entry |
 | Object storage | Cloudflare R2, bucket `nacc-v3-media` | Set by the bucket's location hint — **confirm this in the R2 dashboard** | Uploaded reports, consent scans |
-| Sign-in | Google Identity Services | Google global | Email and display name of staff and psychologists only. **No child data reaches Google through sign-in.** The notification emails land in those Google mailboxes, case reference only — see "The notification emails" below. |
+| Sign-in | Google Identity Services | Google global | Email and display name of social workers, the RACC Officer and psychologists only. **No child data reaches Google through sign-in.** The notification emails land in those Google mailboxes, case reference only — see "The notification emails" below. |
 | Transactional mail | Brevo | Brevo (EU) | Temporary passwords, sign-up codes, and the work notifications to psychologists and social workers (a case to answer, an answer, a handover, a session booked, moved or cancelled), each carrying the **case reference** (C-0042) and, for a session, its date and time. Session emails to a psychologist carry a calendar invite with the same reference, the times and the office address. No child name, no case type, no clinical detail. |
 | Text messages | Semaphore | Philippines | Three messages, each a prompt to sign in: a new assignment (**case number only**), a temporary password *notice* (never the password), and a count of tomorrow's sessions. No child name, no case detail. |
 | AI (writing assistant) | None — does not run on this deployment (see below) | — | — |
@@ -419,7 +419,7 @@ recipient signs in to find out who it is.
 A case reference is still personal data under RA 10173 when it identifies a
 child, so Brevo is listed in the processor table above and needs the same
 data-processing agreement as the other three. The mailbox provider holds a copy
-too: staff and psychologists sign in with Google addresses, so these emails —
+too: social workers, the RACC Officer and psychologists sign in with Google addresses, so these emails —
 and the calendar invites on a psychologist's session emails, which Google
 Calendar keeps as events — sit in Google accounts, carrying the reference, the
 times and the office address. Leave `BREVO_API_KEY` unset and no mail is sent;
@@ -588,26 +588,39 @@ untested backup is not a backup.
       on-premises-only feature and does not run here (§6).
 - [ ] Access matrix below still holds after any permission change.
 
-| Capability | Admin | Psychologist | Staff |
-|---|---|---|---|
-| Users / roles | full | — | — |
-| Child & guardian records | full | read (assigned only) | create/edit |
-| Terminate case (reason required) | yes | own cases | — |
-| Instrument catalog / agency forms | all | own | — |
-| Pre-assessment flow, remarks, plans, results, report uploads | yes | own children | read-only |
-| Consent / interview / problem records | write | own children | read-only |
-| Availability | all | own | read |
-| Book appointments | yes | own calendar | inside availability |
-| Appointment status | yes | own | cancel only |
-| Agency summary / census | yes | — (dashboard is scoped) | yes |
-| AI feature flags | yes | — | — |
-| AI drafts (brief/summary/polish) | yes | own children | narrative only |
+| Capability | Admin | RACC Officer | Psychologist | Staff |
+|---|---|---|---|---|
+| Users / roles / access requests | full | — | — | — |
+| Admin console, Settings, test texts and email | yes | — | — | — |
+| Child & guardian records | full | create/edit, every record | read (assigned only) | create/edit |
+| Choose or move a record's social worker (Transfer records) | yes | yes | — | — |
+| Casework desk (`/api/casework/overview/`, `/api/social-workers/`) | yes | yes | — | — |
+| Remove a duplicate record | yes | yes | — | — |
+| Terminate case (reason required) | yes | yes, by case outcome, any record | own cases | — |
+| Instrument catalog / agency forms | all | — | own | — |
+| Pre-assessment flow, remarks, plans, results, report uploads | yes | read-only | own children | read-only |
+| Consent / interview / problem records | write | read-only | own children | read-only |
+| Availability | all | read | own | read |
+| Book appointments | yes | inside availability, any child | own calendar | inside availability |
+| Appointment status | yes | cancel only | own | cancel only |
+| Agency summary / census | yes | yes | — (dashboard is scoped) | yes |
+| AI feature flags | yes | — | — | — |
+| AI drafts (brief/summary/polish) | yes | record polish, case-referral summary, census narrative; no written brief, remark polish or report summary | own children | record polish, case-referral summary, census narrative; no written brief, remark polish or report summary |
+
+Each Officer cell is read from `backend/config/tests/route_table.json` (the
+`officer` column, which `config/tests/test_every_route_is_decided.py` holds to
+the code) and from `docs/superpowers/specs/2026-11-16-racc-officer-role-design.md`.
+The Officer is a social worker with every record in view and the casework
+oversight the ISA held, and never IT or a psychologist; it holds no records of
+its own, so a record's social worker is still a Staff account. The cells for the
+other roles are as they were, except Staff's AI drafts cell, corrected to the
+route table's sw_own column (2 Dec 2026).
 
 ---
 
 ## 9. Google Sign-In (optional)
 
-Staff and psychologists can sign in with a Google account instead of a
+Social workers, the RACC Officer and psychologists can sign in with a Google account instead of a
 password. Administrators cannot, and this is deliberate: the admin account is
 the agency's way back in, and tying it to a third-party identity provider means
 a Google outage or a lost account locks RACCO I out of its own records.
@@ -649,8 +662,8 @@ the feature on or off is an API environment change alone.
 ### Enrol a user
 
 1. Sign in as an Administrator → **User Management** → create the user
-2. Set their **email to their Google address**, and the role to Psychologist
-   or Staff
+2. Set their **email to their Google address**, and the role to Psychologist,
+   Staff or RACC Officer
 3. They open the login page and click **Sign in with Google**
 
 First successful sign-in records Google's stable subject id against the
@@ -1204,6 +1217,27 @@ Worth doing once, so you know it really is isolated:
 - Free services sleep. That is the plan, not a misconfiguration.
 - `RUN_SEED=true` stays set. `seed_initial_data` is idempotent; it prints that
   everything already exists and moves on.
+
+### Deploying the RACC Officer role
+
+The role is built in work packages and reaches the demo in this order (design
+note, "Deploying it"). The hosted API runs `migrate` on every start while the
+old release keeps serving, so a role row that arrives before the code that
+names it would be read by the old release's `else` branches as the ISA.
+
+1. **WP1 alone first** (commits `c7eae2c` and `4d4416f`: the role lists, the
+   sign-in backstop for a role the code does not know, and
+   `frontend/src/config/roles.js`; it names no Officer, so it may go before
+   the lifecycle), pushed and **verified live on both
+   `nacc-v3-demo-api` and `nacc-v3-demo-web`**: they deploy independently.
+   Only then push anything carrying `accounts/migrations/0020_officer_role`.
+   The migration is additive and safe for a release still serving.
+2. **WP2 and WP3 together** (`e9a356e`, which carries the migration, and
+   `afa0935`): WP2 alone lets the ISA grant a role that reaches nothing.
+3. **From the migration on, nothing Officer before the lifecycle branch** (one door for every status)
+   has merged, until the owner says otherwise.
+
+CLAUDE.md, "A push is not a deploy", says how to verify each service.
 
 ### If something goes wrong
 

@@ -263,7 +263,8 @@ Facts that cost real time when forgotten:
   scoped to that one bucket with Object Read & Write. R2 needs path-style
   addressing and `AWS_REQUEST_CHECKSUM_CALCULATION=when_required`; both are
   already handled in `backend/config/storages.py` and `settings.py`.
-- **Google Sign-In**: staff and psychologists only — never administrators. The
+- **Google Sign-In**: social workers, the RACC Officer and psychologists only
+  (`capabilities.SIGNS_IN_WITH_GOOGLE`) — never administrators. The
   OAuth app must stay **In production**; in Testing mode Google refuses every
   account that is not on the test-user list, which looks exactly like a broken
   button.
@@ -512,7 +513,7 @@ psychologist and the ISA on 2 Oct 2026):
   November 12"; "No open time in the next 12 months" for a range). With no day
   the walk starts today and STOPS at the first open day, which is `next_open`,
   so an open psychologist is cheap; `open_days` was dropped because it forced a
-  full scan. Five psychologists full all year measured 0.3 s locally. Staff and the ISA only (a psychologist 403, nobody
+  full scan. Five psychologists full all year measured 0.3 s locally. Staff, the RACC Officer and the ISA only (a psychologist 403, nobody
   signed in 401); a child the asker cannot see, or an `exclude` that is not an
   appointment of that child, is 404; a missing referral answers `blocked: true`
   and judges nobody (state "unknown"). The select greys non-open names with
@@ -537,7 +538,8 @@ psychologist and the ISA on 2 Oct 2026):
   the cell is ~50px wide and the word showed as a lone "A".
 - Refusals read as sentences (`firstError`), never `{"end_time": [...]}`.
 - axe-core on `/schedule`: one `aria-required-children` violation remains, on
-  react-big-calendar's own "+n more" button inside its row. It is identical on
+  react-big-calendar's own "+n more" button inside its row (and the contrast
+  of its `.rbc-active`; see "Accessibility"). It is identical on
   the unmodified page; the drawers and the availability page audit clean.
 
 ## Removed: the adoption tracker and SAMD readiness
@@ -603,6 +605,22 @@ the only access control the system has.
   no link that signs anyone in; its button goes to `/login`. Typed sign-ups
   are not emailed: they already chose a password. With no Brevo key it is one
   `EMAIL (console) access_approved` log line and `email_queued` is false.
+- **The RACC Officer cannot be claimed, and only the ISA grants it** (19 Nov
+  2026). `CLAIMABLE_AT_SIGNUP` is Psychologist and Staff, so the typed form
+  and the Google door refuse "Officer" exactly as they refuse Administrator
+  (`accounts/tests/test_officer_role.py`). The ISA gives it when approving a
+  request, in Add user, or by changing a role; Access Requests warns "This
+  account will see every child's record in the agency." A Google applicant
+  approved as one is emailed that access was approved "as a Social Welfare
+  Officer IV/OIC (RACC Officer)" (`_role_words` in `children/notifications.py`;
+  it would otherwise have said "as Officer"). Once the account exists and is
+  active it signs in with Google (`SIGNS_IN_WITH_GOOGLE`).
+- **A Staff account that holds active records cannot change role**
+  (`accounts/role_change.py`): "This account still holds 20 active records.
+  Move them first (Transfer records)." It covers every change away from Staff,
+  Psychologist included, which the ISA could do before; closed records do not
+  count. See "The RACC Officer" for the one way a record still reaches such an
+  account (a closed record reopened in place), and how it is listed and moved.
 - **Declining archives rather than deletes.** An archived address cannot
   register again, so a refused applicant cannot loop until a distracted
   administrator approves them.
@@ -749,12 +767,12 @@ Settings, no per-feature flags.
   The modal keys every reply to the child it was opened for: a page that stays
   mounted across children once showed one child's facts on another's page.
 - **The written brief is the psychologist's only** (owner, 8 Oct 2026).
-  `PreSessionBriefView`, `LatestBriefView` and prefetch answer 403 to Staff and
-  the ISA BEFORE `gate()`, so nothing reaches the model and no job is written.
+  `PreSessionBriefView`, `LatestBriefView` and prefetch answer 403 to Staff, the
+  RACC Officer and the ISA BEFORE `gate()`, so nothing reaches the model and no job is written.
   Its instructions say "for a licensed psychologist" and it is built from
-  remarks, which a SW cannot write - for them it was always empty. The ISA is
+  remarks, which a SW or the Officer cannot write - for them it was always empty. The ISA is
   the agency's IT support and has no case reason to have the model read a
-  child's notes. **Both get the "Case brief"**: the same facts endpoint with
+  child's notes. **All three get the "Case brief"**: the same facts endpoint with
   `kind: "case"` and rows made for a SW - the case referral and its CONFIRMED
   summary, the psychologist (assigned / asked n days ago / declined and why /
   none), consent, custodian texts (`custodian.status_of`, never the name or
@@ -771,8 +789,9 @@ Settings, no per-feature flags.
   gone; the prompt builder and the eval feature stay so it can be measured
   again (e.g. once referral summaries are confirmed). Do not bring it back
   without a passing eval AND reading the samples.
-- **Instead, "What to do next" by rules** (`brief_facts.next_steps`, Staff on
-  their own record only): file the referral, ask a psychologist / chase one
+- **Instead, "What to do next" by rules** (`brief_facts.next_steps`, for whoever
+  works the record as its social worker: its own SW, or the RACC Officer on
+  any active record, `works_record`): file the referral, ask a psychologist / chase one
   silent 7+ days / ask another after a decline, consent, book, custodian
   texts, an unanswered survey, survey answers to read - each
   with a link to where it is done, firing at the same moment as its Dashboard
@@ -793,15 +812,19 @@ Settings, no per-feature flags.
   (doc_intelligence, census_narrative, self_report) or tool_only (chat).
   `test_staff_drafting.py` fails on a job type nobody has decided, and
   exercises each as a Staff account against a model that invents a name, a
-  date and a number. Building it found two claims the code did not keep:
+  date and a number. **The RACC Officer is treated exactly as Staff**
+  (no assistant door names Staff alone: the refused ones are gated on
+  `WRITES_CLINICAL`, the psychologist-only check or `is_admin_or_assignee`,
+  and `checked_draft` runs for every role): `EveryEntryHoldsForAnOfficerTest` runs every entry as an
+  Officer on a child another worker holds. Building it found two claims the code did not keep:
   remark Polish answered ANY signed-in account (now Psychologist and ISA
   only), and a self-report flag showed the model's own words unchecked.
 - **Record polish is a second door, and guarded** (29 Oct 2026, owner's
   request). `POST /api/assistant/polish-record/` (`RecordPolishView`, job type
   `record_polish`) puts "Polish writing" on Referral Reason, Medical Notes and
   Recommendation in the record form and on the closing summary when
-  terminating (`components/PolishWriting.jsx`). Social workers, the ISA and
-  psychologists may use it; remark polish keeps its own rule. Same prompt as
+  terminating (`components/PolishWriting.jsx`). Social workers, the RACC Officer,
+  the ISA and psychologists may use it; remark polish keeps its own rule. Same prompt as
   remark polish, same Tagalog-drift refusal, then `checked_draft` for names,
   dates AND numbers against the typed text, for every role. **It runs on the
   hosted model where one is configured** (owner, 29 Oct 2026, "Allow on demo
@@ -831,7 +854,8 @@ Settings, no per-feature flags.
   again (`_current_brief`): it may predate the ISA hiding it.
 - **Summarising and confirming are writes to the document**, checked by
   `_document_to_summarise`: reports by `is_admin_or_assignee`, referrals by
-  administrator or staff — the documents' own viewset rules — plus the
+  `writes_case_referrals` (`KEEPS_RECORDS`: the ISA, the RACC Officer and social
+  workers) — the documents' own viewset rules — plus the
   carry-history check. Checked as reads, a social worker could replace a
   psychologist's confirmed summary for good. The buttons are hidden to match,
   and the serializers return an UNCONFIRMED draft only to those same writers.
@@ -899,7 +923,7 @@ Built 26 Aug 2026. A docked panel on every protected screen, backed by
   is looked up in `visible_children`, so another SW's child is "none". "Ask
   about this child" sends only the id: the name never leaves the system.
 - **"Tell me about CHILD" answers with the brief facts** (`brief_facts`, the
-  same scope and carry-history; next steps only for the record's own SW), and
+  same scope and carry-history; next steps only for whoever works the record: its own SW or the RACC Officer), and
   `list_care_gaps` answers "what do I need to do" grouped by child, 15 shown
   with totals. That description change and four CHAT_CASES (`todo en`, `todo
   left en`, `todo tl`, `consent tl`) await the owner's `ai_eval --feature
@@ -922,6 +946,18 @@ Built 26 Aug 2026. A docked panel on every protected screen, backed by
   not list the word itself, and only after the aliases have had their turn -
   `status: "any"` and `role: "any"` -> `anyone` are unchanged, and a required
   `when` still refuses it.
+- **The RACC Officer is answered over every record, with no prompt change**
+  (26 Nov 2026; the "stage" wording left every role's "what you can ask" on
+  2 Dec): its "what you can ask" sentence and four starters are
+  server-side tables in `assistant/tools.py` (`_CAN_ASK`, `_EXAMPLES`), every
+  starter label a question already in `CHAT_CASES`, and a starter never
+  reaches the model. `list_my_appointments` gives it the agency's sessions
+  with names, `list_care_gaps` the SW's rules over every record, and
+  `count_people` counts Officers only within "anyone"; an "officer" choice
+  would change the tool array and need the owner's `ai_eval` run.
+  `CHAT_SYSTEM` still says the user is "a psychologist, a staff member or an
+  administrator", on purpose. `manage.py ai_eval` prints a `Caller: Officer` line ending `none — NOT MEASURED`
+  for a role it has no account for.
 - **The panel is a dialog** (`components/AssistantPanel.jsx`): one toggle with
   `aria-expanded`, Esc returns focus to whatever opened it, modal below 640px,
   a polite log, the input readOnly (not disabled) while answering. Its dot is
@@ -1320,8 +1356,8 @@ the owner picked the plan. Presentation only - no server rule changed.
   Under 640px rows become cards with wrapped chips. Empty screens say why and
   offer Clear search, or "Search all records instead" only when another tab
   has a match.
-- **Needs attention** replaces Case Status on the Active tab, for SWs and the
-  ISA: No case referral, No psychologist, Waiting / No answer (7+ days),
+- **Needs attention** replaces Case Status on the Active tab, for SWs, the
+  RACC Officer and the ISA: No case referral, No psychologist, Waiting / No answer (7+ days),
   Declined, No signed consent - the SW care gaps' rules and thresholds
   (`care_gaps.py`), never contradicting the Dashboard. The ISA sees the SW
   rules here, not its own Dashboard list. Case Status stays on All/Archived.
@@ -1331,8 +1367,8 @@ the owner picked the plan. Presentation only - no server rule changed.
   and set apart. Details grouped (Identity, Care, People, Address & dates),
   empty rows last. The booking area says why there is nothing to pick (no
   referral, waiting on / declined by a psychologist, the server's `reason`).
-  A Staff account on its own record gets one "Next step" line from
-  `brief_facts.next_steps`. Hints explain the agency's words (owner); "Completed" is a finished
+  A Staff account on its own record, or the RACC Officer on any active one,
+  gets one "Next step" line from `brief_facts.next_steps`. Hints explain the agency's words (owner); "Completed" is a finished
   pre-assessment, read from `pre_assessment_status` ("Answered" and the
   Counseling stage were retired on 2 Nov 2026).
   Upcoming appointments open `/schedule?appointment=<id>`, which opens that
@@ -1390,8 +1426,8 @@ covers a hole the others leave:
   ASCII only and would call PEÑA and Peña two children. First and last name
   alone are NOT enough: two children share common names. The refusals follow
   the duplicate check's disclosure rules (no id for another SW's record).
-- **The ISA can remove a duplicate made by mistake**
-  (`POST /children/<id>/remove-duplicate/`, "Remove duplicate record…" in the
+- **The ISA and the RACC Officer can remove a duplicate made by mistake**
+  (`OVERSEES_CASEWORK`, decision 3; `POST /children/<id>/remove-duplicate/`, "Remove duplicate record…" in the
   record drawer): both must match, the removed record's case number is typed
   to confirm, and the record must hold nothing but what Add Record makes - its
   referral files and any pending, withdrawn or declined request go with it (a
@@ -1415,24 +1451,28 @@ covers a hole the others leave:
 Owner's decision, 24 Sep 2026: **each SW keeps their own records**, not one
 shared list. `Child.social_worker` says whose a record is, and
 `accounts/scoping.py` - the one rule nearly every endpoint already used - now
-narrows Staff to it. Administrators (the ISA) see everything; psychologists
-are unchanged (their assigned children).
+narrows Staff to it. Administrators (the ISA) and the RACC Officer see
+everything (`capabilities.SEES_EVERY_RECORD`); psychologists are unchanged
+(their assigned children).
 
 - **The ISA adds records too.** Taking Add record away from the ISA was
   tried on 30 Sep 2026 and reverted the same day at the owner's request. An
-  ISA's new record belongs to the social worker picked in its Social Worker
-  field, or to nobody until one is assigned.
-- **A new record is its creator's** (`ChildViewSet.perform_create`), whatever
-  the request says. **Only the ISA moves one** (a closed case taken over at
-  intake aside, below) - through the record form's Social
-  Worker field, shown to the ISA only, or many at once through the console's
-  Transfer records (below); a SW sending a different one gets 400,
-  sending the same one is fine because the edit form resends everything. It
-  must be a Staff account.
+  ISA's or an Officer's new record belongs to the social worker picked in its
+  Social Worker field, or to nobody until one is assigned (an explicit
+  `social_worker: null` means the same as leaving the key out).
+- **A SW's new record is theirs** (`ChildViewSet.perform_create`), whatever
+  the request says. **Only the ISA and the RACC Officer move one**
+  (`OVERSEES_CASEWORK`; a closed case taken over at intake aside, below) -
+  through the record form's Social Worker field, shown to them only, or many
+  at once through Transfer records (below); a SW sending a different one gets
+  400, sending the same one is fine because the edit form resends everything.
+  It must be a Staff account, and an ACTIVE one: since 1 Dec 2026 the field
+  refuses an archived account as a new holder, the ISA included, as Transfer
+  always did; a record already held by one still saves.
 - **Existing records were backfilled** (children 0025): the uploader of the
   latest case referral if a SW, else whoever the activity log says created
-  it if a SW, else nobody - and nobody means only the ISA sees it until it is
-  assigned (Records' "No social worker yet" filter). An administrator's
+  it if a SW, else nobody - and nobody means only the ISA and the RACC Officer
+  see it until it is assigned (Records' "No social worker yet" filter). An administrator's
   upload is never read as ownership. On the hosted demo every seeded referral
   was filed by one staff account, so that account received every demo child.
 - **The doors that skipped the rule, now closed**, each with a test in
@@ -1443,8 +1483,10 @@ are unchanged (their assigned children).
   query that is not built on `scope_to_visible` is the bug.
 - **The duplicate check still searches every record** - a second record for
   the same child is the worse failure - but another SW's ACTIVE match says
-  only that it exists and who holds it ("held by R. Santos - ask the ISA"):
-  no id, no birth date, nothing from the record.
+  only that it exists and who holds it ("held by R. Santos - ask the RACC
+  Officer or the ISA"): no id, no birth date, nothing from the record. The
+  Officer and the ISA are shown every match with its link, since they see
+  every record.
 - **A CLOSED case found there can be reopened and taken over** (owner, 30 Sep
   2026): a returning child arrives at whoever runs intake that day. Add
   Record offers "Reopen it — it becomes yours" for another SW's (or nobody's)
@@ -1452,11 +1494,13 @@ are unchanged (their assigned children).
   tells the previous holder (an activity event addressed to them). Only by the
   name typed at intake - the request carries it and `_intake_match()`, the
   duplicate check's own rule, must match - so by id alone it is still a 404
-  and nobody can walk the ids collecting closed cases. The ISA's reopen moves
-  nobody. `children/tests/test_reopen_at_intake.py`.
+  and nobody can walk the ids collecting closed cases. The ISA's and the
+  Officer's reopen moves nobody (only a SW takes a record over this way). `children/tests/test_reopen_at_intake.py`.
 - **Dashboard is their own; Agency Summary stays agency-wide** (the owner's
   choice): the Summary holds counts with no names and mirrors the agency's own
-  report form. The assistant answers a SW about their own records.
+  report form. The assistant answers a SW about their own records. The
+  RACC Officer's Dashboard is the agency's, with the casework desk on top
+  (see "The RACC Officer").
 - **Care gaps follow the role** (4 Oct 2026, `clinical/care_gaps.alerts_for`,
   used by the Dashboard, `list_care_gaps`, the one-child summary and the brief
   facts, so all four agree). A SW's: no case referral, no psychologist (a
@@ -1467,7 +1511,9 @@ are unchanged (their assigned children).
   unanswered (link sent, unanswered 7+ days, newest link only,
   `SURVEY_UNANSWERED_DAYS`) was taken out on 4 Oct while a SW could not start
   a survey, and is back since 5 Oct, when they can (next bullet). A gap
-  nobody can close is noise. Psychologists and the ISA keep `compute_alerts` unchanged; the ISA's
+  nobody can close is noise. The RACC Officer follows the SW's rules over
+  every record (`alerts_for` reads `SOCIAL_WORK`). Psychologists and the ISA
+  keep `compute_alerts` unchanged; the ISA's
   consent and pre-assessment gaps link to the child's page, not the
   psychologist-only `/pre-assessment`.
 - **A SW starts a QR survey from their own child's page** (5 Oct 2026). The
@@ -1487,16 +1533,26 @@ are unchanged (their assigned children).
 - `seed_demo_data` has a second SW (Rosa Santos) and `demo_owners.py` shares
   seeded children round-robin across the staff accounts present; the
   referral is filed by the child's own SW. A caseload with no SW is one no
-  staff account can see.
-- **Archiving a SW does not move their records.** The ISA transfers them; the
-  Social Worker field lists an inactive holder as "(inactive)".
-- **The ISA can move many records at once** (15 Oct 2026, `children/transfer.py`,
-  `POST /api/children/transfer/`; the console's "Transfer records"). Body
-  `{from_social_worker, to_social_worker, children: [ids]}`; Administrator
-  only, 403 for anyone else before the body is read, 401 when not signed in.
-  The one they leave is any Staff account, an archived one included (the usual
-  reason); the one they go to must be an ACTIVE Staff account and a different
-  one - the record form's "who may hold a record" rule. **Every id must be an
+  staff account can see (the ISA and the RACC Officer still do). It also makes
+  one RACC Officer, Corazon Dizon (`c.dizon@racco1.gov.ph`, password
+  `demo1234`), who holds nothing: `demo_owners.active_staff` deals to Staff
+  only (`children/tests/test_demo_officer.py`).
+- **Archiving a SW does not move their records.** The ISA or the RACC Officer
+  transfers them; the Social Worker field lists an inactive holder as
+  "(inactive)", and Records' filter marks an active account that is no longer
+  a social worker "(not a social worker)". Neither is ever offered as a new
+  holder.
+- **The ISA and the RACC Officer can move many records at once** (15 Oct
+  2026, `children/transfer.py`, `POST /api/children/transfer/`; "Transfer
+  records" on the console and on the casework desk). Body
+  `{from_social_worker, to_social_worker, children: [ids]}`;
+  `OVERSEES_CASEWORK` only, 403 for anyone else before the body is read, 401
+  when not signed in. The one they leave is any Staff account, an archived one
+  included (the usual reason), or any other account that still holds an
+  active record (a worker promoted or changed to Psychologist whose closed
+  record was reopened in place); the one they go to must be an ACTIVE Staff
+  account and a different one - the record form's "who may hold a record"
+  rule, so an Officer is never one. **Every id must be an
   ACTIVE record held by the one they leave.** A closed, missing, already moved
   or someone else's record refuses the WHOLE request and moves nothing: 409
   with `problems` (id, case number, why) when the list went stale, 400 when it
@@ -1528,7 +1584,7 @@ are unchanged (their assigned children).
   the records and one for the worker who gave them up, unless that account
   cannot sign in. The feeds show the newest 50 lines and a leaver's whole
   caseload is the commonest move, so **`/api/activity/` leaves the per-record
-  lines out for everyone** and the ISA's feed also drops the second sentence
+  lines out for everyone** and the ISA's and the Officer's feeds also drop the second sentence
   (`move_copy`, the same words again): a move of 60 records is one line in
   each bell, and the assignment answers are not pushed out. **The Users
   drawer** (the last 25 of what an account did, the ISA's own among them) keeps
@@ -1541,11 +1597,178 @@ are unchanged (their assigned children).
   a move. `children/tests/test_transfer.py`, also run on PostgreSQL 16 - a
   length test that only ever ran on SQLite could not fail.
 
+## The RACC Officer
+
+Owner's request, 16 Nov 2026: a fourth role, "Social Welfare Officer IV/OIC -
+RACC Officer", above the social worker. Built in work packages WP0 to WP5 on
+this branch between 22 Nov and 2 Dec 2026; the planner's design note,
+`docs/superpowers/specs/2026-11-16-racc-officer-role-design.md`, holds the
+owner's eleven decisions (19 Nov), the planner's defaults, every door table
+and what each package decided. Read it for anything this section leaves out;
+it is the planner's record. The idea in one line: **a social worker with every record
+in view, plus the casework oversight the ISA held for want of anyone else -
+never IT, never a psychologist.** Nothing was taken from the ISA.
+
+- **Stored `Role.OFFICER = "Officer"`**, one word like the other three: it is
+  a key in JavaScript objects, a JWT claim and the word the audit log writes.
+  Never renamed once an account holds it; accounts/0020 makes only its row. On
+  screen see "Role names on screen". The owner's seven rules: it sees every
+  record, active or closed, held or not; on any record it may do what that
+  record's social worker may; it decides who holds a record; it closes a case
+  by where the child went, reopens, and removes a duplicate; it is not IT; it
+  is not a psychologist; and it does not hold records (decision 1: a record's
+  social worker is still a Staff account). Where the ISA is kept out of
+  something for being IT support, the Officer follows the social worker's rule:
+  the written brief and remark polish.
+- **Can**: read every record and its clinical records (not the carry-history
+  narrowing, which is the psychologist's); add and edit any record, the
+  custodian and their texts included; file, replace and delete a case
+  referral; start a QR survey; book, move and cancel any child's session
+  inside availability; ask a psychologist, ask another, withdraw (never
+  accept or decline: only the psychologist asked); polish record text; read
+  the Agency Summary, the agency's Dashboard and every RECORD line of the bell
+  and trail; pick or change a record's social worker, Transfer records, close
+  a case by outcome, reopen in place (the holder stays) and remove a
+  duplicate; read the casework desk.
+- **Cannot**: Users, roles, access requests, credential hand-offs, Settings,
+  assistant settings, test texts, the admin console, the security log, Django
+  admin and the child's Assistant log tab (decision 10) - all
+  `IsAdministrator`; any clinical write, a psychologist's report summary, the
+  written brief, remark polish, completed or no-show (the session's own
+  psychologist, `RECORDS_OWN_SESSION_OUTCOMES`), availability or leave
+  (decision 5), instruments and form templates; hold a record; claim the role;
+  receive any notification email (no `KINDS` entry, decision 9; the
+  access-approved and temporary-password emails still reach it, as they do
+  every account).
+- **Every list of roles lives in `backend/accounts/capabilities.py`**, named by
+  the question it answers, and `frontend/src/config/roles.js` is its browser
+  twin, pinned name by name by `config/tests/test_cross_stack_roles.py`.
+  `accounts/tests/test_capabilities.py` is the guard against a second list: it
+  fails on a tuple, list or set of two or more roles anywhere in the backend
+  outside the module (tests and migrations aside; the one exemption is
+  `Role.NAMES` in `accounts/models.py`, which says which rows exist, not who
+  may do anything, and which seeding and the console's people counts read), on a list imported by name
+  (`from accounts.capabilities import KEEPS_RECORDS`), and on an array of two
+  role names in `frontend/src` outside `roles.js`. Read a list through the
+  module (`capabilities.KEEPS_RECORDS`) so a test can widen one. **A role
+  decision is made by choosing the list whose QUESTION it answers**:
+  `SEES_EVERY_RECORD` (what is read) and `OVERSEES_CASEWORK` (what may be
+  decided) have the same members and are different questions, as are
+  `KEEPS_RECORDS` (writes a record), `SOCIAL_WORK` (follows the SW's rule
+  where it differs from the ISA's), `HOLDS_RECORDS` (may be
+  `Child.social_worker`: Staff only) and `CLAIMABLE_AT_SIGNUP`. The one-line
+  rule: **an `else` means somebody, so every branch names its role and what is
+  left over is refused**, and a list is not a rule about one child - "is this
+  my record" is `works_record(user, child)`, not membership of `SOCIAL_WORK`.
+  Two rules that look alike are still two: `may_close_case` is not
+  `is_admin_or_assignee`, which also decides who may summarise and confirm a
+  psychologist's report and must not be widened to the Officer.
+- **A role the code does not name reaches nothing**
+  (`accounts/token_claims.py refuse_unknown_role`): an account whose role is
+  not in `EVERY_ROLE` is refused at every authenticated door, at sign-in and at
+  refresh, 401 "This account's role is not set up in this version of NACC SYS.
+  Ask an administrator." with `code: "unknown_role"` in the body, so the
+  sign-in page can tell it from a wrong password; at sign-in it counts toward
+  the lockout like any refused sign-in. An account with NO role is a separate,
+  older refusal. `Role` is read-only in Django admin (`accounts/admin.py`), so
+  a row cannot be added there to get round the list.
+- **The route table is the guard for the twelfth call site**
+  (`config/tests/test_every_route_is_decided.py` and `route_table.json` beside
+  it): every route and method under `/api/` (212 entries) asked as eight
+  identities with real tokens - nobody, the ISA, a SW on their own child, a SW
+  on someone else's, the assigned psychologist, an account with no role, an
+  "Officer" and the "probe". The probe is a role row called "Probe" patched
+  into `EVERY_ROLE` for its class only: an account the code admits and has put
+  in no other list, so any of its cells that is not refused, hidden or empty
+  is an `else` that grants by default. The words: `past` (2xx; `:rows` or
+  `:empty` for a list), `invalid` (400, 409, 415, 422: the gate let it
+  through and the empty body was turned down, which says nothing about a real
+  body), `refused` (401, 403), `hidden` (404), `verb` (405), `unavailable`
+  (503); any other 5xx fails the test as a bug. **A new route or verb fails
+  until every role is decided**, and a moved cell fails naming both words. A
+  deliberate change rewrites the file with
+  `ROUTE_TABLE_WRITE=1 python manage.py test config.tests.test_every_route_is_decided`
+  WITHOUT `--parallel` (each identity merges its column in, so the classes
+  must share a process), and the diff is what gets reviewed. It covers
+  route-level gates only; the Social Worker field, the custodian, the edit's
+  ask branch, closure reasons, Transfer's ends and the chatbot's tools are
+  pinned by tests in their own apps.
+- **The casework desk** (`pages/dashboard/CaseworkDesk.jsx`, mounted for the
+  Officer alone, on the parts the console shares: `consoleParts.jsx`,
+  `TransferDrawer.jsx` and the `useOverview` hook) reads two endpoints, both
+  explicitly routed so the deploy probe can tell them from a 404
+  (`accounts/casework.py`). `GET /api/casework/overview/` is
+  `OVERSEES_CASEWORK`'s: `{generated_at, needs, workload}`, the four records
+  queues picked by KEY (`stuck_requests`, `no_social_worker`,
+  `archived_holder`, `duplicates` - never by `group`, because `names_to_fix`
+  shares the group and is the ISA's) and Workload. It builds nothing of IT's -
+  no people or sign-ins, health, version, security log or account queues - and
+  names people through `accounts.display.name_or_number` ("Unnamed account
+  #7"), never an email address, which the console's `_person` falls back to on
+  purpose. `GET /api/social-workers/` (`[{id, name, active, records,
+  may_hold}]`) is read by everyone who `SEES_EVERY_RECORD`; the ISA's Records
+  filter, Social Worker field and Transfer drawer read it too, so the two roles
+  cannot be shown different lists, and `/users/` stays IT's and is never opened
+  to the Officer. `accounts/tests/test_casework_overview.py` plants a sentinel
+  in every IT field and searches the whole response; the query counts are
+  pinned in `clinical/tests/test_endpoint_query_counts.py`
+  (`CaseworkDeskQueryCountTest`: the desk does not grow with the rows and
+  costs less than the console, the list is one query).
+- **A promotion must not strand a caseload** (decision 11, 25 Nov 2026,
+  `accounts/role_change.py`): a change away from Staff is refused while the
+  account holds active records, the row locked inside the save and in
+  Transfer's lookup of its *to* end. Closed records do not count, and a closed
+  one reopened in place comes back to its old holder, so the queue "Held by an
+  unavailable account" lists a holder who is no longer a social worker and
+  Transfer's *from* end takes any account holding active records; the *to* end
+  must still be an active social worker.
+  `accounts/tests/test_officer_role.py test_promote_reopen_in_place_list_and_move`
+  runs it. Only Transfer locks the account it gives records to: the Social
+  Worker field and a reopen at intake do not, so a record could reach an
+  account in the instant its role changes; accepted, because the queue lists it
+  and Transfer moves it. A psychologist changed to another role while children
+  are assigned is not covered (there is no bulk reassign).
+- **The Officer cannot change a record's status by saving it, and the other
+  roles still can.** `Child.status` is a writable field on the record's
+  serializer, so a plain save can close or reopen a case outside Terminate and
+  Reopen (design note, section 5). The lifecycle branch is the fix for every
+  role and is not merged. The owner asked for WP3 without it (26 Nov 2026), so
+  `ChildSerializer.validate` refuses an Officer's edit that changes the status
+  ("A case is closed with Terminate and reopened with Reopen.") and an
+  Officer's create with any status but active ("A new record is always
+  open."), for the Officer alone. `children/tests/test_officer_records.py`
+  `test_the_other_roles_are_not_changed_by_it` pins that Staff and the ISA are
+  unchanged, and **it fails by design when the lifecycle merges**: flip its
+  200 and 201 assertions to 400, or delete it. That is the fix arriving, not a
+  regression.
+- **Deploying it** (design note, "Deploying it"; local work only, as always,
+  and a push is the owner's). The hosted API runs `migrate` on every start and
+  the old release keeps serving while the new one builds, so an account made an
+  Officer in that window would be read by the old `else` branches as the ISA.
+  So **WP1 (`c7eae2c` and `4d4416f`: the capabilities, the backstop and
+  `config/roles.js`; it names no Officer and may go before the lifecycle) goes alone first, on BOTH `nacc-v3-demo-api` and `nacc-v3-demo-web`, verified as
+  deployed (see "A push is not a deploy") before any push that carries
+  `accounts/0020_officer_role`** - two pushes, not one; the migration itself is
+  additive and safe for a release still serving. **WP2 and WP3 go together**,
+  because WP2 alone lets the ISA grant a role that reaches nothing and a Google
+  applicant is emailed that access was approved. **From 0020 on, nothing Officer reaches
+  `cloud-setup` before the lifecycle does**: the note's reason was that the
+  status hole would be handed to one more account over every record; WP3's
+  Officer-only refusal (above) now closes it for the Officer, but the rule
+  stands until the owner lifts it.
+- **Left open, on purpose**: the Officer receives no notification emails (no `KINDS` entry; suggestions are
+  under "Not done, suggested" in the note); the per-account email limits are
+  unchanged and are raised only if an Officer meets them; a referral filed or a
+  survey started by the Officer on another worker's record does not show in
+  that worker's bell, as with the ISA today; the audit trail's empty sentence
+  promises "accounts and sign-ins" to social workers and psychologists, whose
+  trail never shows them.
+
 ## The audit trail
 
 Owner's request, 1 Nov 2026: the rail's "View full audit trail" went to the
 Dashboard (Staff, Psychologists) or Users (the ISA), neither of which is one,
-so it looked dead. It now opens `/activity` (`pages/AuditTrail.jsx`, all three
+so it looked dead. It now opens `/activity` (`pages/AuditTrail.jsx`, all four
 roles; the bell popover has the same link).
 
 - **`GET /api/activity/trail/`** (`activity/views.py`, `trail`) shares ONE
@@ -1554,7 +1777,9 @@ roles; the bell popover has the same link).
   what is addressed to them, RECORD category only, the ISA everything minus
   `move_copy` and `email_limit` (the trail is sent no kind, so it could only
   tell them apart by their words, which are never read back; the console's
-  security log shows them). Scope is applied before any filter, so
+  security log shows them), the RACC Officer every RECORD-category line, whatever it is about,
+  minus the same two - never a USER or SECURITY line. Scope is applied before
+  any filter, so
   `?category=security` cannot widen a Staff account. **The one difference
   from the feed: the trail
   INCLUDES `move_detail`**, the per-record transfer lines, which is how the ISA
@@ -1579,7 +1804,8 @@ roles; the bell popover has the same link).
 ## Assigning a psychologist is asking
 
 Owner's request, 28 Sep 2026. Picking a psychologist on a record (Add
-Record, or an edit, by a SW or the ISA) writes an `AssignmentRequest`, and
+Record, or an edit, by a SW, the RACC Officer or the ISA) writes an
+`AssignmentRequest`, and
 `Child.assigned_psychologist` changes only when that psychologist accepts.
 Rules in `children/assignment.py`; design in
 `docs/superpowers/specs/2026-09-28-assignment-acceptance-design.md`.
@@ -1599,7 +1825,7 @@ Rules in `children/assignment.py`; design in
 - **One pending request per child**, a partial unique constraint; asking
   somebody else withdraws the first. Answering is a conditional UPDATE on
   `status='pending'`, so a second answer gets 409 saying what happened.
-- **Decline needs a reason**, which only the ISA and SWs see
+- **Decline needs a reason**, which only the ISA, the RACC Officer and SWs see
   (`declined_assignment` on the child serializer is null for psychologists).
 - **The carry-history choice rides on the request** and is applied at
   acceptance — applied at the request it would change what the CURRENT
@@ -1640,8 +1866,11 @@ Rules in `children/assignment.py`; design in
 
 Owner's request, 28 Sep 2026 (`children/termination.py`; design in
 `docs/superpowers/specs/2026-09-28-interview-upload-and-closure-reasons-design.md`).
-The ISA closes for where the child went (`TerminationRecord.CASE_OUTCOMES`,
-unchanged). A psychologist closes for where the clinical work ended
+The ISA and the RACC Officer close for where the child went
+(`TerminationRecord.CASE_OUTCOMES`, unchanged; the Officer on any record,
+through `capabilities.may_close_case`, which is `OVERSEES_CASEWORK` or the
+assigned psychologist and deliberately not `is_admin_or_assignee`). A
+psychologist closes for where the clinical work ended
 (`TerminationRecord.CLINICAL`), and each of those is offered only when the
 record bears it out:
 
@@ -1659,7 +1888,8 @@ record bears it out:
   endpoint refuses by the same function** — never add a reason to one side.
   `test_every_offer_marked_open_is_accepted` holds them together, and
   `caseData.js` keeps both lists (for the archive filter) pinned by a test.
-- Neither role can use the other's list. Past closures keep what they were
+- Neither role can use the other's list, and anyone else (a social worker)
+  is refused both the reasons and Terminate (`may_close_case`). Past closures keep what they were
   written with, except a rename the owner chose to carry back (0033, above).
 - **Terminating ends with an end dialog** (`useNotice`, owner 30 Sep 2026):
   "Case terminated", reading back the child and case number, the reason, the
@@ -1704,7 +1934,9 @@ button: "Pre-Assessment" with Not started / Started · Consent / In progress ·
   "Needs Counseling" result category. **The assistant's "by case stage"
   breakdown is removed too** (owner, same day): gone from `get_statistics`
   and its description, its follow-up chip dropped, and "case_stage" and its
-  aliases now read as the plain total rather than a refusal. Measured on
+  aliases now read as the plain total rather than a refusal; since 2 Dec
+  2026 every role's "what you can ask" sentence (`_CAN_ASK`) drops "stage" too.
+  Measured on
   the owner's PC on 3 Nov 2026, `ai_eval --feature chat` with qwen2.5:3b, 82
   runs each, same machine, only `tools.py` swapped: old description 6 wrong
   tool / 4 wrong argument / 4 rejected; new 5 / 3 / 2, plus one empty answer
@@ -1824,9 +2056,10 @@ address logic is unchanged) and asks who the child lives with now - the
 Owner's decision, 24 Sep 2026, in `scheduling/visibility.py`: on the calendar
 a social worker sees the name of a child **in their own records** and every
 other appointment as **"C-0042 · Ref. E. Pascua"** - the record's SW.
-Administrators and psychologists see names. (It first followed whoever filed
-the child's latest referral; the backfill made the two agree on the day it
-switched to the record.)
+Administrators, the RACC Officer and psychologists see names
+(`shows_name` reads `SEES_EVERY_RECORD`, the psychologist, or `works_record`).
+(It first followed whoever filed the child's latest referral; the backfill made
+the two agree on the day it switched to the record.)
 
 - **The case reference is not decoration.** The literal request was "only the
   referring staff's name"; one worker's fifteen children would then be fifteen
@@ -1870,7 +2103,7 @@ Owner's request, 11 Oct 2026: the box in the header finds AND does
   added since is found.
 - **Quick actions on a child** (right arrow, or the row's arrow): Open record,
   Book a session (only with a case referral), Upload (a referral for
-  SW/ISA, a report for the child's psychologist), Edit record - through the
+  SW/RACC Officer/ISA, a report for the child's psychologist), Edit record - through the
   links the screens already read (`?book=1&child=`, `?upload=1&child=`), plus
   Records' `?edit=<id>`, which opens the form only where `canEditRecord`
   allows. Same rules as the screens; the server checks again.
@@ -1943,8 +2176,8 @@ on me, is anything broken, who has access to what. The figures, team, care gaps
 and census stay underneath, as they were.
 
 - **One request feeds all of it**: `GET /api/admin/overview/`
-  (`accounts/admin_overview.py`, Administrator only: 403 for Staff and
-  Psychologists, 401 when not signed in),
+  (`accounts/admin_overview.py`, Administrator only: 403 for Staff, the RACC
+  Officer and Psychologists, 401 when not signed in),
   made when the console opens and again on Refresh ("Last checked N min ago").
   Nobody else's Dashboard mounts it, so nobody else ever sends the request. A
   failed first load is an error line with "Try again", never a blank card; a
@@ -1995,13 +2228,19 @@ and census stay underneath, as they were.
     `ASSIGNMENT_ANSWER_DAYS` (7) or more days ago on an active child, plus
     active children with no psychologist whose latest request was declined.
   - *No social worker yet*: active children with no `social_worker`, which only
-    the ISA can open.
-  - *Held by an archived account*: active children whose social worker OR
-    assigned psychologist has an account that is not active (archiving never
-    moves records, and a psychologist's caseload strands exactly as a social
-    worker's does: nine children once sat with an archived psychologist, in no
-    queue, and the Workload total came out nine short). The row names which
-    holder is gone; a child with both gone is one row.
+    the ISA and the RACC Officer can open (the hint says so; empty, it reads
+    "Every active record has a social worker").
+  - *Held by an unavailable account* (the key is still `archived_holder`):
+    active children whose social worker OR assigned psychologist has an
+    account that is not active (archiving never moves records, and a
+    psychologist's caseload strands exactly as a social worker's does: nine
+    children once sat with an archived psychologist, in no queue, and the
+    Workload total came out nine short), or whose social worker is an active
+    account that is no longer a social worker (a promoted worker's closed
+    record, reopened in place, comes back to them). The row names which holder
+    is gone and why ("(inactive)", "(no longer a social worker)"); a child with
+    both gone is one row. Empty, the hint reads "No record is held by an
+    unavailable account".
   - *Names to fix*: a U+FFFD in an account's name, the Latin-1 form body
     problem under "One child, one record"; the ISA retypes it in Users. Child
     records are NOT listed: a record's name cannot be changed once it exists
@@ -2055,7 +2294,15 @@ and census stay underneath, as they were.
   active children are still assigned to them, marked "(inactive)" in amber, so
   the "children in care" total counts everyone the records say is in care. Both
   lists run heaviest first (a psychologist's open requests count with the load,
-  as the bar draws it), then by name.
+  as the bar draws it), then by name. The console still lists social workers
+  by role; the casework desk's Workload lists every account that holds an
+  active record, whatever its role is now, marked "(not a social worker)" when
+  it cannot be given more.
+- **The people card counts Officers** ("RACC Officer", "RACC Officers", from
+  `Role.NAMES`; `ROLE_CHIP` in `AdminConsole.jsx`), and the console's
+  Transfer drawer and tiles are the casework desk's own parts: see "The RACC
+  Officer". The ISA's console differs from before the desk was lifted out of
+  it by the Officer's chip and avatar tone only.
 - **A role change is one line in the log**, not two (`UserViewSet.perform_update`):
   the serializer writes the line that names both roles, and the ordinary
   "edited the account" line is written only when something besides the role
@@ -2111,12 +2358,16 @@ and census stay underneath, as they were.
     button asks and shows the one-time password in its own dialog. **The
     password is never on the console.**
   - *Transfer records* is a `Drawer` over `POST /api/children/transfer/` (see
-    "Each social worker's own records"). From lists the social workers holding
-    an active record, a deactivated account first and marked "(inactive)", with
-    their count; To lists ACTIVE social workers other than From; the checklist
-    of From's active records is all ticked until the ISA unticks ("Select all /
-    none"). Both lists are read when the drawer opens (`GET /users/` and
-    `GET /children/`, which the ISA already may), not taken from the overview:
+    "Each social worker's own records"; since 2 Dec 2026 it is its own file,
+    `pages/dashboard/TransferDrawer.jsx`, shared with the casework desk). From
+    lists the accounts holding an active record, a deactivated account first
+    and marked "(inactive)", an active one that is no longer a social worker
+    "(not a social worker)", with their count; To lists ACTIVE social workers
+    other than From; the checklist of From's active records is all ticked
+    until the ISA unticks ("Select all / none"). Both lists are read when the
+    drawer opens (`GET /social-workers/` and `GET /children/`, which the ISA
+    and the Officer may both read; no longer `GET /users/`, which is IT's),
+    not taken from the overview:
     the overview's workload is as of the last check, and the checklist needs
     the rows anyway, so the counts beside the names are counted from the very
     list that is ticked and cannot disagree with it. Every count the drawer
@@ -2265,9 +2516,10 @@ the psychologist asked to take a child. Design and what was settled in review:
   restricted `gmail.send` scope and the live OAuth app changed.
 - **One catalogue, `KINDS` in `accounts/email_notifications.py`**: psychologist
   `case_request`, `request_withdrawn`, `my_calendar`; SW `case_accepted`,
-  `case_declined`, `records_transferred` (the console's Transfer records only,
-  not a single Social Worker pick), `case_taken_over`, `child_sessions`. The
-  ISA gets none yet; the design note lists the suggested ones. **A key is never
+  `case_declined`, `records_transferred` (Transfer records only, from the
+  console or the casework desk, not a single Social Worker pick),
+  `case_taken_over`, `child_sessions`. The ISA and the RACC Officer get none
+  yet; the design note lists the suggested ones. **A key is never
   renamed**: opt-outs are stored by key, and the test pins the list.
 - **Fired from the domain functions, never from `log_activity`.** The bell
   addresses lines to the psychologist even for their own actions and every
@@ -2504,10 +2756,22 @@ is not a system user; see "The custodian and their texts".
 
 ## Role names on screen
 
-Administrator shows as **"ISA (Administrator)"** and Staff as **"SW (Staff)"**
-(24 Sep 2026), through `roleLabel()` in `ui/index.jsx`. Display only: the
-stored `role_name`, every permission check and every API answer still say
-"Administrator" and "Staff". Never compare anything against the label.
+Administrator shows as **"ISA (Administrator)"**, Staff as **"SW (Staff)"**
+(24 Sep 2026) and the RACC Officer as **"SWO IV/OIC (RACC Officer)"** (owner,
+19 Nov 2026), through `roleLabel()` and `ROLE_META` in `ui/index.jsx`. The
+Officer's header chip reads its short form, "RACC Officer"
+(`ROLE_META.Officer.short`), because the full label is six characters longer
+than the ISA's and the chip's line is one line; the long form, "Social Welfare
+Officer IV/OIC - RACC Officer" (`.long`), goes where there is room, and the
+server's sentences say "the RACC Officer". Its dot and badge are violet
+(`--violet-*` in `index.css`): red means an alert and green means healthy, so
+a role never borrows them. Display only: the stored `role_name`, every
+permission check and every API answer still say "Administrator", "Staff" and
+"Officer". Never compare anything against the label. Every table keyed by
+role reads `ROLE_META` or names every role, and
+`accounts/tests/test_capabilities.py`
+(`test_every_role_keyed_object_names_every_role`) fails on one that lacks a
+role.
 
 ## Times on screen: the 12-hour clock
 
@@ -2546,6 +2810,11 @@ reads says "9:30 AM", never "09:30".
 Built 27 Aug 2026. Public, free, fictional children, real accounts. Runbook in
 `docs/CLOUD-DEPLOYMENT.md` §11-12; design in
 `docs/superpowers/specs/2026-08-27-free-secure-web-deployment-design.md`.
+
+- **The RACC Officer branch has a deploy order**: WP1 alone first, verified on
+  both demo services, then migration 0020 with WP2 and WP3, and nothing
+  Officer before the lifecycle merges. See "The RACC Officer", "Deploying it",
+  and `docs/CLOUD-DEPLOYMENT.md` before any push of this branch.
 
 - **It builds from `NACC-SYS-V3.1-LOCAL-VER`, branch `cloud-setup`.** Services
   are `nacc-v3-demo-*`; the live ones are `nacc-v3-api`/`nacc-v3-web`, built
@@ -2816,8 +3085,10 @@ Every screen has now been audited with real axe-core, `/reports` and
 `/report/child/:id` included — both clean on WCAG A/AA. Check the page
 actually rendered before believing a clean result: an empty shell has no
 violations either, so the audit records element and text counts beside the
-verdict. One known violation remains on `/schedule`, and it is
-react-big-calendar's own `role="rowgroup"` markup rather than ours.
+verdict. Known violations remain, all predating the Officer: on `/schedule`
+react-big-calendar's own `role="rowgroup"` markup and the colour contrast of
+its `.rbc-active`, and on `/users` a dimmed archived row (found unchanged by
+WP5, 2 Dec 2026).
 
 **A `Button` shows where the keyboard is** (`.racco-btn:focus-visible` in
 index.css). `Button` sets its own `box-shadow` inline (none for the plain and
@@ -2847,7 +3118,7 @@ that must be read: the end dialogs (`useNotice`) are.
 Both of these, every time:
 
 ```
-cd backend && .venv/Scripts/python.exe manage.py test   # 3,614 tests, ~20 s with --parallel 4
+cd backend && .venv/Scripts/python.exe manage.py test --parallel 4   # 3,879 tests, ~30 s; DATABASE_URL unset
 cd frontend && npm run lint && npm run build
 ```
 

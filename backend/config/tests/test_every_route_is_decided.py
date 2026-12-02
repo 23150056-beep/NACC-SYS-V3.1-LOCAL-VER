@@ -3,8 +3,8 @@
 `route_table.json`, beside this file, holds one entry per route and method
 under /api/, and in it one word per identity: what an anonymous caller, the
 ISA, a social worker on their own child, a social worker on somebody else's,
-the assigned psychologist, an account with no role and an account holding a
-role called "Officer" are each told. This test asks every door as every
+the assigned psychologist, an account with no role and the RACC Officer are
+each told. This test asks every door as every
 identity, with real tokens, and compares.
 
 **What it guards.** Roles in this codebase are read as "if psychologist ...
@@ -36,16 +36,17 @@ no-role refusal and its password-claim check included. The clock is pinned,
 and everything that would leave the machine (texts, email, the model runtime,
 the brief prefetch thread) is replaced by a no-op or an unreachable runtime.
 
-The "Officer" role row is made here, in the test database only (`OFFICER`):
-the role does not exist yet, and this table is what shows what it would get
-the day it does. Since the authentication door refuses an account whose role
-the code does not know (accounts/authentication.py), that column is "refused"
-at every authenticated door until the role is added to
-`accounts.capabilities.EVERY_ROLE`.
+The Officer is a real role (`Role.OFFICER`, migration accounts/0020, in
+`accounts.capabilities.EVERY_ROLE` and the lists that name it), and its column
+is live: what the RACC Officer is told at every door today. An unknown role is
+refused at the authentication door: an account whose role is not in
+`EVERY_ROLE` gets 401 with `code: "unknown_role"` at every authenticated door
+(`accounts.token_claims.refuse_unknown_role`, called from
+accounts/authentication.py).
 
-The "probe" identity is a role row called "Probe" with `EVERY_ROLE` patched,
-for that identity's class only, to include it: an account the code admits
-and has put in no other list. It is the detector for an `else` that grants by
+The "probe" identity stands for a role admitted to `EVERY_ROLE` and put in no
+other list: a role row called "Probe" with `EVERY_ROLE` patched, for that
+identity's class only, to include it. It is the detector for an `else` that grants by
 default - any cell of its column that is not refused, hidden or empty is a
 door that hands an unlisted role somebody else's access, and is explained in
 the diff that makes it so.
