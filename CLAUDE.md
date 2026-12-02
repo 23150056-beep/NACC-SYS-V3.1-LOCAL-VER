@@ -160,7 +160,10 @@ Three ways that verification goes wrong, all learned the hard way on 10 Sep:
   unchanging hash then read as "never deployed" when it meant "deployed before
   you looked" — the inverse of the trap above, reached the same way. The page
   is also behind Cloudflare with `s-maxage=300` (`cf-cache-status: HIT`), so
-  the hash lags the origin by up to five minutes anyway. Grep the bundle for a
+  the hash lags the origin by up to five minutes anyway, and a `?cb=` query
+  does not get past it (2 Dec 2026: the cache key ignores the query string).
+  Fetch `/login` instead: it is a separate cache entry and showed the new
+  bundle while `/` still served the old one. Grep the bundle for a
   string only the new build contains; that answers the question outright,
   whenever you ask it.
 - **Do not pipe a long verification through `tail`.** A background
@@ -1749,7 +1752,9 @@ never IT, never a psychologist.** Nothing was taken from the ISA.
   `config/roles.js`; it names no Officer and may go before the lifecycle) goes alone first, on BOTH `nacc-v3-demo-api` and `nacc-v3-demo-web`, verified as
   deployed (see "A push is not a deploy") before any push that carries
   `accounts/0020_officer_role`** - two pushes, not one; the migration itself is
-  additive and safe for a release still serving. **WP2 and WP3 go together**,
+  additive and safe for a release still serving. **WP1 is deployed** (2 Dec
+  2026, `1fb6a0a`, both demo services verified; the owner read the API off
+  the Render dashboard). **WP2 and WP3 go together**,
   because WP2 alone lets the ISA grant a role that reaches nothing and a Google
   applicant is emailed that access was approved. **From 0020 on, nothing Officer reaches
   `cloud-setup` before the lifecycle does**: the note's reason was that the
@@ -2812,7 +2817,7 @@ Built 27 Aug 2026. Public, free, fictional children, real accounts. Runbook in
 `docs/superpowers/specs/2026-08-27-free-secure-web-deployment-design.md`.
 
 - **The RACC Officer branch has a deploy order**: WP1 alone first, verified on
-  both demo services, then migration 0020 with WP2 and WP3, and nothing
+  both demo services (done, 2 Dec 2026, `1fb6a0a`), then migration 0020 with WP2 and WP3, and nothing
   Officer before the lifecycle merges. See "The RACC Officer", "Deploying it",
   and `docs/CLOUD-DEPLOYMENT.md` before any push of this branch.
 

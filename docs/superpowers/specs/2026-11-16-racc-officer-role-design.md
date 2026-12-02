@@ -3,7 +3,7 @@
 **Date:** 2026-11-16
 **Status:** Being built on `claude/sweet-wozniak-9fzjme`, with the owner's
 decisions in. WP0 is in (`ae37c40`, 22 Nov 2026), WP1 is in (`c7eae2c`, `4d4416f`,
-23 Nov) WP2 is in (25 Nov) WP3 is in (`afa0935`, 26 Nov) and WP4 is in (`ee8af9f`, 1 Dec) and WP5 is in (`e9994d9`, 2 Dec) and WP6 is in (`a2fda78`, 2 Dec): **the build is done.** What is left is deploying it ("Deploying it"), and the lifecycle branch. The
+23 Nov) WP2 is in (25 Nov) WP3 is in (`afa0935`, 26 Nov) and WP4 is in (`ee8af9f`, 1 Dec) and WP5 is in (`e9994d9`, 2 Dec) and WP6 is in (`a2fda78`, 2 Dec): **the build is done.** WP1 is deployed on the demo (`1fb6a0a`, 2 Dec, both services verified). What is left is deploying WP2 and WP3 ("Deploying it"), and the lifecycle branch. The
 case study removal is merged (`b6940c3`) and has been live on the demo since 22
 Nov; the lifecycle branch is not merged yet ("Before WP0"). An independent
 review read this note against the code on 22 Nov 2026. What it changed is
@@ -1226,6 +1226,16 @@ branches as the ISA. So WP1 ships and is verified as deployed, on both
 `nacc-v3-demo-api` and `nacc-v3-demo-web` (they deploy independently;
 review), **before** any push that carries the migration. Two pushes, not
 one. The migration itself is additive and safe for a release still serving.
+
+**WP1 is deployed** (2 Dec 2026). `cloud-setup` went from `5618af3` to
+`1fb6a0a` (WP0, WP1a, WP1b and the plan; no migration, no `render.yaml`,
+Dockerfile, entrypoint, settings or CI change). The web was verified from
+here: before the push it served `index-C4KesOF-.js` with no `unknown_role`,
+six minutes after it `index-CYdynpQI.js`, which carries the string WP1b's
+sign-in page adds. The API changes nothing an anonymous request can see, so
+the owner read it in the Render dashboard: `nacc-v3-demo-api` Live on
+`1fb6a0a`. The next push is WP2 and WP3 together, carrying 0020, and not
+before the lifecycle.
 
 **WP2 and WP3 go together** (25 Nov): WP2 alone lets the ISA grant a role
 that reaches nothing.
