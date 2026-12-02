@@ -33,8 +33,19 @@ const CATEGORY_BADGE = {
   security: { label: 'Security', tone: 'danger' },
 };
 
+// What the empty trail says, keyed like SUBTITLE. Only the Officer's differs:
+// its trail is record events only.
+const EMPTY_DEFAULT = 'Events appear here as records, accounts and sign-ins change.';
+const EMPTY = {
+  Administrator: EMPTY_DEFAULT,
+  Officer: 'Events appear here as records change.',
+  Staff: EMPTY_DEFAULT,
+  Psychologist: EMPTY_DEFAULT,
+};
+
 const SUBTITLE = {
   Administrator: 'Every record, account and security event in the agency.',
+  Officer: 'Every record event in the agency.',
   Staff: 'What happened to your own records and what was addressed to you.',
   Psychologist: 'What was addressed to you.',
 };
@@ -220,7 +231,7 @@ export default function AuditTrail() {
           <EmptyState
             icon={<Icon name="history" size={24} />}
             title={active ? 'Nothing matches these filters' : 'No events yet'}
-            description={active ? 'Try a wider date range or fewer filters.' : 'Events appear here as records, accounts and sign-ins change.'}
+            description={active ? 'Try a wider date range or fewer filters.' : (EMPTY[role] || EMPTY.Staff)}
             action={active ? <Button variant="outline" size="sm" onClick={clear}>Clear filters</Button> : null}
           />
         ) : (

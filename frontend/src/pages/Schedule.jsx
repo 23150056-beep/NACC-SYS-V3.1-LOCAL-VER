@@ -1646,11 +1646,11 @@ export default function Schedule() {
               {sel.notes ? ` · ${sel.notes}` : ''}
             </div>
             {/* Another social worker's child: seen, not handled - the server
-                refuses a move or a cancel from anyone but the child's own SW or
-                the ISA (scheduling/views.py). */}
+                refuses a move or a cancel from anyone but the child's own SW, the
+                RACC Officer or the ISA (scheduling/views.py). */}
             {scheduled && sel.name_hidden && (
               <span style={{ fontSize: 12.5, color: 'var(--text-muted)' }}>
-                Another social worker&apos;s child. Only they or the ISA can move or cancel this session.
+                Another social worker&apos;s child. Only they, the RACC Officer or the ISA can move or cancel this session.
               </span>
             )}
           </Modal>

@@ -345,6 +345,12 @@ def _js_role_arrays(source, role_names=None):
     return _js_scan(source, role_names)[0]
 
 
+def _js_role_keyed_objects(source, role_names=None):
+    """Every object literal in this JavaScript keyed by one or more role names:
+    a list of (line of its `{`, the role names it is keyed by)."""
+    return _js_scan(source, role_names)[2]
+
+
 def _js_role_strings(source, role_names=None):
     """Every string literal in this JavaScript that is a role name, wherever it
     sits: a list of (line, text). Same scanner as _js_role_arrays."""
@@ -364,15 +370,20 @@ def _js_scan(source, role_names=None):
     Role names are read from capabilities.EVERY_ROLE when called, so a role
     added there is counted at once.
 
-    What it does NOT see (WP5 inventory): a spread of single-role arrays
+    A third result lists the role-keyed objects: `{ Administrator: ..., Staff:
+    ... }`, with bare or quoted keys, as (line of its `{`, the role names it is
+    keyed by). See `_js_role_keyed_objects`.
+
+    What it does NOT see: a spread of single-role arrays
     (`[...['Staff'], ...['Administrator']]`), a template literal with `${}`,
-    role-keyed objects, `||` chains of role comparisons, `!==` negations, and
-    arrays assembled from constants.
+    `||` chains of role comparisons, `!==` negations, arrays assembled from
+    constants, and an object whose keys are computed.
     """
     role_names = set(capabilities.EVERY_ROLE) if role_names is None else set(role_names)
     found = []
     strings = []          # (line, text) of every role-name string literal
-    stack = []            # frames: [kind, line, role strings]
+    keyed = []            # (line of `{`, role names it is keyed by)
+    stack = []            # frames: [kind, line, role strings or keys]
     i, n, line = 0, len(source), 1
     last = ""             # last significant character, to tell a regex from a division
 
@@ -403,6 +414,9 @@ def _js_scan(source, role_names=None):
                 j += 2 if source[j] == "\\" else 1
             if j < n and source[j] == c:
                 top_string(source[i + 1:j])
+                if (source[i + 1:j] in role_names and stack and stack[-1][0] == "{"
+                        and re.match(r"\s*:", source[j + 1:j + 12])):
+                    stack[-1][2].append(source[i + 1:j])
                 i, last = j + 1, c
             else:
                 i += 1    # an apostrophe in text, not a string
@@ -428,6 +442,15 @@ def _js_scan(source, role_names=None):
                     in_class = False
                 j += 1
             i, last = (j + 1 if j < n and source[j] == "/" else j), "/"
+        elif (c.isalpha() or c == "_") and not (last == "." or (i and (source[i - 1].isalnum() or source[i - 1] in "_$"))):
+            # A bare word: a key when it is a role name, directly inside a `{`,
+            # followed by a colon, and not the middle of `cond ? Staff : x`.
+            m = re.match(r"[A-Za-z_$][\w$]*", source[i:])
+            word = m.group(0)
+            if (word in role_names and stack and stack[-1][0] == "{" and last in ("{", ",", "")
+                    and re.match(r"\s*:(?!:)", source[i + len(word):i + len(word) + 12])):
+                stack[-1][2].append(word)
+            i, last = i + len(word), word[-1]
         else:
             if c in "[({":
                 stack.append([c, line, []])
@@ -435,9 +458,11 @@ def _js_scan(source, role_names=None):
                 kind, start, roles = stack.pop()
                 if kind == "[" and len(roles) >= 2:
                     found.append((start, roles))
+                if kind == "{" and roles:
+                    keyed.append((start, roles))
             last = c
             i += 1
-    return found, strings
+    return found, strings, keyed
 
 
 _ROLES_JS_SHAPE = re.compile(r"^export const [A-Z][A-Z_]* = \['[A-Za-z ]+'(?:, '[A-Za-z ]+')*\];$")
@@ -540,6 +565,73 @@ class RoleListsAreNotWrittenInTheBrowserEither(SimpleTestCase):
         # a role the capabilities gain later counts the moment it is there
         self.assertEqual([(1, ["Officer", "Staff"])],
                          _js_role_arrays("const s = ['Officer', 'Staff'];", {"Officer", "Staff"}))
+
+
+# A role-keyed object that is allowed to name fewer roles than the system has,
+# and why. Everything else must name every role in Role.NAMES: an object keyed
+# by role is a table read as `TABLE[role]`, and a role with no row falls into
+# whatever the reader does for a missing one (Staff's amber, a blank label).
+PARTIAL_ROLE_TABLES = {
+    ("config/nav.js", frozenset({"Psychologist"})):
+        "altLabel: the screens whose label a role words differently; every other role reads `label`",
+}
+
+
+class RoleKeyedTablesNameEveryRole(SimpleTestCase):
+    """The frontend half of "a role in no list is refused or sees nothing":
+    `ROLE_META`, `ROLE_ACCESS`, the audit trail's subtitle and the console's role
+    chip are objects keyed by role, which the array guard above cannot see. One
+    that lacks a role gives that role nothing - or, worse, another role's
+    entry. Names come from Role.NAMES, so a role added there is demanded of
+    every table the moment it exists."""
+
+    def test_every_role_keyed_object_names_every_role(self):
+        names = set(Role.NAMES)
+        short = []
+        for path in list(_frontend_files()) + [ROLES_JS_PATH]:
+            rel = path.relative_to(FRONTEND_SRC).as_posix()
+            for line, keys in _js_role_keyed_objects(path.read_text(encoding="utf-8-sig"), names):
+                if (rel, frozenset(keys)) in PARTIAL_ROLE_TABLES:
+                    continue
+                if set(keys) != names:
+                    short.append(f"{rel}:{line} has {sorted(set(keys))}, missing {sorted(names - set(keys))}")
+        self.assertEqual([], short,
+                         "a table keyed by role must have an entry for every role in Role.NAMES "
+                         "(or be listed in PARTIAL_ROLE_TABLES with its reason)")
+
+    def test_the_tables_that_exist_are_found(self):
+        """An empty result is not a pass: the scan has to see the real ones."""
+        found = {}
+        for path in _frontend_files():
+            rel = path.relative_to(FRONTEND_SRC).as_posix()
+            for _line, keys in _js_role_keyed_objects(path.read_text(encoding="utf-8-sig"), set(Role.NAMES)):
+                found.setdefault(rel, []).append(set(keys))
+        for rel in ("ui/index.jsx", "pages/AuditTrail.jsx", "pages/dashboard/AdminConsole.jsx"):
+            self.assertIn(rel, found, f"{rel} holds a role-keyed table the scan no longer sees")
+        self.assertGreaterEqual(len(found["ui/index.jsx"]), 2)   # ROLE_META and ROLE_ACCESS
+
+    def test_the_scan_does_catch_a_table_that_lacks_a_role(self):
+        source = textwrap.dedent("""\
+            const A = { Administrator: 1, Staff: 2, Psychologist: 3 };
+            const B = {
+              Administrator: 'x',   // a comment: Staff: not a key
+              'Staff': 'y',
+              Psychologist: 'z',
+              Officer: 'w',
+            };
+            const C = { Staff: { Administrator: 1 } };
+            const D = x ? Staff : Psychologist;
+            const E = { Officer: ['Staff', 'Psychologist'], other: 1 };
+            const F = `{ Administrator: 1 }`;
+            const G = ROLE.Staff;
+            """)
+        names = set(Role.NAMES)
+        got = sorted((line, sorted(keys)) for line, keys in _js_role_keyed_objects(source, names))
+        self.assertEqual(
+            [(1, ["Administrator", "Psychologist", "Staff"]),
+             (2, ["Administrator", "Officer", "Psychologist", "Staff"]),
+             (8, ["Administrator"]), (8, ["Staff"]), (10, ["Officer"])],
+            got)
 
 
 def _user(role_name, pk=1):

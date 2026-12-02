@@ -6,8 +6,12 @@ import { useActivity } from '../context/ActivityContext';
 import { useToast } from '../context/ToastContext';
 import {
   Alert, Avatar, Button, ConfirmDialog, EmptyState, FormField, Icon, ROLE_ACCESS,
-  RoleAccessPanel, Select, Skeleton, roleLabel,
+  RoleAccessPanel, ROLE_META, Select, Skeleton, roleLabel, roleOption,
 } from '../ui';
+
+// Display only: a narrow select or a sentence takes the role's short name
+// where it has one (the Officer's label is 25 characters).
+const shortRole = (name, label) => ROLE_META[name]?.short || (label ? roleLabel(name) : name);
 
 // People who asked for access and are waiting on a decision. Rendered as a
 // tab inside User Management (Users.jsx), not its own route.
@@ -218,7 +222,7 @@ export default function AccessRequests({ onChange }) {
                 <div style={{ padding: '11px 14px', background: 'var(--ink-25)', borderTop: '1px solid var(--divider)', display: 'flex', alignItems: 'flex-end', gap: 14, flexWrap: 'wrap' }}>
                   <div style={{ flex: 1, minWidth: 200 }}>
                     <span className="racco-eyebrow" style={{ display: 'block', fontSize: 'var(--text-3xs)', marginBottom: 5 }}>
-                      {grantName ? `Assigning ${grantName} gives them` : 'Choose a role to see what it gives them'}
+                      {grantName ? `Assigning ${shortRole(grantName)} gives them` : 'Choose a role to see what it gives them'}
                     </span>
                     <span style={{ display: 'flex', flexWrap: 'wrap', gap: 5 }}>
                       {gains.map((g) => (
@@ -235,7 +239,7 @@ export default function AccessRequests({ onChange }) {
                       onChange={(e) => setPicked((p) => ({ ...p, [u.id]: e.target.value }))}
                     >
                       <option value="">— Select role —</option>
-                      {roles.map((r) => <option key={r.id} value={r.id}>{roleLabel(r.role_name)}</option>)}
+                      {roles.map((r) => <option key={r.id} value={r.id}>{shortRole(r.role_name, true)}</option>)}
                     </Select>
                   </div>
                   <div style={{ display: 'flex', gap: 8, flex: 'none' }}>
@@ -252,7 +256,7 @@ export default function AccessRequests({ onChange }) {
                       style={unconfirmed(u) ? { opacity: 0.5, cursor: 'not-allowed' } : undefined}
                       onClick={() => { if (!unconfirmed(u)) openApprove(u, pick); }}
                     >
-                      {grantName ? `Approve as ${grantName}` : 'Approve'}
+                      {grantName ? `Approve as ${shortRole(grantName)}` : 'Approve'}
                     </Button>
                   </div>
                 </div>
@@ -284,7 +288,7 @@ export default function AccessRequests({ onChange }) {
           >
             <Select value={grantRole} onChange={(e) => setGrantRole(e.target.value)}>
               <option value="">— Select role —</option>
-              {roles.map((r) => <option key={r.id} value={r.id}>{roleLabel(r.role_name)}</option>)}
+              {roles.map((r) => <option key={r.id} value={r.id}>{roleOption(r.role_name)}</option>)}
             </Select>
           </FormField>
           {/* The same panel User Management shows when a role is corrected, so
@@ -294,6 +298,11 @@ export default function AccessRequests({ onChange }) {
             <Alert tone="warning" icon={<Icon name="alert-triangle" size={18} />}>
               That includes clinical interviews, assessment results and uploaded
               reports for the children assigned to them.
+            </Alert>
+          )}
+          {granting?.role_name === 'Officer' && (
+            <Alert tone="warning" icon={<Icon name="alert-triangle" size={18} />}>
+              This account will see every child&apos;s record in the agency.
             </Alert>
           )}
         </ConfirmDialog>

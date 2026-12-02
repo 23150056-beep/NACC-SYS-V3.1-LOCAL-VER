@@ -5,7 +5,7 @@ import { useActivity } from '../context/ActivityContext';
 import {
   Alert, Avatar, Button, ConfirmDialog, Drawer, EmptyState, FilterPills, FormField, hoverLift,
   Icon, iconBtn, Input, Menu, Modal, PAGE, PageHeader, RoleAccessPanel, RoleBadge, Select,
-  Skeleton, Tabs, TOOLBAR, roleLabel,
+  ROLE_META, Skeleton, Tabs, TOOLBAR, roleLabel, roleOption,
 } from '../ui';
 import { useToast } from '../context/ToastContext';
 import { useConfirm } from '../context/ConfirmContext';
@@ -501,7 +501,10 @@ export default function Users() {
     toast.success('Temporary password copied to clipboard.');
   };
 
-  const toneFor = (role) => (role === 'Administrator' ? 'brand' : role === 'Psychologist' ? 'red' : 'amber');
+  // Each role's own avatar tone (ROLE_META). A psychologist's has always been
+  // drawn red on this screen, so that stays; the console and the picker draw it
+  // blue.
+  const toneFor = (role) => (role === 'Psychologist' ? 'red' : ROLE_META[role]?.avatar || 'amber');
 
   const counts = useMemo(() => {
     const c = { all: users.length, requested: 0, active: 0, pending: 0, deactivated: 0, declined: 0 };
@@ -673,7 +676,7 @@ export default function Users() {
               <div style={{ width: 178 }}>
                 <Select size="sm" value={roleFilter} onChange={(e) => setRoleFilter(e.target.value)} aria-label="Filter by role">
                   <option value="">All roles</option>
-                  {roles.map((r) => <option key={r.id} value={r.id}>{roleLabel(r.role_name)}</option>)}
+                  {roles.map((r) => <option key={r.id} value={r.id}>{ROLE_META[r.role_name]?.short || roleLabel(r.role_name)}</option>)}
                 </Select>
               </div>
             </div>
@@ -952,7 +955,7 @@ export default function Users() {
                     // someone here would skip the handover and leave two live
                     // administrators. The server refuses it either way.
                     .filter((r) => !form.id || r.role_name !== 'Administrator')
-                    .map((r) => <option key={r.id} value={r.id}>{roleLabel(r.role_name)}</option>)}
+                    .map((r) => <option key={r.id} value={r.id}>{roleOption(r.role_name)}</option>)}
                 </Select>
               </FormField>
             )}

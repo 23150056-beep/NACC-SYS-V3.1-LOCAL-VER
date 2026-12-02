@@ -38,7 +38,9 @@ function read() {
  * them AND the inch, so the bar had to shrink 96px as the window grew.
  * `spare` is worked out against the widest header there is (the ISA: six tabs,
  * the longest role label) with 30px to play with, so a different font does not
- * push a tab under the bar. */
+ * push a tab under the bar. The RACC Officer has the same six tabs but its chip
+ * reads the short form (ROLE_META.Officer.short, "RACC Officer", on one line),
+ * which is narrower than the ISA's, so the same figures cover it. */
 function searchBarWidth(width) {
   const was = width < 1180 ? 210 : width < 1400 ? 268 : 320;
   return Math.min(was + 96, Math.max(was, width - 536));

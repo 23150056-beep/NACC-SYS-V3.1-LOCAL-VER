@@ -27,9 +27,13 @@ export function Icon({ name, size = 20, strokeWidth = 2, style = {}, ...rest }) 
  * the same colour on the same screen; red is now reserved for genuine alerts
  * and identity reads as a neutral chip with a coloured dot beside it. */
 export const ROLE_META = {
-  Administrator: { label: 'ISA (Administrator)', color: 'var(--blue-600)', soft: 'var(--blue-50)', tone: 'brand', icon: 'shield', desc: 'Full system access — users, records, clinical oversight, compliance.' },
-  Psychologist: { label: 'Psychologist', color: 'var(--blue-400)', soft: 'var(--blue-50)', tone: 'brand', icon: 'heart-handshake', desc: 'Assessment tools, clinical questionnaires & psychologist reporting.' },
-  Staff: { label: 'SW (Staff)', color: 'var(--amber-500)', soft: 'var(--amber-50)', tone: 'amber', icon: 'folder-heart', desc: 'Child & guardian records, plus read-only counseling results.' },
+  Administrator: { label: 'ISA (Administrator)', color: 'var(--blue-600)', soft: 'var(--blue-50)', tone: 'brand', avatar: 'brand', icon: 'shield', desc: 'Full system access — users, records, clinical oversight, compliance.' },
+  Psychologist: { label: 'Psychologist', color: 'var(--blue-400)', soft: 'var(--blue-50)', tone: 'brand', avatar: 'brand', icon: 'heart-handshake', desc: 'Assessment tools, clinical questionnaires & psychologist reporting.' },
+  Staff: { label: 'SW (Staff)', color: 'var(--amber-500)', soft: 'var(--amber-50)', tone: 'amber', avatar: 'amber', icon: 'folder-heart', desc: 'Child & guardian records, plus read-only counseling results.' },
+  // `short` is what the header chip says (the full label is six characters
+  // longer than the ISA's, and the chip's line is one line). The dot is violet:
+  // red means an alert and green means healthy, so identity never borrows them.
+  Officer: { label: 'SWO IV/OIC (RACC Officer)', long: 'Social Welfare Officer IV/OIC - RACC Officer', short: 'RACC Officer', color: 'var(--violet-600)', soft: 'var(--violet-50)', tone: 'violet', avatar: 'violet', icon: 'badge-check', desc: "Every child's record and who holds it, without user accounts, settings or clinical writing." },
 };
 
 /* What the agency calls each role. The stored name stays "Administrator" /
@@ -40,6 +44,14 @@ export function roleLabel(name) {
   if (!name) return name;
   const key = Object.keys(ROLE_META).find((k) => k.toLowerCase() === String(name).toLowerCase());
   return key ? ROLE_META[key].label : name;
+}
+
+/* The role as a choice in a select, where there is room for it: the long form
+ * where a role has one ("Social Welfare Officer IV/OIC - RACC Officer"), else
+ * the label. Display only, like roleLabel. */
+export function roleOption(name) {
+  const key = Object.keys(ROLE_META).find((k) => k.toLowerCase() === String(name).toLowerCase());
+  return key ? (ROLE_META[key].long || ROLE_META[key].label) : name;
 }
 
 /* What a role actually opens up, in the words of the people who use it. Lives
@@ -64,6 +76,17 @@ export const ROLE_ACCESS = {
     'Monitoring and agency summaries (read-only)',
     'Booking against psychologist availability',
   ],
+  // Staff's three lines word for word (the panel works out Gains and Loses by
+  // string equality, so Staff to Officer loses nothing), then what is new. The
+  // long form is not a capability: it lives in ROLE_META.Officer.long and
+  // roleOption, never here.
+  Officer: [
+    'Child and guardian records',
+    'Monitoring and agency summaries (read-only)',
+    'Booking against psychologist availability',
+    "Every child's record in the agency, whoever holds it",
+    'Who holds each record, and how a case ends',
+  ],
 };
 
 
@@ -72,6 +95,7 @@ export function Avatar({ name = '', initials = '', tone = 'brand', size = 'md', 
   const tones = {
     brand: ['var(--blue-100)', 'var(--blue-700)'],
     amber: ['var(--amber-100)', 'var(--amber-700)'],
+    violet: ['var(--violet-100)', 'var(--violet-700)'],
     red: ['var(--red-100)', 'var(--red-700)'],
     neutral: ['var(--divider-row)', 'var(--ink-600)'],
   };
@@ -103,6 +127,7 @@ export function Badge({ children, tone = 'neutral', solid = false, size = 'md', 
     warning: { soft: ['var(--warning-50)', 'var(--warning-700)'], solid: ['var(--warning-500)', '#fff'] },
     danger: { soft: ['var(--red-50)', 'var(--red-700)'], solid: ['var(--red-500)', '#fff'] },
     amber: { soft: ['var(--amber-50)', 'var(--amber-700)'], solid: ['var(--amber-400)', 'var(--amber-900)'] },
+    violet: { soft: ['var(--violet-50)', 'var(--violet-700)'], solid: ['var(--violet-600)', '#fff'] },
   };
   const t = tones[tone] || tones.neutral;
   const [bg, fg] = solid ? t.solid : t.soft;
@@ -552,16 +577,11 @@ export function Switch({ checked = false, onChange, size = 'md', disabled = fals
 }
 
 /* ----------------------------- RoleBadge ----------------------------- */
-/* One neutral chip for all three, distinguished by the dot. Tinting the whole
+/* One neutral chip for every role, distinguished by the dot. Tinting the whole
  * chip per role meant three saturated pills competing on a screen where the
  * only thing that should be shouting is an alert. */
-const ROLES = {
-  Administrator: { color: 'var(--blue-600)' },
-  Staff: { color: 'var(--amber-500)' },
-  Psychologist: { color: 'var(--blue-400)' },
-};
 export function RoleBadge({ role = 'Staff', size = 'md', solid = false, style = {} }) {
-  const r = ROLES[role] || ROLES.Staff;
+  const r = ROLE_META[role] || ROLE_META.Staff;
   const sizes = { sm: { fs: 11, pad: '3px 9px', dot: 6 }, md: { fs: 12, pad: '4px 11px', dot: 7 } };
   const s = sizes[size] || sizes.md;
   return (
@@ -978,6 +998,7 @@ const CHIP_TONES = {
   warning: ['var(--warning-50)', 'var(--warning-700)'],
   danger: ['var(--red-50)', 'var(--red-700)'],
   neutral: ['var(--ink-50)', 'var(--text-body)'],
+  violet: ['var(--violet-50)', 'var(--violet-700)'],
 };
 export function IconChip({ icon, tone = 'brand', size = 30, style = {} }) {
   const [bg, fg] = CHIP_TONES[tone] || CHIP_TONES.brand;

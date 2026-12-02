@@ -4,6 +4,8 @@ import {
   Alert, Badge, Button, FormField, Icon, Input, Select, hoverLift, iconBtn, roleLabel,
 } from '../../ui';
 import { PROCEED, useConfirm } from '../../context/ConfirmContext';
+import { useAuth } from '../../context/AuthContext';
+import { HOLDS_RECORDS } from '../../config/roles';
 import {
   ADMISSION, ALIAS_CATEGORY, BIRTH_STATUSES, CASE_CATEGORIES, CASE_CATEGORY_OPTIONS, CASE_TYPES, CASE_TYPE_FIELDS,
   DYNAMIC, HEALTH_CONDITIONS, LEGAL_STATUSES, PLACEMENT, REFERRAL_SOURCES, RETIRED_CASE_TYPES, SPECIAL_NEEDS, TYPES_OF_ADOPTION, ageRange, ageRefusal, caseChanged, caseTypesFor,
@@ -146,6 +148,11 @@ const snapshot = (f) => JSON.stringify(Object.keys(f).sort()
 
 export default function ChildForm({ form, setForm, draftKey, psychologists, socialWorkers = null, blocks = [], error, fieldErrors = null, refusedWith = null, isPsych = false, canReopen = false, others = [], saving = false, onSubmit, onWithdraw, onClose, onReopen, onOpenExisting }) {
   const [step, setStep] = useState(1);
+  /* The ISA and the RACC Officer see every record and hold none, so a match is
+     not "theirs": it says whose it is (a social worker's own match needs no such
+     line, the record is theirs). */
+  const { user } = useAuth();
+  const holdsNone = !HOLDS_RECORDS.includes(user?.role_name);
   /* Polish writing on the three free-text fields. The setters are functional
      because the draft lands after an await, by which time `form` has moved on. */
   const setField = (key) => (text) => setForm((f) => ({ ...f, [key]: text }));
@@ -756,6 +763,9 @@ export default function ChildForm({ form, setForm, draftKey, psychologists, soci
                           {m.status === 'inactive' ? 'Archived (Terminated)' : 'Active'}
                         </Badge>
                         {m.birth_date && <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>b. {m.birth_date}</span>}
+                        {holdsNone && (
+                          <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>held by {m.social_worker_name || 'no social worker yet'}</span>
+                        )}
                         {m.status === 'inactive'
                           ? (canReopen
                               ? <Button variant="secondary" onClick={() => onReopen(m)} iconLeft={<Icon name="rotate-ccw" size={14} />}>Reopen this record instead</Button>

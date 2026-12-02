@@ -97,7 +97,7 @@ class NotInTheirRecordsUntilAcceptedTest(AssignmentBase):
         self.assertEqual(404, client.get(f"/api/children/{self.child.id}/").status_code)
         self.assertEqual(404, client.get(f"/api/reports/child/{self.child.id}/").status_code)
         self.assertEqual(404, client.get(
-            f"/api/appointments/next-slots/?child={self.child.id}").status_code)
+            f"/api/availability/next-slots/?child={self.child.id}").status_code)
         self.assertEqual(404, client.get(
             f"/api/availability/openings/?child={self.child.id}").status_code)
         self.assertEqual(404, client.get(

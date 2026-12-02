@@ -479,7 +479,7 @@ def period_range(period, today=None):
 _CAN_ASK = {
     "Psychologist": (
         "your schedule, numbers about your caseload — how many children, by "
-        "case type, stage, age or sex, new intakes or closures, your "
+        "case type, age or sex, new intakes or closures, your "
         "attendance and no-shows, how long your children waited for a "
         "first session, and how long pre-assessments took — children "
         "with a particular concern, a summary of one child, who needs "
@@ -487,7 +487,7 @@ _CAN_ASK = {
         "words"),
     "Administrator": (
         "the agency's schedule, the agency's numbers — children by case type, "
-        "stage, age, sex or psychologist, new intakes, closures and why, "
+        "age, sex or psychologist, new intakes, closures and why, "
         "attendance and no-shows, the wait for a first session, and time in "
         "pre-assessment — "
         "children with a particular concern, a summary of one child, who needs "
@@ -495,7 +495,7 @@ _CAN_ASK = {
         "words"),
     "Staff": (
         "your children's schedule, the numbers for your records — children "
-        "by case type, stage, age, sex or psychologist, new intakes, closures "
+        "by case type, age, sex or psychologist, new intakes, closures "
         "and why, "
         "attendance and no-shows, the wait for a first session, and time in "
         "pre-assessment — "
@@ -506,7 +506,7 @@ _CAN_ASK = {
     # numbers for every record; the same questions the others have.
     "Officer": (
         "the agency's schedule, the numbers for every record — children by "
-        "case type, stage, age, sex or psychologist, new intakes, closures "
+        "case type, age, sex or psychologist, new intakes, closures "
         "and why, "
         "attendance and no-shows, the wait for a first session, and time in "
         "pre-assessment — "

@@ -11,7 +11,7 @@ import {
   Alert, Avatar, Badge, Button, Card, ConfirmDialog, FormField, Icon, iconBtn, LiveStatus, Modal, Note, PAGE, Select, Tabs,
 } from '../ui';
 import { SPECIAL_NEEDS, caseDate, reportTypeLabel } from '../config/caseData';
-import { EVERY_ROLE, KEEPS_RECORDS } from '../config/roles';
+import { EVERY_ROLE, KEEPS_RECORDS, SOCIAL_WORK } from '../config/roles';
 import { loadAll } from '../utils/load';
 import { useOpenFromLink } from '../utils/links';
 import { clock } from '../utils/time';
@@ -275,7 +275,7 @@ export default function ChildProgressReport() {
   const createInvite = () => once(async () => {
     const tpl = surveyTemplates[0];
     if (!tpl) {
-      toast.error(user?.role_name === 'Staff'
+      toast.error(SOCIAL_WORK.includes(user?.role_name)
         ? 'No self-report template is set up yet. Ask the ISA to add one under Pre-Assessment Instruments.'
         : 'Create a Self-Report (Government Form) template under Pre-Assessment Instruments first.');
       return;

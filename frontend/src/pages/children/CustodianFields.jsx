@@ -49,7 +49,7 @@ export default function CustodianFields({ form, setForm, fieldError, readOnly = 
   if (readOnly) {
     return (
       <div className="racco-case-grid" style={{ marginBottom: 12 }}>
-        <FormField label="Custodian" hint="Recorded by the social worker or the ISA.">
+        <FormField label="Custodian" hint="Recorded by the social worker, the RACC Officer or the ISA.">
           <Input value={form.custodian_name || '—'} disabled onChange={() => {}} />
         </FormField>
         <FormField label="Contact Number" hint={form.custodian_texts?.status}>

@@ -635,7 +635,7 @@ class ConsoleTest(TransferCase):
 
         queue, data = self.queue("archived_holder")
         self.assertEqual(0, queue["count"])
-        self.assertEqual("No record is held by a deactivated account", queue["hint"])
+        self.assertEqual("No record is held by an unavailable account", queue["hint"])
         # With nothing left to hold, the archived account drops off the workload.
         rows = {w["id"]: w for w in data["workload"]["social_workers"]}
         self.assertNotIn(self.tomas.pk, rows)

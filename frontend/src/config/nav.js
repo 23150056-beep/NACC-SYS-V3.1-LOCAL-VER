@@ -7,7 +7,7 @@
  * This list decides what is OFFERED; the route decides what is ALLOWED, and
  * the route is the one that matters.
  */
-import { EVERY_ROLE, INSTRUMENT_MANAGERS, KEEPS_RECORDS } from './roles';
+import { EVERY_ROLE, INSTRUMENT_MANAGERS, KEEPS_RECORDS, SOCIAL_WORK } from './roles';
 
 export const SCREENS = [
   { id: 'dashboard', to: '/', end: true, label: 'Dashboard', icon: 'layout-dashboard', section: 'Overview', roles: EVERY_ROLE },
@@ -38,8 +38,8 @@ export const SCREENS = [
  * lists everything is a rail with worse labels.
  *
  * Administrators get no Summary tab because Reports already carries them
- * there; the tab lights up for both. Staff, who have no clinical Reports work,
- * get Summary in its place.
+ * there; the tab lights up for both. Staff and the RACC Officer, who have no
+ * clinical Reports work, get Summary in its place.
  */
 export const TOP_TABS = [
   { id: 'dashboard', label: 'Dashboard', roles: EVERY_ROLE },
@@ -48,7 +48,7 @@ export const TOP_TABS = [
   { id: 'monitor', label: 'Monitor', roles: EVERY_ROLE },
   { id: 'calendar', label: 'Calendar', roles: EVERY_ROLE },
   { id: 'reports', label: 'Reports', roles: EVERY_ROLE },
-  { id: 'summary', label: 'Summary', roles: ['Staff'] },
+  { id: 'summary', label: 'Summary', roles: SOCIAL_WORK },
   { id: 'users', label: 'Admin', roles: ['Administrator'] },
 ];
 

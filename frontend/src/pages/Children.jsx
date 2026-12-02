@@ -813,7 +813,7 @@ export default function Children() {
       title: 'Case terminated',
       icon: 'archive',
       description: `${c.fullname}'s case is now inactive and moved to the archive. Every record is kept, `
-        + 'and a social worker or the ISA can reopen it if the child returns.',
+        + 'and a social worker, the RACC Officer or the ISA can reopen it if the child returns.',
       details: [['Child', `${c.fullname} (${caseRef(c.id)})`], ['Reason', reason],
         ['Closing summary', note.length > 160 ? `${note.slice(0, 157)}…` : note],
         ['Closed on', shortDate(new Date())]],

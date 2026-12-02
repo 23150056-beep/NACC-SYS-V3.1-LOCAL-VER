@@ -162,6 +162,15 @@ img, video { max-width: 100%; height: auto; }
   --amber-800: #8c4711;
   --amber-900: #733b12;
 
+  /* ---- Violet (identity: the RACC Officer; never an alert or a status) ----
+     Measured against white, --ink-50 and --ink-100, the surfaces text sits on:
+     --violet-600 6.55 / 6.12 / 5.75, --violet-700 8.47 / 7.91 / 7.44, and
+     --violet-700 on --violet-100 6.45. There is no dark theme to match. */
+  --violet-50: #f3eefd;
+  --violet-100: #e6dcfa;
+  --violet-600: #6d3bd2;
+  --violet-700: #5b2fb0;
+
   /* ---- Sky (watercolor surface tints) ---- */
   --sky-50: #f3f9fd;
   --sky-100: #e6f3fb;

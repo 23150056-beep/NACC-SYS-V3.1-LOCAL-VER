@@ -472,7 +472,7 @@ def _archived_holder(now, tally, casework=False):
     if wrong_role:
         parts.append(f"{_plural(wrong_role, 'account', 'accounts')} no longer a social worker")
     hint = ("Held by " + " · ".join(parts)) if count else \
-        "No record is held by a deactivated account"
+        "No record is held by an unavailable account"
     items = []
     rows = (stranded.select_related("social_worker__role", "assigned_psychologist")
             .order_by("id")[:QUEUE_ITEMS])

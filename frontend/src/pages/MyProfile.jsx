@@ -4,6 +4,7 @@ import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { useConfirm } from '../context/ConfirmContext';
 import { useChildren } from '../context/ChildrenContext';
+import { SEES_EVERY_RECORD } from '../config/roles';
 import {
   Card, Button, Badge, Input, FormField, Avatar, RoleBadge, Icon,
   RoleAccessPanel, Skeleton, EmptyState, Note, Switch, PAGE, hoverLift,
@@ -81,11 +82,11 @@ export default function MyProfile() {
   const confirm = useConfirm();
   const role = user?.role_name;
   const isPsych = role === 'Psychologist';
-  // The ISA sees the personal column only. The right-hand column is built
-  // from /children/, /appointments/ and /activity/, which for an
-  // administrator are the whole agency's - security audit trail included -
-  // and would read as "yours" under these headings.
-  const isAdmin = role === 'Administrator';
+  // The ISA and the RACC Officer see the personal column only. The right-hand
+  // column is built from /children/, /appointments/ and /activity/, which for
+  // them are the whole agency's (the ISA's, security audit trail included) and
+  // would read as "yours" under these headings.
+  const seesAll = SEES_EVERY_RECORD.includes(role);
 
   const [form, setForm] = useState(EMPTY);
   const [saved, setSaved] = useState(null);   // null until the server answers
@@ -127,13 +128,13 @@ export default function MyProfile() {
   }, []);
 
   useEffect(() => {
-    if (isAdmin) return;
+    if (seesAll) return;
     // Each fails independently: a psychologist with no caseload yet should
     // still get their activity, and vice versa.
     revalidateChildren().catch(() => setChildrenFailed(true));
     api.get('/appointments/').then((r) => setAppointments(r.data)).catch(() => setAppointments([]));
     api.get('/activity/').then((r) => setActivity(r.data)).catch(() => setActivity([]));
-  }, [isAdmin, revalidateChildren]);
+  }, [seesAll, revalidateChildren]);
 
   const dirty = useMemo(
     () => !!saved && FIELDS.some(([k]) => (form[k] || '') !== (saved[k] || '')),
@@ -301,7 +302,7 @@ export default function MyProfile() {
 
       {/* --------------------------- two columns -------------------------- */}
       <div className="racco-profile-grid"
-           style={isAdmin ? { gridTemplateColumns: 'minmax(0, 560px)' } : undefined}>
+           style={seesAll ? { gridTemplateColumns: 'minmax(0, 560px)' } : undefined}>
 
         {/* ----------------------------- left ----------------------------- */}
         <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
@@ -417,10 +418,11 @@ export default function MyProfile() {
             </div>
           </Card>
 
-          {/* Email notifications. The ISA is offered none (the server lists no
-              kinds for an administrator), so the card is not even mounted:
-              it would ask for nothing and leave a gap where it was. */}
-          {!isAdmin && <EmailNotificationsCard />}
+          {/* Email notifications. The two roles that see every record (the
+              ISA, the RACC Officer) are sent none, so the card is never
+              mounted for them: no request, no skeleton, no error. The
+              server's empty kinds list stays as the backstop. */}
+          {!seesAll && <EmailNotificationsCard />}
 
           {/* The one thing on this page a person writes. */}
           <Card padding="20px" eyebrow="Optional" title="Links">
@@ -467,7 +469,7 @@ export default function MyProfile() {
         </div>
 
         {/* ----------------------------- right ---------------------------- */}
-        {!isAdmin && (
+        {!seesAll && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 16, minWidth: 0 }}>
 
           <div>

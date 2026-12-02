@@ -14,6 +14,7 @@ import { PURPOSE_LABEL, fmtDay, fmtTime, localDate } from './shared';
 import { clock, clockRange } from '../../utils/time';
 import { firstError } from '../../utils/errors';
 import { SESSION_MINUTES } from '../../utils/child';
+import { worksRecord } from '../../config/roles';
 import './drawer.css';
 
 /* Text typed into the record's boxes, shown as typed: its line breaks kept,
@@ -77,12 +78,13 @@ export default function ChildDrawer({ child, upcoming = [], canEdit, canTerminat
   // waiting for the caseload behind it to be re-fetched.
   const hasReferral = referrals === null ? !!child.has_case_referral : referrals.length > 0;
 
-  // The first thing left to do on this record, for the record's own social
-  // worker only. The server works the list out (assistant/brief_facts.py
-  // next_steps) and sends it to nobody else; this shows its first line. If the
+  // The first thing left to do on this record, for whoever works it as a social
+  // worker does: its own social worker, or the RACC Officer on any record
+  // (`worksRecord`, the server's `works_record`). The server works the list out
+  // (assistant/brief_facts.py next_steps) and sends it to nobody else; this
+  // shows its first line. If the
   // request fails there is simply no line - the window is whole without it.
-  const ownSocialWorker = user?.role_name === 'Staff' && child.status === 'active'
-    && child.social_worker != null && child.social_worker === user.id;
+  const ownSocialWorker = worksRecord(user, child) && child.status === 'active';
   const [nextStep, setNextStep] = useState(null);
   useEffect(() => {
     setNextStep(null);

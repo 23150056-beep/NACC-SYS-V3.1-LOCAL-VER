@@ -11,6 +11,7 @@ import api from '../api/client';
 import {
   Alert, Button, FormField, Icon, PasswordInput, ConfirmDialog, RoleAccessPanel, ROLE_META, roleLabel,
 } from '../ui';
+import { SEES_EVERY_RECORD, SOCIAL_WORK } from '../config/roles';
 import { screenIdFor, screensFor, tabIsActive, topTabsFor } from '../config/nav';
 import { ACTION_META, eventDestination, eventText } from '../utils/activity';
 import { initialsOf } from '../utils/child';
@@ -282,8 +283,11 @@ export default function AppHeader() {
   }, [location.pathname]);
 
   const shownEvents = events.filter((e) => notifTab === 'all' || e.category === notifTab);
+  // The ISA reads every category; a social worker and the RACC Officer the
+  // records one (the server scopes the Officer to it); a psychologist only what
+  // was addressed to them.
   const notifTabs = role === 'Administrator' ? NOTIF_TABS
-    : role === 'Staff' ? NOTIF_TABS.filter((t) => ['all', 'record'].includes(t.key))
+    : SOCIAL_WORK.includes(role) ? NOTIF_TABS.filter((t) => ['all', 'record'].includes(t.key))
       : NOTIF_TABS.filter((t) => t.key === 'all');
 
   const openPw = () => { setPw(EMPTY_PW); setPwError(''); setPwOpen(true); openOnly(null); };
@@ -542,7 +546,7 @@ export default function AppHeader() {
               <>
                 <span style={{ lineHeight: 1.1, textAlign: 'left' }}>
                   <span style={{ display: 'block', fontFamily: 'var(--font-sans)', fontWeight: 700, fontSize: 12.5, color: 'var(--chrome-ink)', whiteSpace: 'nowrap' }}>{firstName}</span>
-                  <span style={{ display: 'block', fontFamily: 'var(--font-sans)', fontWeight: 700, fontSize: 9.5, letterSpacing: '0.06em', textTransform: 'uppercase', color: 'var(--chrome-ink-soft)' }}>{roleLabel(role)}</span>
+                  <span style={{ display: 'block', fontFamily: 'var(--font-sans)', fontWeight: 700, fontSize: 9.5, letterSpacing: '0.06em', textTransform: 'uppercase', whiteSpace: 'nowrap', color: 'var(--chrome-ink-soft)' }}>{ROLE_META[role]?.short || roleLabel(role)}</span>
                 </span>
                 <Icon name="chevron-down" size={17} style={{ color: 'var(--chrome-ink-soft)' }} />
               </>
@@ -562,7 +566,7 @@ export default function AppHeader() {
             </div>
             <div style={{ padding: 6 }}>
               <MenuRow icon="user-circle" label="See your profile"
-                       sub={role === 'Administrator' ? 'Contact details, mobile number for texts' : 'Name, contact number, signature'}
+                       sub={SEES_EVERY_RECORD.includes(role) ? 'Contact details, mobile number for texts' : 'Name, contact number, signature'}
                        onClick={() => { setMenuOpen(false); navigate('/profile'); }} />
               {role === 'Administrator' && (
                 <MenuRow icon="settings" label="Settings" sub="Agency, notifications, assistant" onClick={() => { setMenuOpen(false); navigate('/settings'); }} />

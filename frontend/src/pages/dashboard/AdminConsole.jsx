@@ -1,4 +1,4 @@
-import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import api from '../../api/client';
 import { testEmailDelivery } from '../../api/email';
@@ -7,9 +7,12 @@ import { useAuth } from '../../context/AuthContext';
 import { useCensus } from '../../context/CensusContext';
 import { useConfirm } from '../../context/ConfirmContext';
 import { useLayout } from '../../context/LayoutContext';
-import { Avatar, Button, Icon, IconChip, ROLE_META, Skeleton } from '../../ui';
-import { clock, timeAgo } from '../../utils/time';
+import { Avatar, Icon, ROLE_META } from '../../ui';
+import { clock } from '../../utils/time';
 import ConsoleActions from './ConsoleActions';
+import {
+  CardHead, CardSkeleton, DeskHeader, NeedsYouNow, Quiet, SubHead, Workload, cardStyle, linkBtn, monthDay, plural, useOverview,
+} from './consoleParts';
 
 /* The ISA's admin console, at the top of their Dashboard.
  *
@@ -29,59 +32,12 @@ import ConsoleActions from './ConsoleActions';
  * the response, so none can be on this screen.
  *
  * Only an administrator's Dashboard mounts this, so nobody else ever sends the
- * request. CardHead and cardStyle are copies of the ones in Dashboard.jsx,
- * which does not export them (and importing from it would be circular).
+ * request. The queue tiles, the card parts and the workload card are shared
+ * with the RACC Officer's casework desk and live in consoleParts.jsx.
  */
 
 /* ------------------------------ shared bits ------------------------------ */
 
-const cardStyle = {
-  background: 'var(--surface)', border: '1px solid var(--border)',
-  borderRadius: 'var(--radius-card)', boxShadow: 'var(--shadow-card)', overflow: 'hidden',
-};
-
-function CardHead({ icon, tone, title, meta, children }) {
-  return (
-    <div style={{ padding: '12px 14px', display: 'flex', alignItems: 'center', gap: 10, borderBottom: '1px solid var(--divider)' }}>
-      {icon && <IconChip icon={icon} tone={tone} />}
-      <h3 style={{ flex: 1, fontFamily: 'var(--font-sans)', fontWeight: 800, fontSize: 15, letterSpacing: '-0.01em', color: 'var(--text-strong)' }}>{title}</h3>
-      {meta && <span style={{ fontWeight: 600, fontSize: 12, color: 'var(--text-muted)' }}>{meta}</span>}
-      {children}
-    </div>
-  );
-}
-
-function SubHead({ children, meta }) {
-  return (
-    <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 8, marginBottom: 8 }}>
-      <span className="racco-eyebrow" style={{ fontSize: 'var(--text-3xs)' }}>{children}</span>
-      {meta && <span style={{ fontWeight: 600, fontSize: 11.5, color: 'var(--text-muted)' }}>{meta}</span>}
-    </div>
-  );
-}
-
-const linkBtn = {
-  border: 'none', background: 'transparent', padding: 0, cursor: 'pointer',
-  fontFamily: 'var(--font-sans)', fontWeight: 700, fontSize: 12, color: 'var(--blue-700)',
-  display: 'inline-flex', alignItems: 'center', gap: 4, whiteSpace: 'nowrap',
-};
-
-const plural = (n, one, many) => (n === 1 ? one : many);
-
-// A line that says what the good case looks like, so an empty list reads as
-// good news and not as a section that failed to load.
-function Quiet({ children }) {
-  return <div style={{ fontSize: 12.5, lineHeight: 1.5, color: 'var(--text-muted)', padding: '2px 0' }}>{children}</div>;
-}
-
-// A day sent as 2026-10-15 is a day, not a moment: new Date() would read it as
-// UTC midnight, the evening before in any zone west of Greenwich.
-function parseDay(value) {
-  const day = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(value));
-  return day ? new Date(Number(day[1]), Number(day[2]) - 1, Number(day[3])) : new Date(value);
-}
-
-const monthDay = (d) => d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
 const startOfDay = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate());
 const daysBetween = (a, b) => Math.round((startOfDay(b) - startOfDay(a)) / 86400000);
 
@@ -105,68 +61,7 @@ function dayWord(iso) {
   return monthDay(d);
 }
 
-// Ticks the component so "Last checked 3 min ago" keeps counting without
-// anybody touching the page.
-function useTick(ms) {
-  const [, setN] = useState(0);
-  useEffect(() => {
-    const id = setInterval(() => setN((n) => n + 1), ms);
-    return () => clearInterval(id);
-  }, [ms]);
-}
-
-/* ------------------------------ 1. header ------------------------------ */
-
-function ConsoleHeader({ checkedAt, busy, failed, onRefresh }) {
-  useTick(30000);
-  // What a screen reader is told. The visible "Last checked N min ago" counts
-  // up on its own, so it is not a live region (every minute would be spoken);
-  // this changes only when a load starts or finishes. A refresh that failed is
-  // spoken by the alert below, and a first load that failed by the error card.
-  const spoken = busy ? 'Checking the console.'
-    : checkedAt && !failed ? `The console was checked at ${clock(new Date(checkedAt))}.` : '';
-  return (
-    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap', padding: '4px 2px 0' }}>
-      <span style={{ display: 'inline-flex', alignItems: 'center', gap: 7 }}>
-        <Icon name="shield-check" size={15} style={{ color: 'var(--blue-600)' }} />
-        <h2 className="racco-eyebrow" style={{ fontSize: 'var(--text-3xs)', color: 'var(--blue-700)' }}>Admin console</h2>
-      </span>
-      <span role="status" className="racco-sr-only">{spoken}</span>
-      <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontWeight: 600, fontSize: 12, color: 'var(--text-muted)' }}>
-        {busy && !checkedAt ? 'Checking…' : checkedAt ? `Last checked ${timeAgo(checkedAt)}` : 'Not checked yet'}
-        <span aria-hidden="true">·</span>
-        {/* Not `disabled` while it loads: a disabled button loses the keyboard
-            focus, and the person who pressed Enter on it is left at the top of
-            the page. It stays focusable and says it is busy; the click is
-            ignored (as the Test buttons do). */}
-        <button type="button" onClick={busy ? undefined : onRefresh} aria-disabled={busy || undefined} aria-label="Refresh the console" style={{ ...linkBtn, cursor: busy ? 'default' : 'pointer', opacity: busy ? 0.7 : 1 }}>
-          <Icon name="refresh-cw" size={13} style={busy ? { animation: 'racco-spin 0.8s linear infinite' } : undefined} />
-          Refresh
-        </button>
-      </span>
-      {failed && checkedAt && (
-        <span role="alert" style={{ flexBasis: '100%', fontWeight: 600, fontSize: 12, color: 'var(--red-700)' }}>
-          Could not refresh, so this is what was loaded {timeAgo(checkedAt)}.
-        </span>
-      )}
-    </div>
-  );
-}
-
 /* ----------------------------- 2. needs you ----------------------------- */
-
-// What each queue is called and drawn as. Singular for one, plural otherwise;
-// the numbers, the hint under them and the rows all come from the server.
-const QUEUES = {
-  access_requests: { icon: 'user-check', label: ['Access request', 'Access requests'], open: 'Open the queue' },
-  lockouts: { icon: 'lock', label: ['Sign-in lockout', 'Sign-in lockouts'] },
-  temp_passwords: { icon: 'key-round', label: ['Temp password unchanged', 'Temp passwords unchanged'] },
-  stuck_requests: { icon: 'hourglass', label: ['Psychologist request stuck', 'Psychologist requests stuck'], open: 'Open Records' },
-  no_social_worker: { icon: 'user-x', label: ['No social worker yet', 'No social worker yet'], open: 'Open Records' },
-  archived_holder: { icon: 'archive', label: ['Held by an unavailable account', 'Held by an unavailable account'], open: 'Open Records' },
-  names_to_fix: { icon: 'type', label: ['Name to fix', 'Names to fix'] },
-  duplicates: { icon: 'copy', label: ['Possible duplicate', 'Possible duplicates'], open: 'Open Records' },
-};
 
 // Two queues, in the order an ISA should work them. The first is people who
 // cannot do their job until the ISA acts, so it is the only one drawn in amber;
@@ -179,240 +74,6 @@ const GROUPS = [
   { key: 'people', label: 'People waiting on you', urgent: true, keys: ['access_requests', 'lockouts', 'temp_passwords', 'stuck_requests'] },
   { key: 'records', label: 'Records to tidy', urgent: false, keys: ['no_social_worker', 'archived_holder', 'names_to_fix', 'duplicates'] },
 ];
-
-function QueueLabel({ children, meta }) {
-  return (
-    <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 8, padding: '7px 14px 6px', background: 'var(--ink-25)' }}>
-      <span className="racco-eyebrow" style={{ fontSize: 'var(--text-3xs)' }}>{children}</span>
-      <span style={{ fontWeight: 600, fontSize: 11.5, color: 'var(--text-muted)' }}>{meta}</span>
-    </div>
-  );
-}
-
-function Tile({ queue, urgent, tight, open, onToggle, panelId }) {
-  const navigate = useNavigate();
-  const [hover, setHover] = useState(false);
-  const meta = QUEUES[queue.key];
-  const live = queue.count > 0;
-  const expandable = live && queue.items.length > 0;
-  // Amber is for the people-blocked queue only. The tidy-up queue keeps a
-  // neutral chip, and a zero is drawn faint so it reads as "nothing to do".
-  const action = urgent && live;
-  const lines = tight ? 2 : 1; // phones: reserve two lines so hints line up across a row
-  const label = meta.label[queue.count === 1 ? 0 : 1];
-  const interactive = expandable || (live && !!queue.link);
-  const body = (
-    <>
-      <span style={{ display: 'flex', alignItems: 'center', gap: 10, marginRight: 4 }}>
-        <IconChip icon={meta.icon} tone={action ? 'warning' : 'neutral'} size={30} style={live ? undefined : { color: 'var(--text-faint)' }} />
-        <span style={{ fontFamily: 'var(--font-display)', fontWeight: 800, fontSize: 30, lineHeight: 1, color: live ? 'var(--text-strong)' : 'var(--text-faint)', fontVariantNumeric: 'tabular-nums' }}>{queue.count}</span>
-        <span style={{ flex: 1 }} />
-        {interactive && (
-          <Icon name={open ? 'chevron-down' : 'chevron-right'} size={17} style={{ color: hover || open ? 'var(--blue-600)' : 'var(--ink-400)', transition: 'transform var(--dur-fast) var(--ease-out)' }} />
-        )}
-      </span>
-      <span style={{ display: 'flex', flexDirection: 'column', gap: 2, minWidth: 0 }}>
-        <span style={{ fontWeight: 800, fontSize: 13, lineHeight: '17px', minHeight: 17 * lines, color: live ? 'var(--text-strong)' : 'var(--text-muted)' }}>{label}</span>
-        <span style={{ fontSize: 11.5, lineHeight: '16px', minHeight: 16 * lines, color: 'var(--text-muted)', overflowWrap: 'break-word', wordBreak: 'normal' }}>{queue.hint}</span>
-      </span>
-    </>
-  );
-  // The amber bar is a border, not a box-shadow: an inline shadow would also
-  // beat the focus ring (.racco-queue-tile:focus-visible), and a tile that
-  // shows no focus cannot be used from the keyboard. The padding gives the
-  // 3px back so the text does not move.
-  const shell = {
-    background: hover || open ? 'var(--ink-25)' : 'var(--surface)', border: 'none', textAlign: 'left',
-    borderLeft: action ? '3px solid var(--amber-400)' : 'none',
-    padding: action ? '12px 8px 12px 11px' : '12px 8px 12px 14px',
-    display: 'flex', flexDirection: 'column', gap: 7, minWidth: 0,
-    fontFamily: 'var(--font-sans)', width: '100%',
-  };
-  if (!interactive) {
-    return <div style={shell}>{body}</div>;
-  }
-  return (
-    <button
-      type="button" className="racco-queue-tile" id={`console-tile-${queue.key}`}
-      onClick={() => (expandable ? onToggle() : navigate(queue.link))}
-      onMouseEnter={() => setHover(true)} onMouseLeave={() => setHover(false)}
-      aria-expanded={expandable ? open : undefined}
-      aria-controls={expandable ? panelId : undefined}
-      aria-label={`${queue.count} ${label}. ${queue.hint}`}
-      style={{ ...shell, cursor: 'pointer' }}
-    >
-      {body}
-    </button>
-  );
-}
-
-// The rows behind one tile, opened in place: directly under the row of tiles
-// that holds it (two to a row on a narrow pane, so that is not always under the
-// whole group), and so right after it in the tab order. Each row opens what it names; the
-// queue's own link, where one screen handles the whole queue, sits beside the
-// title. A row whose link is the queue's own (every access request opens the
-// same list) has no button of its own: a button per row would promise to open
-// that person and open the list.
-function QueuePanel({ queue, id }) {
-  const navigate = useNavigate();
-  const meta = QUEUES[queue.key];
-  const title = meta.label[queue.count === 1 ? 0 : 1];
-  // A grid item across every column: the grid's 1px gap is the rule above it.
-  return (
-    <div id={id} style={{ gridColumn: '1 / -1', background: 'var(--ink-25)', padding: '8px 14px 10px' }}>
-      <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 10, marginBottom: 4 }}>
-        <span style={{ fontWeight: 800, fontSize: 12.5, color: 'var(--text-strong)' }}>{title}</span>
-        {queue.link && (
-          <button type="button" onClick={() => navigate(queue.link)} style={linkBtn}>
-            {meta.open || 'Open'}<Icon name="chevron-right" size={13} />
-          </button>
-        )}
-      </div>
-      <ul style={{ listStyle: 'none', margin: 0, padding: 0 }}>
-        {queue.items.map((item, i) => (
-          <li key={`${item.label}-${i}`} style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '7px 0', borderTop: i ? '1px solid var(--divider-row)' : 'none' }}>
-            <span style={{ flex: 1, minWidth: 0 }}>
-              <span style={{ display: 'block', fontWeight: 700, fontSize: 12.5, lineHeight: 1.35, color: 'var(--text-strong)', overflowWrap: 'anywhere' }}>{item.label}</span>
-              {item.sub && <span style={{ display: 'block', fontSize: 11.5, lineHeight: 1.4, color: 'var(--text-muted)' }}>{item.sub}</span>}
-            </span>
-            {item.link && item.link !== queue.link && (
-              // The sub-line is in the name because two rows can share a label
-              // (the same address locked out twice), and "Open <address>" twice
-              // over cannot be told apart by a screen reader.
-              <button type="button" onClick={() => navigate(item.link)} aria-label={item.sub ? `Open ${item.label}, ${item.sub}` : `Open ${item.label}`} style={{ ...linkBtn, flex: 'none' }}>
-                Open<Icon name="chevron-right" size={13} />
-              </button>
-            )}
-          </li>
-        ))}
-      </ul>
-      {queue.count > queue.items.length && (
-        <div style={{ borderTop: '1px solid var(--divider-row)', paddingTop: 7, fontSize: 11.5, color: 'var(--text-muted)' }}>
-          Showing the first {queue.items.length} of {queue.count}.
-        </div>
-      )}
-    </div>
-  );
-}
-
-function TileSkeletons({ cols }) {
-  return (
-    <div aria-hidden="true">
-      {GROUPS.map((g, gi) => (
-        <div key={g.key} style={{ borderTop: gi ? '1px solid var(--divider)' : 'none' }}>
-          <QueueLabel meta="">{g.label}</QueueLabel>
-          <div style={{ display: 'grid', gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))`, gap: 1, background: 'var(--divider)', borderTop: '1px solid var(--divider)' }}>
-            {[0, 1, 2, 3].map((i) => (
-              <div key={i} style={{ background: 'var(--surface)', padding: '12px 14px', display: 'flex', flexDirection: 'column', gap: 9 }}>
-                <span style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                  <Skeleton width={30} height={30} radius="var(--radius-control)" />
-                  <Skeleton width={28} height={26} />
-                </span>
-                <Skeleton width="70%" height={13} />
-                <Skeleton width="90%" height={11} />
-              </div>
-            ))}
-          </div>
-        </div>
-      ))}
-    </div>
-  );
-}
-
-// A refusal (403) is an answer, not a fault: asking again gets the same one, so
-// the message stands alone. Any other failure may pass, so it offers a retry.
-function ConsoleError({ message, onRetry, busy, canRetry }) {
-  return (
-    <div role="alert" style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', padding: '14px' }}>
-      <Icon name="alert-triangle" size={17} style={{ color: 'var(--red-700)' }} />
-      <span style={{ flex: 1, minWidth: 180, fontSize: 13, lineHeight: 1.5, color: 'var(--text-body)' }}>{message}</span>
-      {canRetry && (
-        <Button
-          size="sm" variant="secondary" onClick={busy ? undefined : onRetry} aria-disabled={busy || undefined}
-          style={busy ? { cursor: 'default', opacity: 0.6 } : undefined}
-          iconLeft={<Icon name="refresh-cw" size={14} style={busy ? { animation: 'racco-spin 0.8s linear infinite' } : undefined} />}
-        >
-          Try again
-        </Button>
-      )}
-    </div>
-  );
-}
-
-function NeedsYouNow({ needs, error, canRetry, busy, onRetry, accessCount, assistant, onChanged, cols, narrow, tight }) {
-  const [openKey, setOpenKey] = useState(null);
-  // The list that is open is forgotten once its queue has nothing to show (it
-  // emptied, or a refresh cut its rows). Left remembered, it hides while the
-  // queue is empty and then opens by itself the next time the queue fills.
-  useEffect(() => {
-    if (!openKey || !needs) return;
-    const queue = needs.find((q) => q.key === openKey);
-    if (!queue || queue.count === 0 || queue.items.length === 0) setOpenKey(null);
-  }, [needs, openKey]);
-  // Escape closes the list that is open and puts the focus back on its tile.
-  const closeOnEscape = (e) => {
-    if (e.key !== 'Escape' || !openKey) return;
-    e.preventDefault();
-    const tile = document.getElementById(`console-tile-${openKey}`);
-    setOpenKey(null);
-    tile?.focus();
-  };
-  const all = needs || [];
-  const waiting = all.reduce((sum, q) => sum + q.count, 0);
-  const queues = all.filter((q) => q.count > 0).length;
-  const meta = !needs ? '' : waiting === 0 ? 'All clear' : `${waiting} ${plural(waiting, 'item', 'items')} in ${queues} ${plural(queues, 'queue', 'queues')}`;
-
-  return (
-    <div style={cardStyle}>
-      <CardHead icon="bell-ring" tone="warning" title="Needs you now" meta={meta} />
-      {needs ? GROUPS.map((g, gi) => {
-        const queuesHere = g.keys.map((k) => all.find((q) => q.key === k)).filter(Boolean);
-        const items = queuesHere.reduce((sum, q) => sum + q.count, 0);
-        const opened = queuesHere.find((q) => q.key === openKey && q.count > 0 && q.items.length > 0);
-        // The panel goes in after the last tile of the row the opened tile is in.
-        const openedRow = opened ? Math.floor(queuesHere.indexOf(opened) / cols) : -1;
-        return (
-          <div key={g.key} onKeyDown={closeOnEscape} style={{ borderTop: gi ? '1px solid var(--divider)' : 'none' }}>
-            <QueueLabel meta={`${items} ${plural(items, 'item', 'items')}`}>{g.label}</QueueLabel>
-            <div style={{ display: 'grid', gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))`, gap: 1, background: 'var(--divider)', borderTop: '1px solid var(--divider)' }}>
-              {queuesHere.flatMap((q, i) => {
-                const tile = (
-                  <Tile
-                    key={q.key} queue={q} urgent={g.urgent} tight={tight}
-                    open={opened?.key === q.key} panelId={`console-queue-${q.key}`}
-                    onToggle={() => setOpenKey((k) => (k === q.key ? null : q.key))}
-                  />
-                );
-                const endsOpenedRow = opened && Math.floor(i / cols) === openedRow
-                  && ((i + 1) % cols === 0 || i === queuesHere.length - 1);
-                return endsOpenedRow
-                  ? [tile, <QueuePanel key={`panel-${opened.key}`} queue={opened} id={`console-queue-${opened.key}`} />]
-                  : [tile];
-              })}
-            </div>
-          </div>
-        );
-      }) : error ? (
-        <ConsoleError message={error} onRetry={onRetry} busy={busy} canRetry={canRetry} />
-      ) : (
-        <>
-          <TileSkeletons cols={cols} />
-          <span role="status" style={{ position: 'absolute', width: 1, height: 1, overflow: 'hidden', clip: 'rect(0 0 0 0)' }}>Loading the admin console…</span>
-        </>
-      )}
-      {/* The admin actions sit directly under the queues they act on, as the
-          card's footer band (ConsoleActions.jsx). Not while the first answer is
-          awaited: the placeholder tiles are shorter than the real ones, so the
-          band would slide tens of pixels down under the pointer as they arrived,
-          and a press aimed at one button would land on another thing. It is
-          drawn once there are tiles, and when the load failed - that is exactly
-          when "Add user" and "Settings" are still wanted. */}
-      {(needs || error) && (
-        <ConsoleActions accessCount={accessCount} narrow={narrow} assistant={assistant} onChanged={onChanged} />
-      )}
-    </div>
-  );
-}
 
 /* ----------------------------- 3a. system health ----------------------------- */
 
@@ -655,7 +316,7 @@ const SHOWN = 5;
 
 function PersonLine({ person, tone, sub, right }) {
   const navigate = useNavigate();
-  const avatarTone = tone || (person.role === 'Staff' ? 'amber' : 'brand');
+  const avatarTone = tone || ROLE_META[person.role]?.avatar || 'brand';
   return (
     <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '4px 0', minWidth: 0 }}>
       <Avatar name={person.name} size={26} tone={avatarTone} />
@@ -702,6 +363,7 @@ const ROLE_CHIP = {
   Administrator: ['ISA', 'ISA'],
   Staff: ['Social worker', 'Social workers'],
   Psychologist: ['Psychologist', 'Psychologists'],
+  Officer: ['RACC Officer', 'RACC Officers'],
 };
 
 function PeopleAccess({ people }) {
@@ -770,161 +432,6 @@ function PeopleAccess({ people }) {
           />
         )}
       </div>
-    </div>
-  );
-}
-
-/* ----------------------------- 4a. workload ----------------------------- */
-
-const AMBER_FROM = 5; // the rail's rule for a psychologist: amber from 5 children
-
-// Fill colours: a solid for children held, the same hue paler for requests
-// still waiting on an answer. Amber when the caseload reaches AMBER_FROM.
-const FILL = {
-  blue: ['var(--blue-600)', 'var(--blue-200)'],
-  amber: ['var(--amber-500)', 'var(--amber-200)'],
-};
-
-// `suffix` follows the name and is never cut: when a long name has to be
-// shortened it is the name that gives way, not "(inactive)".
-function LoadRow({ label, suffix, value, parts, scale, track, note }) {
-  const total = parts.reduce((sum, x) => sum + x.n, 0);
-  return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }} title={note}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, fontFamily: 'var(--font-sans)', fontWeight: 600, fontSize: 12.5, color: 'var(--text-body)' }}>
-        <span style={{ minWidth: 0, display: 'flex', alignItems: 'baseline', whiteSpace: 'nowrap' }}>
-          <span style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis' }}>{label}</span>
-          {suffix ? <span style={{ flex: 'none' }}>{suffix}</span> : null}
-        </span>
-        <span className="racco-mono" style={{ color: 'var(--text-strong)', flex: 'none' }}>{value}</span>
-      </div>
-      <div role="img" aria-label={note} style={{ height: 6, borderRadius: 'var(--radius-pill)', background: track || 'var(--divider)', overflow: 'hidden' }}>
-        <div style={{ display: 'flex', height: '100%', width: `${Math.min(100, (total / scale) * 100)}%`, borderRadius: 'var(--radius-pill)', overflow: 'hidden' }}>
-          {parts.map((x, i) => x.n > 0 && <div key={i} style={{ flex: `${x.n} 0 0`, background: x.color }} />)}
-        </div>
-      </div>
-    </div>
-  );
-}
-
-function KeyItem({ swatch, children }) {
-  return (
-    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-      <span aria-hidden="true" style={{ width: 14, height: 6, borderRadius: 3, background: swatch, flex: 'none' }} />
-      {children}
-    </span>
-  );
-}
-
-function Strip({ icon, tone, children }) {
-  const warn = tone === 'warning';
-  return (
-    <div style={{ display: 'flex', gap: 10, alignItems: 'flex-start', padding: '9px 14px', background: warn ? 'var(--warning-50)' : 'var(--ink-25)', borderTop: `1px solid ${warn ? 'var(--warning-100)' : 'var(--divider)'}` }}>
-      <Icon name={icon} size={15} style={{ color: warn ? 'var(--warning-600)' : 'var(--text-faint)', marginTop: 1, flex: 'none' }} />
-      <span style={{ fontSize: 12, lineHeight: 1.5, color: 'var(--text-body)' }}>{children}</span>
-    </div>
-  );
-}
-
-const joinNames = (names) => (names.length <= 1 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`);
-
-function leaveRange(start, end) {
-  const a = parseDay(start);
-  const b = parseDay(end);
-  return a.getTime() === b.getTime() ? monthDay(a) : `${monthDay(a)}–${monthDay(b)}`;
-}
-
-function Workload({ workload, noSocialWorker, twoCols }) {
-  const noHours = new Set(workload.no_availability.map((p) => p.id));
-  const held = workload.psychologists.reduce((sum, p) => sum + p.active, 0) + workload.unassigned;
-  const biggest = Math.max(0, ...workload.psychologists.map((p) => p.active + p.pending), ...workload.social_workers.map((s) => s.active), workload.unassigned, noSocialWorker);
-  // One scale for BOTH columns, so a bar of 9 and a bar of 17 are drawn at
-  // their real proportion.
-  const scale = Math.max(20, biggest);
-  const leave = workload.on_leave;
-  return (
-    <div style={{ ...cardStyle, display: 'flex', flexDirection: 'column' }}>
-      <CardHead icon="gauge" tone="brand" title="Workload" meta={`${held} ${plural(held, 'child', 'children')} in care`} />
-      <div style={{ flex: 1, padding: '12px 14px', display: 'grid', gridTemplateColumns: twoCols ? 'minmax(0, 1fr) minmax(0, 1fr)' : 'minmax(0, 1fr)', gap: twoCols ? 18 : 16, alignContent: 'start' }}>
-        <div>
-          <SubHead>Psychologists</SubHead>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 9, minWidth: 0 }}>
-            {workload.psychologists.length === 0 && <Quiet>No active psychologists.</Quiet>}
-            {workload.psychologists.map((p) => {
-              const [solid, pale] = FILL[p.active >= AMBER_FROM || p.inactive_account ? 'amber' : 'blue'];
-              return (
-                <LoadRow
-                  key={p.id}
-                  label={p.name}
-                  suffix={p.inactive_account ? '\u00a0(inactive)' : noHours.has(p.id)
-                    ? <Icon name="calendar-x" size={12} style={{ color: 'var(--warning-700)', marginLeft: 5, verticalAlign: '-1px' }} />
-                    : null}
-                  value={p.pending ? <>{p.active}<span style={{ color: 'var(--text-muted)' }}> +{p.pending}</span></> : p.active}
-                  parts={[{ n: p.active, color: solid }, { n: p.pending, color: pale }]}
-                  track={p.inactive_account ? 'var(--amber-100)' : undefined}
-                  scale={scale}
-                  note={p.inactive_account
-                    ? `${p.name}: ${p.active} ${plural(p.active, 'child', 'children')} with no active holder`
-                    : `${p.name}: ${p.active} ${plural(p.active, 'child', 'children')}${p.pending ? `, ${p.pending} ${plural(p.pending, 'request', 'requests')} waiting for an answer` : ''}${noHours.has(p.id) ? ', no availability posted' : ''}`}
-                />
-              );
-            })}
-            {workload.unassigned > 0 && (
-              <LoadRow
-                label="No psychologist yet" value={workload.unassigned} scale={scale}
-                parts={[{ n: workload.unassigned, color: FILL.amber[0] }]} track="var(--amber-100)"
-                note={`${workload.unassigned} active ${plural(workload.unassigned, 'child', 'children')} with no psychologist`}
-              />
-            )}
-          </div>
-        </div>
-        <div>
-          <SubHead>Social workers</SubHead>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 9, minWidth: 0 }}>
-            {workload.social_workers.length === 0 && noSocialWorker === 0 && <Quiet>No social workers.</Quiet>}
-            {workload.social_workers.map((s) => (
-              <LoadRow
-                key={s.id} label={s.name} suffix={s.inactive_account ? '\u00a0(inactive)' : null} value={s.active} scale={scale}
-                parts={[{ n: s.active, color: s.inactive_account ? FILL.amber[0] : FILL.blue[0] }]}
-                track={s.inactive_account ? 'var(--amber-100)' : undefined}
-                note={s.inactive_account ? `${s.name}: ${s.active} ${plural(s.active, 'child', 'children')} with no active holder` : `${s.name}: ${s.active} ${plural(s.active, 'child', 'children')}`}
-              />
-            ))}
-            {noSocialWorker > 0 && (
-              <LoadRow
-                label="No social worker yet" value={noSocialWorker} scale={scale}
-                parts={[{ n: noSocialWorker, color: FILL.amber[0] }]} track="var(--amber-100)"
-                note={`${noSocialWorker} active ${plural(noSocialWorker, 'child', 'children')} with no social worker`}
-              />
-            )}
-          </div>
-        </div>
-      </div>
-      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px 14px', padding: '8px 14px', borderTop: '1px solid var(--divider)', background: 'var(--ink-25)', fontSize: 11.5, lineHeight: 1.4, fontWeight: 600, color: 'var(--text-muted)' }}>
-        <KeyItem swatch={FILL.blue[0]}>Children held</KeyItem>
-        <KeyItem swatch={FILL.blue[1]}>Asked, not yet answered</KeyItem>
-        <KeyItem swatch={FILL.amber[0]}>{AMBER_FROM}+ children or no holder</KeyItem>
-      </div>
-      {workload.no_availability.length > 0 && (
-        <Strip icon="alert-triangle" tone="warning">
-          <b style={{ fontWeight: 800 }}>{workload.no_availability.length} {plural(workload.no_availability.length, 'psychologist has', 'psychologists have')} no availability left</b>
-          {' '}&mdash; can&rsquo;t be booked ({joinNames(workload.no_availability.map((p) => p.name))}).
-        </Strip>
-      )}
-      {leave.length > 0 && (
-        <Strip icon="calendar-off">
-          On leave this week:{' '}
-          {leave.map((l, i) => (
-            <Fragment key={`${l.id}-${l.start}`}>
-              {i > 0 && ', '}
-              <b style={{ fontWeight: 800 }}>{l.name}</b> ({leaveRange(l.start, l.end)})
-            </Fragment>
-          ))}.
-        </Strip>
-      )}
-      {workload.no_availability.length === 0 && leave.length === 0 && (
-        <Strip icon="check-circle">Every psychologist has availability posted, and nobody is on leave this week.</Strip>
-      )}
     </div>
   );
 }
@@ -1011,94 +518,16 @@ function SecurityLog({ events, more }) {
   );
 }
 
-/* ------------------------------- loading ------------------------------- */
-
-// What the four cards under "Needs you now" will be, so the page below them
-// (the figures, the team, the care gaps) does not start out at the top of the
-// screen and then jump a screenful down when the answer lands. The heights are
-// what the cards measure with a normal day's data, not a promise.
-function CardSkeleton({ rows, minHeight }) {
-  return (
-    <div style={{ ...cardStyle, minHeight }}>
-      <div style={{ padding: '12px 14px', display: 'flex', alignItems: 'center', gap: 10, borderBottom: '1px solid var(--divider)' }}>
-        <Skeleton width={30} height={30} radius="var(--radius-control)" />
-        <Skeleton width={130} height={14} />
-      </div>
-      <div style={{ padding: '14px', display: 'flex', flexDirection: 'column', gap: 18 }}>
-        {Array.from({ length: rows }, (_, i) => (
-          <div key={i} style={{ display: 'flex', flexDirection: 'column', gap: 7 }}>
-            <Skeleton width={`${34 + ((i * 11) % 26)}%`} height={12} />
-            <Skeleton width={`${62 + ((i * 7) % 30)}%`} height={11} />
-          </div>
-        ))}
-      </div>
-    </div>
-  );
-}
-
 /* ------------------------------- the console ------------------------------- */
 
 export default function AdminConsole() {
   const { paneWidth } = useLayout();
   const { pendingAccess } = useCensus();
-  const [data, setData] = useState(null);
-  const [error, setError] = useState('');
-  // Whether the last failure was a refusal, which asking again cannot change.
-  const [refused, setRefused] = useState(false);
-  const [busy, setBusy] = useState(true);
-  const [checkedAt, setCheckedAt] = useState(null);
-  // A reply that arrives after a newer request, or after the console is gone,
-  // is dropped rather than written over what is on screen. Every call takes the
-  // next number, and only the call that still holds the latest one may write.
-  const latest = useRef(0);
-  // One request at a time. Strict Mode mounts, unmounts and mounts again in
-  // development, which would otherwise ask twice for the same answer.
-  const inFlight = useRef(null);
-
-  // A plain Refresh joins a request that is already out. A read asked for after
-  // a write (`fresh`: the footer's transfer and assistant switch) must not: that
-  // request left before the write and may carry the old picture, so it sends its
-  // own, and the older one's reply is dropped when it arrives, whichever of the
-  // two comes back first.
-  const load = useCallback(async ({ fresh = false } = {}) => {
-    const mine = ++latest.current;
-    setBusy(true);
-    try {
-      if (fresh || !inFlight.current) {
-        const sent = api.get('/admin/overview/').finally(() => {
-          // Only the request that is still the current one clears the slot; an
-          // older one settling late must not hide a newer one still out.
-          if (inFlight.current === sent) inFlight.current = null;
-        });
-        inFlight.current = sent;
-      }
-      const res = await inFlight.current;
-      if (mine !== latest.current) return;
-      setData(res.data);
-      setCheckedAt(Date.now());
-      setError('');
-      setRefused(false);
-    } catch (err) {
-      if (mine !== latest.current) return;
-      const denied = err.response?.status === 403;
-      setRefused(denied);
-      setError(denied
-        ? 'Only the ISA can open the admin console.'
-        : 'The admin console could not be loaded. Check your connection and try again.');
-    } finally {
-      if (mine === latest.current) setBusy(false);
-    }
-  }, []);
-
-  // The three ways to ask are named so no button hands its click event to
-  // `load` as if it were the options.
-  const refresh = useCallback(() => load(), [load]);
-  const refreshAfterWrite = useCallback(() => load({ fresh: true }), [load]);
-
-  useEffect(() => {
-    load();
-    return () => { latest.current += 1; };
-  }, [load]);
+  const { data, error, refused, busy, checkedAt, refresh, refreshAfterWrite } = useOverview({
+    url: '/admin/overview/',
+    denied: 'Only the ISA can open the admin console.',
+    failed: 'The admin console could not be loaded. Check your connection and try again.',
+  });
 
   // Everything follows the pane the Dashboard actually has, not the window: the
   // left rail and the right rail both take width, and a media query cannot see
@@ -1122,11 +551,12 @@ export default function AdminConsole() {
 
   return (
     <section aria-label="Admin console" style={{ display: 'flex', flexDirection: 'column', gap: 12, minWidth: 0, position: 'relative' }}>
-      <ConsoleHeader checkedAt={checkedAt} busy={busy} failed={!!error && !!data} onRefresh={refresh} />
+      <DeskHeader title="Admin console" noun="console" icon="shield-check" checkedAt={checkedAt} busy={busy} failed={!!error && !!data} onRefresh={refresh} />
       <NeedsYouNow
-        needs={data?.needs} error={data ? '' : error} canRetry={!refused} busy={busy} onRetry={refresh}
-        accessCount={accessCount} assistant={assistant} onChanged={refreshAfterWrite}
-        cols={tileCols} narrow={paneWidth < 560} tight={tight}
+        needs={data?.needs} groups={GROUPS} loadingText="Loading the admin console…"
+        error={data ? '' : error} canRetry={!refused} busy={busy} onRetry={refresh}
+        cols={tileCols} tight={tight}
+        footer={<ConsoleActions accessCount={accessCount} narrow={paneWidth < 560} assistant={assistant} onChanged={refreshAfterWrite} />}
       />
       {data ? (
         <>

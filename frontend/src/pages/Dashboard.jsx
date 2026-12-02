@@ -7,6 +7,9 @@ import { Alert, Icon, IconChip, MiniBar, PAGE, Segmented } from '../ui';
 import { ActivityCard, CensusCard, TodayCard } from '../components/RightRail';
 import AssignmentRequests from '../components/AssignmentRequests';
 import AdminConsole from './dashboard/AdminConsole';
+import CaseworkDesk from './dashboard/CaseworkDesk';
+import { CardHead, cardStyle } from './dashboard/consoleParts';
+import { OVERSEES_CASEWORK } from '../config/roles';
 import { caseRef, initialsOf } from '../utils/child';
 import { gapMeta, gapTarget } from '../config/careGaps';
 
@@ -43,22 +46,6 @@ function greeting() {
   if (h < 12) return 'Good morning';
   if (h < 18) return 'Good afternoon';
   return 'Good evening';
-}
-
-const cardStyle = {
-  background: 'var(--surface)', border: '1px solid var(--border)',
-  borderRadius: 'var(--radius-card)', boxShadow: 'var(--shadow-card)', overflow: 'hidden',
-};
-
-function CardHead({ icon, tone, title, meta, children }) {
-  return (
-    <div style={{ padding: '12px 14px', display: 'flex', alignItems: 'center', gap: 10, borderBottom: '1px solid var(--divider)' }}>
-      {icon && <IconChip icon={icon} tone={tone} />}
-      <h3 style={{ flex: 1, fontFamily: 'var(--font-sans)', fontWeight: 800, fontSize: 15, letterSpacing: '-0.01em', color: 'var(--text-strong)' }}>{title}</h3>
-      {meta && <span style={{ fontWeight: 600, fontSize: 12, color: 'var(--text-muted)' }}>{meta}</span>}
-      {children}
-    </div>
-  );
 }
 
 export default function Dashboard() {
@@ -169,8 +156,10 @@ export default function Dashboard() {
       {/* The ISA's console: who is waiting on them, what is broken, who has
           access. It carries "Review access" and the other account actions, so
           the quick-action row above does not. It is mounted for the
-          administrator alone, so nobody else ever asks the server for it. */}
-      {role === 'Administrator' && <AdminConsole />}
+          administrator alone, so nobody else ever asks the server for it. The
+          RACC Officer, who oversees casework without being IT, gets the casework
+          desk in its place: the records queues, the workload and Transfer. */}
+      {role === 'Administrator' ? <AdminConsole /> : OVERSEES_CASEWORK.includes(role) && <CaseworkDesk />}
 
       {/* Children a psychologist has been asked to take. Above the figures:
           it is the one thing on this page waiting on them personally, and
