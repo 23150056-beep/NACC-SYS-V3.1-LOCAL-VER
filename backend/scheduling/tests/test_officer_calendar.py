@@ -119,6 +119,50 @@ class OfficerNeverRecordsAnOutcomeTest(mail.SessionMailBase):
         self.assertEqual(200, res.status_code, res.data)
 
 
+class RecordedOutcomesStayTheirPsychologistsTest(mail.SessionMailBase):
+    """The appointment lifecycle's rule, with the Officer inside it: a social
+    worker's door (the Officer follows capabilities.SOCIAL_WORK) never erases
+    an outcome the session's psychologist recorded."""
+
+    SENTENCE = "Only the psychologist can change a recorded outcome."
+
+    def _session(self, status, psychologist=None):
+        return Appointment.objects.create(
+            child=self.child, psychologist=psychologist or self.psy,
+            start=mail.NOW - timedelta(days=2), status=status)
+
+    def test_the_officer_cannot_cancel_a_completed_or_no_show_session(self):
+        for outcome in (Appointment.COMPLETED, Appointment.NO_SHOW):
+            appt = self._session(outcome)
+            res = self._as(self.officer).post(f"/api/appointments/{appt.pk}/cancel/")
+            self.assertEqual(403, res.status_code, (outcome, res.data))
+            self.assertEqual(self.SENTENCE, res.data["detail"])
+            appt.refresh_from_db()
+            self.assertEqual(outcome, appt.status)
+
+    def test_a_staff_account_holding_the_session_as_psychologist_may_correct_it(self):
+        # A psychologist whose role was changed to Staff: the session is its
+        # own, so the outcome it recorded is its to correct.
+        appt = self._session(Appointment.COMPLETED, psychologist=self.sw)
+        res = self._as(self.sw).post(f"/api/appointments/{appt.pk}/no_show/")
+        self.assertEqual(200, res.status_code, res.data)
+        appt.refresh_from_db()
+        self.assertEqual(Appointment.NO_SHOW, appt.status)
+
+    def test_a_staff_account_holding_the_session_as_psychologist_may_cancel_it(self):
+        appt = self._session(Appointment.COMPLETED, psychologist=self.sw)
+        res = self._as(self.sw).post(f"/api/appointments/{appt.pk}/cancel/")
+        self.assertEqual(200, res.status_code, res.data)
+        appt.refresh_from_db()
+        self.assertEqual(Appointment.CANCELLED, appt.status)
+
+    def test_a_staff_account_that_is_not_its_psychologist_may_not(self):
+        appt = self._session(Appointment.COMPLETED)
+        res = self._as(self.sw).post(f"/api/appointments/{appt.pk}/cancel/")
+        self.assertEqual(403, res.status_code)
+        self.assertEqual(self.SENTENCE, res.data["detail"])
+
+
 class OfficerReadsTheAgencysCalendarTest(mail.SessionMailBase):
     def test_sees_every_session_with_the_childs_name(self):
         mine, _ = self.booked(self.sw)

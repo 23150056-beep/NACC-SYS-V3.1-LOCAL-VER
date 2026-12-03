@@ -20,6 +20,7 @@ from rest_framework.test import APIClient
 
 from accounts.models import Role
 from activity.models import ActivityLog
+from children.lifecycle import REOPEN, TERMINATE
 from children.models import AssignmentRequest, Child, TerminationRecord
 from children.tests.payloads import complete
 from clinical.models import (AgencyFormTemplate, CaseReferral, OpinionnaireInvite,
@@ -308,17 +309,19 @@ class ReopenTest(OfficerRecordsCase):
         self.assertEqual(self.rosa, self.closed.social_worker)
 
 
-class StatusIsNotAFormFieldForTheOfficerTest(OfficerRecordsCase):
-    """Design note, section 5. The lifecycle branch replaces this for every
-    role; until then the Officer, who may save any record, is held to it."""
+class StatusIsNotAFormFieldTest(OfficerRecordsCase):
+    """Design note, section 5. The case lifecycle (children/lifecycle.py)
+    refuses a status change by saving, for every role; the Officer, who may
+    save any record, is held to it like the rest."""
 
-    WORDS = "A case is closed with Terminate and reopened with Reopen."
+    CLOSE = TERMINATE
+    REOPEN = REOPEN
 
     def test_an_edit_cannot_close_a_case(self):
         res = self.api().patch(f"/api/children/{self.ben.id}/",
                                {"status": "inactive"}, format="json")
         self.assertEqual(400, res.status_code, res.data)
-        self.assertEqual([self.WORDS], res.data["status"])
+        self.assertEqual([self.CLOSE], res.data["status"])
         self.ben.refresh_from_db()
         self.assertEqual((Child.ACTIVE, Child.STAGE_PRE_ASSESSMENT),
                          (self.ben.status, self.ben.case_status))
@@ -330,7 +333,7 @@ class StatusIsNotAFormFieldForTheOfficerTest(OfficerRecordsCase):
                 f"/api/children/{self.closed.id}/?include_archived=true",
                 {"status": "active"}, format="json")
             self.assertEqual(400, res.status_code, (method, res.data))
-            self.assertEqual([self.WORDS], res.data["status"])
+            self.assertEqual([self.REOPEN], res.data["status"])
         self.closed.refresh_from_db()
         self.assertEqual(Child.INACTIVE, self.closed.status)
 
@@ -352,29 +355,30 @@ class StatusIsNotAFormFieldForTheOfficerTest(OfficerRecordsCase):
         created = self.api().post("/api/children/", complete(status="active"), format="json")
         self.assertEqual(201, created.status_code, created.data)
 
-    def test_the_other_roles_are_not_changed_by_it(self):
-        """The hole is closed for the Officer only; the lifecycle branch closes
-        it for the rest. Pinned so that nobody mistakes this for it.
-
-        WHEN THE LIFECYCLE BRANCH MERGES this test is expected to fail: flip
-        every 200 and 201 below to 400 (or delete it) - that is the fix
-        arriving, not a regression."""
-        for who in (self.rosa, self.admin):
+    def test_no_role_changes_a_case_status_by_saving(self):
+        """The Officer, a social worker on their own record and the ISA are
+        all held to the one rule: a save that changes the status is a 400 and
+        the stored status is unchanged; a create with a status other than
+        active is a 400."""
+        for who in (self.officer, self.rosa, self.admin):
             res = self.as_(who).patch(f"/api/children/{self.ben.id}/",
                                       {"status": "inactive"}, format="json")
-            self.assertEqual(200, res.status_code, (who.email, res.data))
+            self.assertEqual(400, res.status_code, (who.email, res.data))
+            self.assertEqual([self.CLOSE], res.data["status"])
             self.ben.refresh_from_db()
-            self.assertEqual(Child.INACTIVE, self.ben.status)
+            self.assertEqual(Child.ACTIVE, self.ben.status, who.email)
             res = self.as_(who).patch(
-                f"/api/children/{self.ben.id}/?include_archived=true",
+                f"/api/children/{self.closed.id}/?include_archived=true",
                 {"status": "active"}, format="json")
-            self.assertEqual(200, res.status_code, (who.email, res.data))
-            self.ben.refresh_from_db()
-            self.assertEqual(Child.ACTIVE, self.ben.status)
-        for who in (self.rosa, self.admin):
+            self.assertEqual(400, res.status_code, (who.email, res.data))
+            self.assertEqual([self.REOPEN], res.data["status"])
+            self.closed.refresh_from_db()
+            self.assertEqual(Child.INACTIVE, self.closed.status, who.email)
             res = self.as_(who).post("/api/children/", complete(
                 first_name="Mika", last_name=f"Open{who.pk}", status="inactive"), format="json")
-            self.assertEqual(201, res.status_code, (who.email, res.data))
+            self.assertEqual(400, res.status_code, (who.email, res.data))
+            self.assertEqual(["A new record is always open."], res.data["status"])
+            self.assertFalse(Child.objects.filter(last_name=f"Open{who.pk}").exists())
 
 
 class WhatStaysShutTest(OfficerRecordsCase):

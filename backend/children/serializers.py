@@ -8,13 +8,19 @@ from accounts.capabilities import may_hold_records
 from accounts.models import Role
 from accounts.phone import as_typed as phone_as_typed
 from children import assignment, custodian, duplicates, intake
+from config.lifecycle import EditKeepsStatus
+from children.lifecycle import CHILD_LIFECYCLE, DOORS as STATUS_DOORS
 from children.models import AssignmentRequest, Child
 
 User = get_user_model()
 
 
 
-class ChildSerializer(serializers.ModelSerializer):
+class ChildSerializer(EditKeepsStatus, serializers.ModelSerializer):
+    # case_status mirrors the status, so an edit leaves both alone.
+    lifecycle = CHILD_LIFECYCLE
+    edit_skip = ("case_status",)
+
     # Frontend uses `psychologist`; map it to the assigned_psychologist FK.
     psychologist = serializers.PrimaryKeyRelatedField(
         source="assigned_psychologist", queryset=User.objects.all(),
@@ -356,18 +362,9 @@ class ChildSerializer(serializers.ModelSerializer):
         request = self.context.get("request")
         role = getattr(getattr(getattr(request, "user", None), "role", None),
                        "role_name", None) if request else None
-        # The status hole (design note section 5): a record's status is writable
-        # here, so a save could close a case with no reason, or reopen one
-        # outside Reopen. Closed for the RACC Officer, who may save any record,
-        # and ONLY for them: the lifecycle branch replaces this for every role.
-        # The record's own status sent back passes (the form resends it).
-        if role == Role.OFFICER and "status" in attrs:
-            if self.instance is not None and attrs["status"] != self.instance.status:
-                raise serializers.ValidationError(
-                    {"status": "A case is closed with Terminate and reopened with Reopen."})
-            if self.instance is None and attrs["status"] != Child.ACTIVE:
-                raise serializers.ValidationError(
-                    {"status": "A new record is always open."})
+        # No edit changes the status, whoever sends it; resending the value
+        # the record holds is fine (the form sends everything).
+        CHILD_LIFECYCLE.refuse_edit(self.instance, attrs, STATUS_DOORS)
         if self.instance:
             # The token belongs to the submission that made the record; no
             # edit moves or sets it.
@@ -391,7 +388,6 @@ class ChildSerializer(serializers.ModelSerializer):
                     raise serializers.ValidationError(
                         {"psychologist": "Only the record's social worker, the RACC Officer or the ISA (Administrator) can choose a psychologist."})
                 attrs.pop("assignee_sees_history", None)
-                attrs.pop("status", None)
         else:
             # Create: fullname is read-only and first_name/last_name are
             # blank=True on the model, so DRF won't require any of them on

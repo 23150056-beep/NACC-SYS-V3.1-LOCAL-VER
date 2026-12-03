@@ -19,10 +19,14 @@ from clinical import demo_reports
 from clinical.models import PsychologicalReport
 from locations.models import Barangay, Municipality, Province
 
+# One folder per class: classes that share one and clean it up in tearDown
+# race each other when the suite runs in parallel.
 MEDIA = Path(settings.BASE_DIR) / "test-media-demo-reports"
+MEDIA_INSTALL = MEDIA / "install"
+MEDIA_SEEDER = MEDIA / "seeder"
 
 
-@override_settings(MEDIA_ROOT=str(MEDIA))
+@override_settings(MEDIA_ROOT=str(MEDIA_INSTALL))
 class InstallReportsTest(TestCase):
     def setUp(self):
         role = Role.objects.create(role_name=Role.PSYCHOLOGIST)
@@ -37,7 +41,7 @@ class InstallReportsTest(TestCase):
             for i, (f, l) in enumerate(names)]
 
     def tearDown(self):
-        shutil.rmtree(MEDIA, ignore_errors=True)
+        shutil.rmtree(MEDIA_INSTALL, ignore_errors=True)
 
     def install(self):
         return demo_reports.install_reports(Child.objects.order_by("pk"))
@@ -80,10 +84,10 @@ class InstallReportsTest(TestCase):
             child=self.children[0]).values_list("original_filename", flat=True)))
 
 
-@override_settings(DEBUG=True, MEDIA_ROOT=str(MEDIA))
+@override_settings(DEBUG=True, MEDIA_ROOT=str(MEDIA_SEEDER))
 class SeederTest(TestCase):
     def tearDown(self):
-        shutil.rmtree(MEDIA, ignore_errors=True)
+        shutil.rmtree(MEDIA_SEEDER, ignore_errors=True)
 
     def test_the_seeder_writes_a_report_for_every_active_child(self):
         province = Province.objects.create(psgc_code="012800000", name="Ilocos Norte")

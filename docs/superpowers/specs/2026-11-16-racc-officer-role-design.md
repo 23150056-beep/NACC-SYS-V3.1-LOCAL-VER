@@ -3,9 +3,9 @@
 **Date:** 2026-11-16
 **Status:** Being built on `claude/sweet-wozniak-9fzjme`, with the owner's
 decisions in. WP0 is in (`ae37c40`, 22 Nov 2026), WP1 is in (`c7eae2c`, `4d4416f`,
-23 Nov) WP2 is in (25 Nov) WP3 is in (`afa0935`, 26 Nov) and WP4 is in (`ee8af9f`, 1 Dec) and WP5 is in (`e9994d9`, 2 Dec) and WP6 is in (`a2fda78`, 2 Dec): **the build is done.** WP1 is deployed on the demo (`1fb6a0a`, 2 Dec, both services verified). What is left is deploying WP2 and WP3 ("Deploying it"), and the lifecycle branch. The
+23 Nov) WP2 is in (25 Nov) WP3 is in (`afa0935`, 26 Nov) and WP4 is in (`ee8af9f`, 1 Dec) and WP5 is in (`e9994d9`, 2 Dec) and WP6 is in (`a2fda78`, 2 Dec): **the build is done.** WP1 is deployed on the demo (`1fb6a0a`, 2 Dec, both services verified). The lifecycle branch is merged in (3 Dec, "Landing the lifecycle" under "Before WP0"). What is left is deploying WP2 to WP6 with the lifecycle ("Deploying it"). The
 case study removal is merged (`b6940c3`) and has been live on the demo since 22
-Nov; the lifecycle branch is not merged yet ("Before WP0"). An independent
+Nov. An independent
 review read this note against the code on 22 Nov 2026. What it changed is
 marked "(review)", and where it asked a question, the planner's answer is
 under "The planner's defaults".
@@ -351,7 +351,7 @@ take it back.
 | Terminate | by case outcome, any record (decision 4) | `children/views.py:253`, `children/termination.py:75` |
 | A psychologist's clinical reasons | never | |
 | Reopen | yes. The holder is unchanged; a holder who cannot hold records puts it in the casework queue (default a). A `KEEPS_RECORDS` door, so it opens in WP3 (review) | `children/views.py:304` |
-| Close or reopen by editing the record | never, for anyone, **once the lifecycle branch is merged**: an edit refuses a status change. Until then both directions are open on this branch (section 5) | `children/lifecycle.py`, `config/lifecycle.py` (lifecycle branch) |
+| Close or reopen by editing the record | never, for anyone: an edit refuses a status change (the lifecycle, merged 3 Dec; section 5) | `children/lifecycle.py`, `config/lifecycle.py` (lifecycle branch) |
 
 On the lifecycle branch, Terminate and Reopen move the status through
 `CHILD_LIFECYCLE.move()`, a conditional update that answers 409 to the second
@@ -377,7 +377,7 @@ in them needs an Officer branch.
 | Door | The Officer | Where |
 |---|---|---|
 | See every session, with the child's name | yes: `shows_name` reads `SEES_EVERY_RECORD`, the psychologist, or `works_record` | `scheduling/visibility.py:32` |
-| Book, move, cancel for any child | yes, inside availability like a social worker. On the lifecycle branch only a scheduled session moves or is cancelled, and a session never changes child | `scheduling/views.py:424`-`496` |
+| Book, move, cancel for any child | yes, inside availability like a social worker. Since the lifecycle merged (3 Dec) only a scheduled session moves or is cancelled, a session never changes child, and a completed or no-show one is its psychologist's or the ISA's (403 for the Officer, as for a social worker) | `scheduling/views.py:424`-`496` |
 | The booking drawer's psychologist picker (review) | yes, as a social worker: `KEEPS_RECORDS`. Refused, the drawer fails open, so the greyed names and their reasons would silently go | `scheduling/views.py:315`-`327` (current lines), `pages/schedule/psychologistPicker.js:31` |
 | Mark completed or no-show | no. The psychologist (and the ISA): `RECORDS_OWN_SESSION_OUTCOMES`, which the Officer never joins | `scheduling/views.py:529` |
 | Read availability, leave, slots, the month, openings | yes | |
@@ -573,10 +573,10 @@ through `terminate` and `reopen` only. Its own commit, with a test written
 first that shows the hole. The Officer would otherwise inherit it over every
 record in the agency.
 
-**To be closed by the lifecycle branch** (`claude/amazing-fermat-8hity4`,
+**Closed by the lifecycle branch** (`claude/amazing-fermat-8hity4`,
 "Give each status lifecycle one door", 17 Nov 2026), which does more than this
-section asked. It is not merged yet (see "Before WP0"), so until it lands the
-hole is open on this branch and on `cloud-setup`, as it always was. `config/lifecycle.py` declares each status as a table of legal
+section asked. It is merged into this branch since 3 Dec 2026 (see "Landing
+the lifecycle"); `cloud-setup` keeps the hole until this branch reaches it. `config/lifecycle.py` declares each status as a table of legal
 moves, for children, users and appointments alike. An edit that sends a
 different status is refused with a sentence naming the right door, while the
 record's own status sent back is accepted (the record form does that). A create
@@ -589,7 +589,7 @@ together. They merge with no text conflict, but read-only drops `status`
 before the lifecycle's check can see it, so the lifecycle's refusals never
 fire and its tests fail. WP1 no longer carries this item.
 
-**WP3 waits for the lifecycle** (review). WP3 is where the Officer may save
+**WP3 waited for the lifecycle** (review; in the end it did not, see WP3). WP3 is where the Officer may save
 any record, and with this hole open that means the whole agency's statuses,
 both ways. If the lifecycle is still out when WP2 is done, the planner decides
 then between waiting and building WP3 with its Officer status test marked as
@@ -740,10 +740,9 @@ worker on their own and on someone else's.
   sees only their assigned children, under the carry-history control.
 - The ISA loses nothing and gains nothing.
 - Only acceptance writes `assigned_psychologist`.
-- Once the lifecycle branch is merged, a status changes only through its
-  lifecycle door (Terminate, Reopen, the appointment actions, the account
-  actions), for the Officer as for everyone. Until then it does not (section
-  5), which is why WP3 waits for it.
+- A status changes only through its lifecycle door (Terminate, Reopen, the
+  appointment actions, the account actions), for the Officer as for everyone,
+  since the lifecycle merged here (3 Dec 2026; section 5).
 - An Officer account is never `is_staff` or a superuser. Django admin is the
   ISA's.
 - No prompt, tool description or `CHAT_SYSTEM` byte changes, so nothing needs
@@ -759,8 +758,8 @@ The owner's answers are in. A build session starts with three steps, in this
 order:
 
 1. **Before WP0** (below): land the case study removal in `cloud-setup`, and
-   the lifecycle work once its session is done. The removal is in; the
-   lifecycle is still out, and WP3 waits for it (section 5).
+   the lifecycle work once its session is done. Both are in: the removal on
+   22 Nov, the lifecycle on 3 Dec (section 5).
 2. Have a reader who did not write this note try to break it against that
    code, one area at a time: accounts, clinical and scheduling; children and
    the assistant; the frontend. Done on 22 Nov 2026 (the last section).
@@ -786,8 +785,39 @@ order:
   this note's rows for surveys and summaries are read again, since `e6beb21`
   changes those doors.
 
-The rest of this section is what was found before the merges, kept for
-whoever lands the lifecycle.
+- **Landing the lifecycle** (3 Dec 2026). `e6beb21`, the branch's head, is
+  merged into this branch, the owner having said its session was done.
+  Nine files conflicted; the resolution keeps both sides' rules, with these
+  decisions:
+  - **The Officer's status stop-gap is gone**, replaced by
+    `CHILD_LIFECYCLE.refuse_edit` for every role (WP3 below; the test is now
+    `test_no_role_changes_a_case_status_by_saving`).
+  - **Recorded outcomes**: the lifecycle refused cancelling a completed or
+    no-show session to `Role.STAFF`; the merge refuses it to
+    `capabilities.SOCIAL_WORK`, so the Officer follows the social worker (the
+    owner's rule 2), with "Only the psychologist can change a recorded
+    outcome.". A Staff account that holds the session as its own
+    psychologist keeps the right to correct and cancel it.
+    `RecordedOutcomesStayTheirPsychologistsTest` pins all of it.
+  - **The Google temporary password**: the lifecycle made the password
+    unusable on a Google sign-in; `cloud-setup` had already closed the same
+    hole on 8 Nov (`da8ce2b`, after the lifecycle forked) by keeping the flag
+    on an account with a usable password. The planner kept `cloud-setup`'s
+    rule and inverted the lifecycle's two tests.
+  - **The pre-assessment wizard** takes the lifecycle's numbering (Review is
+    step 6 of 6, done is index 6) with `cloud-setup`'s step tracker renumbered
+    to it, and `complete()` is the lifecycle's locked conditional move with
+    the tracker's `finished` stamp inside it. Review is clickable on the rail
+    once reached, as on the lifecycle branch.
+  - No migration comes with it, and no route-table cell moved. Two
+    `--parallel` media-folder races it exposed in the clinical tests were
+    fixed (one folder per class).
+  Reviewed three ways; every finding is fixed or recorded. Django admin can
+  still change a status outside the doors (superuser only, older than both
+  branches), left for later.
+
+The rest of this section is what was found before the merges, kept as the
+record of what the lifecycle had to be landed against.
 
 The Officer is built on code without the case study, so two of the owner's
 branches go into `cloud-setup` first. Neither is merged on 19 Nov 2026:
@@ -1033,11 +1063,10 @@ Officer's row and touches nothing else. Decided by the planner on the way:
 The owner asked for WP3 before the lifecycle branch landed, so the status
 hole is closed for the Officer alone: an Officer's edit whose status differs
 from the record's, and an Officer's create with any status but "active",
-are refused with the lifecycle's own sentences. The other roles keep the
-hole until the lifecycle merges. **At that merge,**
-`children/tests/test_officer_records.py`
-`test_the_other_roles_are_not_changed_by_it` fails by design: flip its 200
-and 201 assertions to 400, or delete it. Also decided: an explicit
+are refused with the lifecycle's own sentences. The other roles kept the
+hole until the lifecycle merged (3 Dec 2026), which replaced the stop-gap
+with one rule for every role; `test_the_other_roles_are_not_changed_by_it`
+became `test_no_role_changes_a_case_status_by_saving`. Also decided: an explicit
 `"social_worker": null` on Add Record passes for `KEEPS_RECORDS` (it means
 the same as leaving the key out), and `works_record` reads a new list,
 `WORKS_ANY_RECORD` (the Officer). Reviewed three ways (no blocker, no major),
@@ -1055,8 +1084,8 @@ duplicate check calls every match "yours" for the Officer and the ISA; and
 copy uses the real one).
 
 
-- **Starts once the lifecycle branch is merged**, or on the planner's word
-  (section 5).
+- **Started on the planner's word** before the lifecycle merged (section 5;
+  it merged on 3 Dec 2026).
 - `EVERY_ROLE`, `SEES_EVERY_RECORD`, `KEEPS_RECORDS`, `SOCIAL_WORK` and
   `SIGNS_IN_WITH_GOOGLE` gain the Officer, in `capabilities.py` and
   `roles.js` alike, which also lets it past the backstop. `works_record`
@@ -1234,16 +1263,17 @@ here: before the push it served `index-C4KesOF-.js` with no `unknown_role`,
 six minutes after it `index-CYdynpQI.js`, which carries the string WP1b's
 sign-in page adds. The API changes nothing an anonymous request can see, so
 the owner read it in the Render dashboard: `nacc-v3-demo-api` Live on
-`1fb6a0a`. The next push is WP2 and WP3 together, carrying 0020, and not
-before the lifecycle.
+`1fb6a0a`. The next push is WP2 to WP6 together, carrying 0020 and the
+lifecycle (merged here on 3 Dec).
 
 **WP2 and WP3 go together** (25 Nov): WP2 alone lets the ISA grant a role
 that reaches nothing.
 
 **And the Officer does not reach `cloud-setup` before the lifecycle does.**
-Until the lifecycle lands, a record's `status` can be set by an ordinary save
-(section 5), and an Officer can save any record, so shipping the Officer first
-would hand that hole to one more account over the whole agency.
+Without it a record's `status` can be set by an ordinary save (section 5), and
+an Officer can save any record, so shipping the Officer first would hand that
+hole to one more account over the whole agency. Since 3 Dec the lifecycle is
+merged into this branch, so the one push carries both and the rule is met.
 
 ## Tests, in one place
 

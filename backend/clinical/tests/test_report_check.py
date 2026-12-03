@@ -113,10 +113,12 @@ def user(email, role):
         role=Role.objects.get_or_create(role_name=role)[0])
 
 
+# One folder per class: classes that share one and clean it up in tearDown
+# race each other when the suite runs in parallel.
 MEDIA = Path(settings.BASE_DIR) / "test-media-check"
 
 
-@override_settings(MEDIA_ROOT=str(MEDIA))
+@override_settings(MEDIA_ROOT=str(MEDIA / "scope"))
 class ScopeAndEndpointTest(TestCase):
     def setUp(self):
         self.pia = user("p@racco1.gov.ph", Role.PSYCHOLOGIST)
@@ -132,7 +134,7 @@ class ScopeAndEndpointTest(TestCase):
         self.text = "Maria Santos attended. Ana Reyes and Juan Cruz were mentioned." + FILLER
 
     def tearDown(self):
-        shutil.rmtree(MEDIA, ignore_errors=True)
+        shutil.rmtree(MEDIA / "scope", ignore_errors=True)
 
     def named(self, who):
         return sorted(f["message"].split(",")[0] for f in
@@ -209,7 +211,7 @@ class ScopeAndEndpointTest(TestCase):
         self.assertEqual(1, len(done.data["check_findings"]))
 
 
-@override_settings(MEDIA_ROOT=str(MEDIA))
+@override_settings(MEDIA_ROOT=str(MEDIA / "later"))
 class LaterReaderTest(TestCase):
     """The check named children the UPLOADER could see. Whoever reads the
     report later sees only the names of children THEY can see."""
@@ -235,7 +237,7 @@ class LaterReaderTest(TestCase):
         Child.objects.filter(pk=self.maria.pk).update(assigned_psychologist=self.oscar)
 
     def tearDown(self):
-        shutil.rmtree(MEDIA, ignore_errors=True)
+        shutil.rmtree(MEDIA / "later", ignore_errors=True)
 
     def kinds_for(self, who, url):
         client = APIClient()
@@ -261,7 +263,7 @@ class LaterReaderTest(TestCase):
         self.assertEqual(["case_reference"], [f["kind"] for f in data["check_findings"]])
 
 
-@override_settings(MEDIA_ROOT=str(MEDIA))
+@override_settings(MEDIA_ROOT=str(MEDIA / "backfill"))
 class BackfillCommandTest(TestCase):
     def setUp(self):
         self.pia = user("p@racco1.gov.ph", Role.PSYCHOLOGIST)
@@ -275,7 +277,7 @@ class BackfillCommandTest(TestCase):
             [("para", "Maria Santos attended with Ana Reyes." + FILLER)])), save=True)
 
     def tearDown(self):
-        shutil.rmtree(MEDIA, ignore_errors=True)
+        shutil.rmtree(MEDIA / "backfill", ignore_errors=True)
 
     def run_command(self):
         out = StringIO()

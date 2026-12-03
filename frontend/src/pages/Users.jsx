@@ -430,10 +430,11 @@ export default function Users() {
       delete payload.role_name; delete payload.fullname;
       delete payload.must_change_password; delete payload.admin_takeover_pending;
       delete payload.google_linked; delete payload.has_password; delete payload.last_login; delete payload.created_at;
-      // A drawer opened before somebody approved or deactivated the account
-      // would resend the old status; the server owns status now, and the
-      // username is always the email.
-      if (form.id) { delete payload.status; delete payload.username; }
+      // Status moves only through Approve, Decline, Deactivate and Reactivate;
+      // resending it from a stale drawer would try to revert a change made
+      // elsewhere. The username is always the email.
+      delete payload.status;
+      if (form.id) delete payload.username;
       if (form.id) {
         await api.put(`/users/${form.id}/`, payload);
         toast.success(roleChange ? `${nameOf(form)}'s role is now ${roleLabel(roleChange.to)}` : 'User updated');

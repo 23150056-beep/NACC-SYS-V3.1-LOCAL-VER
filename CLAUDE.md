@@ -358,6 +358,98 @@ Without `--clear` only the fixture's children are dealt; a child already there
 keeps its psychologist.
 
 
+## Status lifecycles: one door each
+
+Built 18 Nov 2026. The owner asked for every implicit state machine to be
+found and the best change made. An inventory found about ninety. The
+commonest fault was the same one three times: a status could be written
+through the ordinary edit endpoint, which skipped the action that guards
+the move. An archived administrator came back by a PATCH, a case closed
+with no TerminationRecord, and a completed session moved into the future
+and still counted as held.
+
+- **`config/lifecycle.py` holds `Lifecycle`**, and each lifecycle declares
+  its states and legal moves as a table in its own app:
+  `accounts/lifecycle.py` (User: pending -> active/archived, active ->
+  archived, archived -> active), `children/lifecycle.py` (Child: active <->
+  inactive) and `scheduling/lifecycle.py` (Appointment: scheduled ->
+  completed/no_show/cancelled; completed <-> no_show and either -> cancelled
+  as a correction; cancelled is terminal). Read the table before adding a
+  button that changes a status.
+- **The edit endpoint never changes a status.** `refuse_edit` accepts the
+  same value (forms resend everything) and refuses a different one with 400
+  naming the real door ("Approve it from Access Requests.", "Close a case
+  with Terminate, which records why."). An edit also saves only its own
+  columns (`edit_fields`), so an edit in flight cannot write an old status
+  back over a move that won. Users.jsx no longer sends `status`: a drawer
+  opened before an approval in another tab used to undo it.
+- **Every move is a conditional UPDATE on the status the caller saw**
+  (`move()`). A lost race answers 409 and sends nothing: no second
+  TerminationRecord, email, custodian text or log line. `QuerySet.update`
+  skips `save()`, so a User move passes
+  `extra={"is_active": is_active_for(status)}` - forgetting it is the one
+  trap.
+- **A guard test per table** (`check_table()`) fails on a status choice the
+  table does not list. A new status is a decision, never a default.
+- **Rules this made explicit** (18 Nov 2026):
+  - A social worker, and so the RACC Officer, can cancel only a SCHEDULED
+    appointment. A completed or no-show one is the psychologist's record
+    (403, "Only the psychologist can change a recorded outcome."); the
+    psychologist and the ISA can still correct an outcome, cancelling
+    included. One exception, from the Officer branch: a Staff account that
+    holds the session as its own psychologist (a psychologist whose role was
+    changed) corrects and cancels its own outcome
+    (`scheduling/tests/test_officer_calendar.py`
+    `RecordedOutcomesStayTheirPsychologistsTest`).
+  - Only a scheduled appointment can be moved (start, length,
+    psychologist). An appointment stays with the child it was booked for,
+    whatever its status. This also closed a way around the referral gate:
+    moving a booking onto a child with no referral.
+  - A closed case cannot ask a psychologist ("Reopen it before asking a
+    psychologist.").
+  - Signing in with Google while `must_change_password` is set: the
+    branch's own fix (make the password unusable) was NOT taken when it
+    merged on 3 Dec 2026. `cloud-setup` had closed the same hole on 8 Nov
+    (`da8ce2b`), after the branch forked: a Google sign-in clears the flag
+    only for an account with no usable password, so a temporary or
+    reactivated password stays and the gate still forces its change. See
+    "Signing in"; `GoogleKeepsTempPasswordFlagTest` pins it.
+  - Deactivating an account twice answers 400, not 500.
+- **Round two** (19 Nov 2026), the same pattern on four more:
+  - **PreAssessment** (`clinical/lifecycle.py`: in_progress -> completed,
+    completed is terminal; pending is legacy, nothing writes it). `complete()`
+    locks the consent, moves, then re-checks the consent is still signed and
+    the instruments are still there, rolling back if not - one rule,
+    `completion_problems(pa)`, which the demo seeder's completed rows are
+    tested against. A completed one keeps its consent and instruments
+    (notes stay editable) and cannot be deleted; the consent it was completed
+    with cannot be deleted or un-signed. Everyone, the ISA included.
+    The abandoned-open-row rule lives once, `live_open_pre_assessments()` in
+    `children/models.py`, read by the progress, the care gaps and resume.
+    The wizard: Review is step 6 of 6 (it printed "5.5"), going back to the
+    picker starts over (asking first if notes are unsaved), resume loads the
+    problems on file, and a resumed re-assessment is not called "new".
+  - **Survey links** (`clinical/survey_lifecycle.py`, `INVITE_DAYS` = 7 is
+    the expiry AND the unanswered gap). Submit is a conditional UPDATE on
+    pending and unexpired - the one move not through `move()`, because it
+    filters on expiry too. Already sent is 409 (thank-you screen), expired
+    mid-submit is 410, questions changed under the page is 400 and the link
+    stays open. A lost race flags nothing. An answered survey cannot be
+    deleted (it would take the child's flags with it). Survey.jsx keeps the
+    answers on a failed send. First acknowledgement of a flag wins.
+  - **Document summaries** (`assistant/summary_state.py`): none / draft /
+    confirmed. A draft is stored only if the summary is still what it was
+    before the model call; a confirm that landed meanwhile wins (409, the
+    page reloads). A deliberate re-summarise still replaces, after the
+    screen's warning. Left open: the server reads "what was seen" just
+    before the call, not from the page. A legacy report read for the first
+    time is now checked too (`report_check.check_as_author`).
+  - **Pages**: ChildProgressReport clears the old child on an id change and
+    drops a late reply (sequence number), and the "assistant off" flag no
+    longer sticks across children. Signup is one `step` value (form / code /
+    recover / waiting), so an unconfirmed address cannot reach "Request
+    sent", and Change it -> Back restores the address the code went to.
+
 ## Booking and the calendar
 
 Every rule about whether a booking can exist lives in `scheduling/booking.py`,
@@ -1626,8 +1718,9 @@ never IT, never a psychologist.** Nothing was taken from the ISA.
 - **Can**: read every record and its clinical records (not the carry-history
   narrowing, which is the psychologist's); add and edit any record, the
   custodian and their texts included; file, replace and delete a case
-  referral; start a QR survey; book, move and cancel any child's session
-  inside availability; ask a psychologist, ask another, withdraw (never
+  referral; start a QR survey; book and move any child's session inside
+  availability, and cancel one still scheduled (a completed or no-show one
+  is its psychologist's or the ISA's to correct, as for a social worker); ask a psychologist, ask another, withdraw (never
   accept or decline: only the psychologist asked); polish record text; read
   the Agency Summary, the agency's Dashboard and every RECORD line of the bell
   and trail; pick or change a record's social worker, Transfer records, close
@@ -1731,19 +1824,17 @@ never IT, never a psychologist.** Nothing was taken from the ISA.
   account in the instant its role changes; accepted, because the queue lists it
   and Transfer moves it. A psychologist changed to another role while children
   are assigned is not covered (there is no bulk reassign).
-- **The Officer cannot change a record's status by saving it, and the other
-  roles still can.** `Child.status` is a writable field on the record's
-  serializer, so a plain save can close or reopen a case outside Terminate and
-  Reopen (design note, section 5). The lifecycle branch is the fix for every
-  role and is not merged. The owner asked for WP3 without it (26 Nov 2026), so
-  `ChildSerializer.validate` refuses an Officer's edit that changes the status
-  ("A case is closed with Terminate and reopened with Reopen.") and an
-  Officer's create with any status but active ("A new record is always
-  open."), for the Officer alone. `children/tests/test_officer_records.py`
-  `test_the_other_roles_are_not_changed_by_it` pins that Staff and the ISA are
-  unchanged, and **it fails by design when the lifecycle merges**: flip its
-  200 and 201 assertions to 400, or delete it. That is the fix arriving, not a
-  regression.
+- **No role changes a record's status by saving it** (since the lifecycle
+  merged here, 3 Dec 2026). WP3 had an Officer-only stop-gap in
+  `ChildSerializer.validate`, because the lifecycle was not merged when the
+  owner asked for WP3 (26 Nov 2026). The merge replaced it with
+  `CHILD_LIFECYCLE.refuse_edit` for every role: an edit that changes the
+  status is a 400 naming Terminate or Reopen, a create with any status but
+  active is "A new record is always open.", and resending the record's own
+  status passes. `children/tests/test_officer_records.py`
+  `test_no_role_changes_a_case_status_by_saving` runs it as the Officer, a
+  social worker and the ISA; the stop-gap's test, which pinned the other
+  roles as unchanged, was deleted with it, as it said it would be.
 - **Deploying it** (design note, "Deploying it"; local work only, as always,
   and a push is the owner's). The hosted API runs `migrate` on every start and
   the old release keeps serving while the new one builds, so an account made an
@@ -1757,10 +1848,12 @@ never IT, never a psychologist.** Nothing was taken from the ISA.
   the Render dashboard). **WP2 and WP3 go together**,
   because WP2 alone lets the ISA grant a role that reaches nothing and a Google
   applicant is emailed that access was approved. **From 0020 on, nothing Officer reaches
-  `cloud-setup` before the lifecycle does**: the note's reason was that the
-  status hole would be handed to one more account over every record; WP3's
-  Officer-only refusal (above) now closes it for the Officer, but the rule
-  stands until the owner lifts it.
+  `cloud-setup` before the lifecycle does**: the status hole would otherwise
+  be handed to one more account over every record. Since 3 Dec 2026 the
+  lifecycle is merged into this branch, so the push that carries 0020
+  carries the lifecycle too, and the rule is met by that one push. The
+  lifecycle brings no migration. That push is still the owner's call, and
+  is verified on both demo services the way WP1 was.
 - **Left open, on purpose**: the Officer receives no notification emails (no `KINDS` entry; suggestions are
   under "Not done, suggested" in the note); the per-account email limits are
   unchanged and are raised only if an Officer meets them; a referral filed or a
@@ -2629,8 +2722,7 @@ the psychologist asked to take a child. Design and what was settled in review:
   sign-in (`returnPath`: a single leading `/`, never `/login`). The button's
   `for=<recipient id>` says whose open session to borrow. It is not a secret
   and signs nobody in.
-- **Left open for the owner**: a session PATCHed onto another child (API only)
-  sends nothing; the footer's "No case details are included" is stronger than
+- **Left open for the owner**: the footer's "No case details are included" is stronger than
   a session's date and time; dark mode is unchecked on a real phone. **The sender is the bigger risk**: gmail.com sent
   through Brevo cannot pass DMARC, so it is spoofable and spam-prone - send
   from an agency-controlled domain with SPF/DKIM/DMARC. Brevo also rewrites
@@ -2818,7 +2910,8 @@ Built 27 Aug 2026. Public, free, fictional children, real accounts. Runbook in
 
 - **The RACC Officer branch has a deploy order**: WP1 alone first, verified on
   both demo services (done, 2 Dec 2026, `1fb6a0a`), then migration 0020 with WP2 and WP3, and nothing
-  Officer before the lifecycle merges. See "The RACC Officer", "Deploying it",
+  Officer before the lifecycle. The lifecycle merged into this branch on
+  3 Dec 2026, so one push carries both. See "The RACC Officer", "Deploying it",
   and `docs/CLOUD-DEPLOYMENT.md` before any push of this branch.
 
 - **It builds from `NACC-SYS-V3.1-LOCAL-VER`, branch `cloud-setup`.** Services
