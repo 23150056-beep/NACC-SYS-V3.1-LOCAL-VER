@@ -2,7 +2,6 @@
 that stays put once completed, no deleting a completed one, and the seeder
 holding to the same completion rule the endpoint enforces."""
 import shutil
-import tempfile
 from io import StringIO
 from unittest.mock import patch
 
@@ -10,6 +9,7 @@ from django.core.management import call_command
 from django.test import TestCase, override_settings
 
 from activity.models import ActivityLog
+from config.tests.own_media import OwnMediaRoot
 from children.models import Child
 from clinical import care_gaps
 from clinical.lifecycle import PRE_ASSESSMENT_LIFECYCLE, completion_problems
@@ -171,13 +171,10 @@ class AbandonedRowGapTest(_Base):
         self.assertIn("consent_missing", self._gaps())
 
 
-MEDIA = tempfile.mkdtemp()
-
-
-@override_settings(DEBUG=True, MEDIA_ROOT=MEDIA)
-class SeederHoldsToTheRuleTest(TestCase):
+@override_settings(DEBUG=True)
+class SeederHoldsToTheRuleTest(OwnMediaRoot, TestCase):
     def tearDown(self):
-        shutil.rmtree(MEDIA, ignore_errors=True)
+        shutil.rmtree(self.media_root, ignore_errors=True)
 
     def test_every_seeded_completed_row_would_be_accepted_by_complete(self):
         province = Province.objects.create(psgc_code="012800000", name="Ilocos Norte")

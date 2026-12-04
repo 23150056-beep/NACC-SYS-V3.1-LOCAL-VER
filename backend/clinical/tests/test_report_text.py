@@ -13,9 +13,10 @@ from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.core.files.base import ContentFile
 from django.core.files.uploadedfile import SimpleUploadedFile
-from django.test import SimpleTestCase, TestCase, override_settings
+from django.test import SimpleTestCase, TestCase
 from rest_framework.test import APIClient
 
+from config.tests.own_media import OwnMediaRoot
 from accounts.models import Role
 from children.models import Child
 from clinical import services
@@ -169,8 +170,7 @@ class HeadingRuleTest(SimpleTestCase):
             self.assertEqual(expected, looks_like_heading(text, bold), text)
 
 
-@override_settings(MEDIA_ROOT=str(Path(settings.BASE_DIR) / "test-media-reports"))
-class UploadTest(TestCase):
+class UploadTest(OwnMediaRoot, TestCase):
     def setUp(self):
         self.psy = get_user_model().objects.create_user(
             email="p@racco1.gov.ph", username="p", password="pass1234",
@@ -183,7 +183,7 @@ class UploadTest(TestCase):
 
     def tearDown(self):
         import shutil
-        shutil.rmtree(Path(settings.BASE_DIR) / "test-media-reports", ignore_errors=True)
+        shutil.rmtree(self.media_root, ignore_errors=True)
 
     def post(self, user, url, data):
         client = APIClient()

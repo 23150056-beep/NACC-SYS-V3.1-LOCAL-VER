@@ -15,6 +15,7 @@ modules that write the most files — the referral seeders — were never among
 them. A guard applied per file is a guard somebody forgets, so this is done
 once for the whole run in `config.test_runner`.
 """
+import re
 from pathlib import Path
 
 from django.conf import settings
@@ -61,3 +62,42 @@ class TheReferralSeederWritesOutsideTheWorkingCopyTest(TestCase):
         self.assertFalse(
             written.is_relative_to(REPO_MEDIA.resolve()),
             f"the seeder wrote into the repository: {written}")
+
+
+BACKEND = Path(settings.BASE_DIR)
+# Where a test class's media folder may be chosen: the helper, and this file
+# (whose patterns would match themselves). The runner lives outside tests/.
+CHOOSES_MEDIA = {"own_media.py", "test_media_isolation.py"}
+SETS_MEDIA_ROOT = re.compile(r"MEDIA_ROOT\s*=(?!=)")
+FIXED_MEDIA_NAME = re.compile(
+    r"test-media|/tmp/[\w./-]*media|gettempdir\(\)\)?\s*/\s*[\"'][\w-]*media")
+
+
+def _test_modules():
+    for path in sorted(BACKEND.glob("*/tests/*.py")):
+        rel = path.relative_to(BACKEND)
+        if any(part in (".venv", "venv", "node_modules") for part in rel.parts):
+            continue
+        if path.name in CHOOSES_MEDIA:
+            continue
+        yield path, rel
+
+
+class NoTestChoosesItsOwnMediaFolderTest(SimpleTestCase):
+    """A fixed media folder is shared by every class that names it and by
+    every test run at the same moment: parallel workers delete each other's
+    files, and one under BASE_DIR writes into the working copy. A test class
+    takes `OwnMediaRoot` (config/tests/own_media.py) instead."""
+
+    def test_only_the_helper_sets_media_root(self):
+        found = []
+        for path, rel in _test_modules():
+            for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+                code = line.split("#", 1)[0]
+                if SETS_MEDIA_ROOT.search(code):
+                    found.append(f"{rel}:{number}: sets MEDIA_ROOT: {line.strip()}")
+                elif FIXED_MEDIA_NAME.search(code):
+                    found.append(f"{rel}:{number}: hard-coded media folder: {line.strip()}")
+        self.assertEqual(
+            [], found,
+            "Use OwnMediaRoot from config.tests.own_media instead of naming a media folder.")

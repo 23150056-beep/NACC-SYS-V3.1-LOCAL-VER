@@ -5,29 +5,21 @@ read by the real extractor and checked by the real check before it is saved.
 """
 import shutil
 from io import StringIO
-from pathlib import Path
 
-from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.core.files.base import ContentFile
 from django.core.management import call_command
 from django.test import TestCase, override_settings
 
+from config.tests.own_media import OwnMediaRoot
 from accounts.models import Role
 from children.models import Child
 from clinical import demo_reports
 from clinical.models import PsychologicalReport
 from locations.models import Barangay, Municipality, Province
 
-# One folder per class: classes that share one and clean it up in tearDown
-# race each other when the suite runs in parallel.
-MEDIA = Path(settings.BASE_DIR) / "test-media-demo-reports"
-MEDIA_INSTALL = MEDIA / "install"
-MEDIA_SEEDER = MEDIA / "seeder"
-
-
-@override_settings(MEDIA_ROOT=str(MEDIA_INSTALL))
-class InstallReportsTest(TestCase):
+# Each class has its own media folder: see config/tests/own_media.py.
+class InstallReportsTest(OwnMediaRoot, TestCase):
     def setUp(self):
         role = Role.objects.create(role_name=Role.PSYCHOLOGIST)
         make = get_user_model().objects.create_user
@@ -41,7 +33,7 @@ class InstallReportsTest(TestCase):
             for i, (f, l) in enumerate(names)]
 
     def tearDown(self):
-        shutil.rmtree(MEDIA_INSTALL, ignore_errors=True)
+        shutil.rmtree(self.media_root, ignore_errors=True)
 
     def install(self):
         return demo_reports.install_reports(Child.objects.order_by("pk"))
@@ -84,10 +76,10 @@ class InstallReportsTest(TestCase):
             child=self.children[0]).values_list("original_filename", flat=True)))
 
 
-@override_settings(DEBUG=True, MEDIA_ROOT=str(MEDIA_SEEDER))
-class SeederTest(TestCase):
+@override_settings(DEBUG=True)
+class SeederTest(OwnMediaRoot, TestCase):
     def tearDown(self):
-        shutil.rmtree(MEDIA_SEEDER, ignore_errors=True)
+        shutil.rmtree(self.media_root, ignore_errors=True)
 
     def test_the_seeder_writes_a_report_for_every_active_child(self):
         province = Province.objects.create(psgc_code="012800000", name="Ilocos Norte")

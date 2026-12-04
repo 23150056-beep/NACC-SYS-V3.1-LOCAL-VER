@@ -15,10 +15,11 @@ from importlib import import_module
 from django.apps import apps
 from django.contrib.auth import get_user_model
 from django.core.files.base import ContentFile
-from django.test import TestCase, override_settings
+from django.test import TestCase
 from django.utils import timezone
 from rest_framework.test import APIClient
 
+from config.tests.own_media import OwnMediaRoot
 from accounts.models import Role
 from activity.models import ActivityLog
 from activity.services import log_activity
@@ -28,11 +29,9 @@ from clinical.models import CaseReferral, PsychologicalReport
 from scheduling.models import Appointment, AvailabilityBlock
 
 User = get_user_model()
-MEDIA = "/tmp/own-records-test-media"
 
 
-@override_settings(MEDIA_ROOT=MEDIA)
-class OwnRecordsTest(TestCase):
+class OwnRecordsTest(OwnMediaRoot, TestCase):
     def setUp(self):
         roles = {r: Role.objects.create(role_name=r)
                  for r in (Role.STAFF, Role.PSYCHOLOGIST, Role.ADMINISTRATOR)}
@@ -245,7 +244,7 @@ class OwnRecordsTest(TestCase):
         self.assertNotIn("Old guardian row", labels)
 
 
-class BackfillTest(TestCase):
+class BackfillTest(OwnMediaRoot, TestCase):
     """children 0025: existing records get the owner's best guess."""
 
     def setUp(self):
@@ -257,7 +256,6 @@ class BackfillTest(TestCase):
         self.admin = make("admin@t.ph", Role.ADMINISTRATOR)
         self.backfill = import_module("children.migrations.0025_backfill_social_worker").backfill
 
-    @override_settings(MEDIA_ROOT=MEDIA)
     def test_referral_first_then_the_creator_and_never_an_administrator(self):
         referred = Child.objects.create(fullname="Referred Child")
         created = Child.objects.create(fullname="Created Child")

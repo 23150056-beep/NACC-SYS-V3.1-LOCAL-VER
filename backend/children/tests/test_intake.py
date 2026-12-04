@@ -21,6 +21,7 @@ from django.test import SimpleTestCase, TestCase, override_settings
 from django.utils import timezone
 from rest_framework.test import APITestCase
 
+from config.tests.own_media import OwnMediaRoot
 from accounts.models import Role, User
 from children import intake
 from children.models import Child, middle_initial_of
@@ -936,15 +937,12 @@ class AnOlderDemoFixtureStillLoadsTest(TestCase):
         self.assertTrue(child.current_placement.strip())
 
 
-MEDIA = Path(tempfile.gettempdir()) / "intake-seeder-media"
-
-
-@override_settings(DEBUG=True, MEDIA_ROOT=str(MEDIA))
-class TheSeederFillsTheFormTest(TestCase):
+@override_settings(DEBUG=True)
+class TheSeederFillsTheFormTest(OwnMediaRoot, TestCase):
     """Seeded data must satisfy the rules the endpoint enforces (CLAUDE.md)."""
 
     def tearDown(self):
-        shutil.rmtree(MEDIA, ignore_errors=True)
+        shutil.rmtree(self.media_root, ignore_errors=True)
 
     def test_every_seeded_child_is_a_record_the_form_would_save(self):
         province = Province.objects.create(psgc_code="013300000", name="La Union")

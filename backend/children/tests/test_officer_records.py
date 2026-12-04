@@ -10,14 +10,15 @@ This module is the Officer's counterpart of test_own_records.py, which closes
 every door to a social worker's colleagues' records: each is OPEN to the
 Officer, and the doors that stay shut are asserted at the end.
 """
-from datetime import date, timedelta
+from datetime import timedelta
 
 from django.contrib.auth import get_user_model
 from django.core.files.base import ContentFile
-from django.test import TestCase, override_settings
+from django.test import TestCase
 from django.utils import timezone
 from rest_framework.test import APIClient
 
+from config.tests.own_media import OwnMediaRoot
 from accounts.models import Role
 from activity.models import ActivityLog
 from children.lifecycle import REOPEN, TERMINATE
@@ -27,11 +28,9 @@ from clinical.models import (AgencyFormTemplate, CaseReferral, OpinionnaireInvit
                              PsychologicalReport, RemarkNote)
 
 User = get_user_model()
-MEDIA = "/tmp/officer-records-test-media"
 
 
-@override_settings(MEDIA_ROOT=MEDIA)
-class OfficerRecordsCase(TestCase):
+class OfficerRecordsCase(OwnMediaRoot, TestCase):
     def setUp(self):
         def make(email, first, last, role):
             return User.objects.create_user(

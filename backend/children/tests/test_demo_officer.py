@@ -7,26 +7,24 @@ present is never dealt a child.
 """
 import shutil
 from io import StringIO
-from pathlib import Path
-import tempfile
 
 from django.contrib.auth import get_user_model
 from django.core.management import call_command
 from django.test import TestCase, override_settings
 from rest_framework.test import APIClient
 
+from config.tests.own_media import OwnMediaRoot
 from accounts.models import Role
 from children import demo_owners
 from children.models import Child
 
 User = get_user_model()
-MEDIA = Path(tempfile.gettempdir()) / "demo-officer-test-media"
 
 
-@override_settings(DEBUG=True, MEDIA_ROOT=str(MEDIA))
-class TheSeederMakesAnOfficerTest(TestCase):
+@override_settings(DEBUG=True)
+class TheSeederMakesAnOfficerTest(OwnMediaRoot, TestCase):
     def tearDown(self):
-        shutil.rmtree(MEDIA, ignore_errors=True)
+        shutil.rmtree(self.media_root, ignore_errors=True)
 
     def seed(self, **options):
         from locations.models import Barangay, Municipality, Province
