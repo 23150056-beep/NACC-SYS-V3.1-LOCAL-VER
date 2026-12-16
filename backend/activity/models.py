@@ -83,6 +83,15 @@ class ActivityLog(models.Model):
     # (accounts/isa_recovery.py). Written by no signed-in account, so the
     # console picks it out by this kind and never by its words.
     KIND_RECOVERY = "recovery"
+    # A second copy of a line, addressed to the social worker who holds the
+    # child, written when the RACC Officer or the ISA works on that worker's
+    # record (activity/services.py tell_record_holder). Only for lines the
+    # worker's bell would not reach on its own: booking, referral and survey
+    # lines are about an appointment, a referral or a survey and are addressed
+    # to the psychologist. The Officer and the ISA already see the original, so
+    # their feeds, the audit trail and the Users drawer leave the copy out.
+    # No choices, no migration.
+    KIND_HOLDER_COPY = "holder_copy"
     kind = models.CharField(max_length=20, blank=True, default="", db_default="")
     created_at = models.DateTimeField(auto_now_add=True)
 

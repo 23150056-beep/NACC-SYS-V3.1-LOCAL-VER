@@ -17,7 +17,7 @@ from accounts.scoping import hide_earlier_history, role_of as _role, scope_to_vi
 from children.models import live_open_pre_assessments
 from accounts.permissions import CanManageInstruments, ProgressRecordAccess, writes_case_referrals
 from activity.models import ActivityLog
-from activity.services import log_activity
+from activity.services import log_activity, tell_record_holder
 from clinical.models import (
     InstrumentCatalog, AgencyFormTemplate, ConsentRecord,
     ClinicalInterviewRecord, ProblemEntry, PreAssessment,
@@ -715,6 +715,9 @@ class CaseReferralViewSet(viewsets.ModelViewSet):
         log_activity(self.request.user, ActivityLog.CREATED, ActivityLog.RECORD,
                      entity_type="CaseReferral", entity_label=obj.child.fullname,
                      entity_id=obj.id, recipient=obj.child.assigned_psychologist)
+        tell_record_holder(self.request.user, ActivityLog.CREATED, child=obj.child,
+                           entity_type="CaseReferral", entity_label=obj.child.fullname,
+                           entity_id=obj.id)
 
     def perform_update(self, serializer):
         self._assert_can_write()
@@ -839,6 +842,9 @@ class OpinionnaireInviteViewSet(viewsets.ModelViewSet):
         log_activity(self.request.user, ActivityLog.CREATED, ActivityLog.RECORD,
                      entity_type="OpinionnaireInvite", entity_label=obj.child.fullname,
                      entity_id=obj.id, recipient=obj.child.assigned_psychologist)
+        tell_record_holder(self.request.user, ActivityLog.CREATED, child=obj.child,
+                           entity_type="OpinionnaireInvite", entity_label=obj.child.fullname,
+                           entity_id=obj.id)
 
     def perform_destroy(self, instance):
         self._assert_can_write(instance.child)
