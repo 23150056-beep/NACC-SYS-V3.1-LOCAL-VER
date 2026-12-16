@@ -20,15 +20,6 @@ const plainDay = (d, now = new Date()) => `${MONTHS[d.getMonth()]} ${d.getDate()
 
 /* A date with no time ("2026-12-03"): "today", "yesterday" or "Dec 3". Built
  * from the local day, so a UTC reading cannot shift it. */
-function dayWord(text, now = new Date()) {
-  const d = localDay(text);
-  if (!d) return '';
-  const days = Math.round((new Date(now.getFullYear(), now.getMonth(), now.getDate()) - d) / 86400000);
-  if (days === 0) return 'today';
-  if (days === 1) return 'yesterday';
-  return plainDay(d, now);
-}
-
 /* "2026-12-18 9:00 AM" from the server: "Fri, Dec 18 · 9:00 AM". */
 function nextSessionText(text) {
   const d = localDay(text);
@@ -48,7 +39,7 @@ export default function Monitoring() {
   const [rows, setRows] = useState([]);
   const [loaded, setLoaded] = useState(false);
   const [q, setQ] = useState('');
-  const [sortMode, setSortMode] = useState('az');
+  const [sortMode, setSortMode] = useState('recent');
 
   useEffect(() => {
     api.get('/reports/monitoring/').then((r) => setRows(r.data))
@@ -74,7 +65,7 @@ export default function Monitoring() {
       .filter((r) => fold(r.child_name).includes(wanted) || fold(r.case_ref).includes(wanted))
       .filter((r) => !tileKey || inTile(tileKey, r, now))
       .sort((a, b) => (sortMode === 'recent'
-        ? String(b.last_activity || '').localeCompare(String(a.last_activity || ''))
+        ? String(b.last_updated || '').localeCompare(String(a.last_updated || ''))
         : 0) || (a.child_name || '').localeCompare(b.child_name || '', undefined, { sensitivity: 'base' }));
   }, [rows, wanted, tileKey, sortMode]);
 
@@ -84,7 +75,7 @@ export default function Monitoring() {
     r.case_ref,
     r.case_type || null,
     !isPsych ? (r.psychologist_name || 'no psychologist') : null,
-    r.last_activity ? `updated ${dayWord(r.last_activity)}` : null,
+    r.last_updated ? `updated ${shortMoment(r.last_updated)}` : null,
   ].filter(Boolean).join(' · ');
 
   const classBadge = (r) => (r.latest_classification ? (
@@ -114,7 +105,7 @@ export default function Monitoring() {
     if (tileKey) {
       return (
         <EmptyState icon={<Icon name="folder-search" size={24} />} title={`Nobody is in “${tileLabel}”`}
-          description="Everyone is accounted for in this group right now."
+          description={TILES.find((t) => t.key === tileKey)?.empty}
           action={<Button variant="secondary" size="sm" onClick={() => pickTile(null)}>Clear</Button>} />
       );
     }
@@ -171,7 +162,7 @@ export default function Monitoring() {
           <Segmented
             label="Sort"
             value={sortMode} onChange={setSortMode}
-            options={[{ value: 'az', label: 'A–Z' }, { value: 'recent', label: 'Recently updated' }]}
+            options={[{ value: 'recent', label: 'Recently updated' }, { value: 'az', label: 'A–Z' }]}
           />
         </div>
 

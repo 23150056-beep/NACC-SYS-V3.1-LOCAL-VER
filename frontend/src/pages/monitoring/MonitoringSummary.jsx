@@ -9,9 +9,9 @@ import { useLayout } from '../../context/LayoutContext';
 
 export const TILES = [
   { key: 'all', label: 'All children', hint: 'Everyone being monitored' },
-  { key: 'week', label: 'Session this week', hint: 'In the next 7 days' },
-  { key: 'pa', label: 'Pre-assessment not finished', hint: 'Not started or in progress' },
-  { key: 'quiet', label: 'No update in 30 days', hint: 'Nothing recorded for a month', alert: true },
+  { key: 'week', label: 'Session this week', hint: 'In the next 7 days', empty: 'No sessions are booked in the next 7 days.' },
+  { key: 'pa', label: 'Pre-assessment not finished', hint: 'Not started or in progress', empty: 'Every pre-assessment is finished.' },
+  { key: 'quiet', label: 'No update in 30 days', hint: 'Nothing changed for a month', alert: true, empty: 'Every child has had an update in the last 30 days.' },
 ];
 
 /* "2026-12-18" (or "2026-12-18 9:00 AM") as a local day, or null. */
@@ -34,8 +34,8 @@ export function inTile(key, r, now = new Date()) {
     }
     case 'pa': return r.pre_assessment_progress?.state !== 'completed';
     case 'quiet': {
-      const d = localDay(r.last_activity);
-      return !d || d < addDays(today, -30);
+      const d = r.last_updated ? new Date(r.last_updated) : null;
+      return !d || Number.isNaN(d.getTime()) || d < addDays(now, -30);
     }
     default: return false;
   }
