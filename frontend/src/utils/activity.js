@@ -67,6 +67,9 @@ export function eventText(e) {
   if (e.entity_type === 'Assignment') {
     return `${ASSIGNMENT_TEXT[e.action] || 'Assignment:'} ${e.entity_label || 'a child'}`;
   }
+  // A self sign-up's two lines carry their whole sentence ("ana@gmail.com - signed up",
+  // "Ana Cruz - finished setting up as Staff"): "Added user" in front reads wrong.
+  if (e.action === 'created' && e.category === 'security' && e.entity_type === 'User' && e.entity_label) return e.entity_label;
   const verb = e.action === 'created' ? 'Added' : e.action === 'updated' ? 'Edited' : 'Archived';
   const type = (e.entity_type || '').toLowerCase();
   return `${verb} ${type}${e.entity_label ? ` ${e.entity_label}` : ''}`.trim();

@@ -169,7 +169,11 @@ class HeadingRuleTest(SimpleTestCase):
             self.assertEqual(expected, looks_like_heading(text, bold), text)
 
 
-@override_settings(MEDIA_ROOT=str(Path(settings.BASE_DIR) / "test-media-reports"))
+# its own directory, apart from the other report modules'
+REPORTS_MEDIA = Path(settings.BASE_DIR) / "test-media-reports"
+
+
+@override_settings(MEDIA_ROOT=str(REPORTS_MEDIA))
 class UploadTest(TestCase):
     def setUp(self):
         self.psy = get_user_model().objects.create_user(
@@ -183,7 +187,7 @@ class UploadTest(TestCase):
 
     def tearDown(self):
         import shutil
-        shutil.rmtree(Path(settings.BASE_DIR) / "test-media-reports", ignore_errors=True)
+        shutil.rmtree(REPORTS_MEDIA, ignore_errors=True)
 
     def post(self, user, url, data):
         client = APIClient()

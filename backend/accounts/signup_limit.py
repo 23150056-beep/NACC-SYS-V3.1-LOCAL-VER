@@ -74,7 +74,9 @@ def queue_is_full():
     """
     from accounts.models import User
 
-    return (User.objects.filter(status=User.PENDING).count()
+    # A Gmail sign-up that has not finished set-up is as outstanding as a
+    # request waiting for approval: both are rows a stranger can add.
+    return (User.objects.filter(status__in=(User.PENDING, User.SETUP)).count()
             >= settings.SIGNUP_MAX_PENDING)
 
 

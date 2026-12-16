@@ -3,6 +3,7 @@ from rest_framework_simplejwt.serializers import TokenObtainPairSerializer
 from django.contrib.auth import get_user_model
 from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import ValidationError as DjangoValidationError
+from accounts import gmail, licence
 from accounts.models import AgencyProfile, Role, UserProfile
 from accounts.names import refuse_unreadable
 from accounts.scoping import role_of
@@ -26,6 +27,13 @@ class UserSerializer(serializers.ModelSerializer):
     # than the subject id itself: the directory needs to show *how* someone
     # gets in, and the raw identifier is of no use to any client.
     google_linked = serializers.SerializerMethodField()
+    # Whether the account has a password it can sign in with. A Gmail
+    # sign-up has none (it signs in by a mailed code), so the screen hides
+    # "Temporary password" for it.
+    has_password = serializers.SerializerMethodField()
+    # A psychologist who signed up on their own and whose licence the ISA has
+    # not ticked yet: not offered to social workers until then.
+    license_pending = serializers.SerializerMethodField()
     # What the person claimed about themselves at sign-up. Exposed so the
     # approval queue can pre-fill the administrator's choice — and named
     # `requested_` throughout so no client mistakes it for a granted role.
@@ -41,7 +49,8 @@ class UserSerializer(serializers.ModelSerializer):
             "role", "role_name",
             "requested_role", "requested_role_name",
             "fullname", "status", "must_change_password", "admin_takeover_pending",
-            "google_linked", "last_login", "created_at",
+            "google_linked", "has_password", "license_pending", "self_signup",
+            "last_login", "created_at",
         ]
         read_only_fields = [
             # Only the person holding the handset can change these, through
@@ -50,11 +59,18 @@ class UserSerializer(serializers.ModelSerializer):
             "phone", "phone_verified", "email_verified",
             "must_change_password", "admin_takeover_pending",
             "requested_role", "requested_role_name",
-            "google_linked", "last_login", "created_at",
+            "google_linked", "has_password", "license_pending", "self_signup",
+            "last_login", "created_at",
         ]
 
     def get_google_linked(self, obj):
         return bool(obj.google_sub)
+
+    def get_has_password(self, obj):
+        return obj.has_usable_password()
+
+    def get_license_pending(self, obj):
+        return licence.licence_pending(obj)
 
 
 class UserWriteSerializer(serializers.ModelSerializer):
@@ -87,6 +103,18 @@ class UserWriteSerializer(serializers.ModelSerializer):
 
     def validate_middle_initial(self, value):
         return self._name("middle_initial", value)
+
+    def validate_email(self, value):
+        """One account per inbox: j.doe@gmail.com and jdoe@gmail.com are the
+        same mailbox, and the key they share is unique."""
+        key = gmail.email_key(value)
+        taken = User.objects.filter(email_key=key)
+        if self.instance is not None:
+            taken = taken.exclude(pk=self.instance.pk)
+        if key and taken.exists():
+            raise serializers.ValidationError(
+                "An account with this email address already exists.")
+        return value
 
     def validate(self, attrs):
         """An account may not be saved into the roleless state.
@@ -129,6 +157,14 @@ class UserWriteSerializer(serializers.ModelSerializer):
                 raise serializers.ValidationError(
                     {"email": "A Google request's address is the Google "
                               "account's. Decline it and ask them to apply again."})
+        if (self.instance is not None and self.instance.status == User.SETUP
+                and attrs.get("status") == User.ACTIVE
+                and not (attrs.get("role") or self.instance.role_id)):
+            # Set-up ends when the person chooses a role (accounts/code_views.py
+            # SetupView); an active account with none can only be refused.
+            raise serializers.ValidationError(
+                {"status": "This person has not finished setting up yet. "
+                           "They choose their role when they sign in."})
         # `status` is writable here, so this endpoint is a second way to
         # deactivate the last administrator — the one account the system
         # cannot replace. Any move off ACTIVE counts: is_active follows
@@ -342,7 +378,8 @@ class SignupSerializer(serializers.Serializer):
 
     def validate_email(self, value):
         email = value.strip().lower()
-        if User.objects.filter(email__iexact=email).exists():
+        if (User.objects.filter(email__iexact=email).exists()
+                or User.objects.filter(email_key=gmail.email_key(email)).exists()):
             raise serializers.ValidationError(self.GENERIC)
         return email
 
@@ -429,7 +466,22 @@ class UserProfileSerializer(serializers.ModelSerializer):
                 raise serializers.ValidationError({
                     sent[0]: "An administrator account has no PRC license to record. "
                              "Only social workers and psychologists do."})
+        number = attrs.get("license_number")
+        if number and licence.held_by_another(number, self.instance.user):
+            raise serializers.ValidationError({"license_number": licence.ALREADY_HELD})
         return attrs
+
+    def update(self, instance, validated_data):
+        # A checked licence is a check of THAT number. Changing or blanking it
+        # puts a self-signed-up psychologist back in the ISA's queue, or they
+        # would stay offerable with a number nobody looked at.
+        number = validated_data.get("license_number")
+        if (number is not None and number != instance.license_number
+                and instance.license_checked_at is not None
+                and instance.user.self_signup):
+            instance.license_checked_at = None
+            instance.license_checked_by = None
+        return super().update(instance, validated_data)
 
     def _normalise(self, field, value):
         raw = (value or "").strip()

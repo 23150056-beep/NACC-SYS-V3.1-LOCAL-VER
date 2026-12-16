@@ -89,16 +89,22 @@ _ADDRESS_LOCKOUT = Q(category=ActivityLog.SECURITY, action=ActivityLog.UPDATED,
                      entity_label=ADDRESS_LOCK_LABEL)
 _ANY_LOCKOUT = _LOCKOUT | _ADDRESS_LOCKOUT
 _REQUEST = Q(category=ActivityLog.SECURITY, action=ActivityLog.CREATED, actor__isnull=True,
-             entity_type="User")
+             entity_type="User") & ~Q(kind=ActivityLog.KIND_SELF_SIGNUP)
 _EXPORT = Q(action=ActivityLog.EXPORTED)
 # An account reached the limit on the emails its actions cause
 # (accounts/email_notifications.py). Written by a signed-in account's own
 # action, as fast as once an hour, so it is a bulk kind; picked out by its
 # `kind` and its category, which only that code sets, and not by the sentence.
 _EMAIL_LIMIT = Q(category=ActivityLog.SECURITY, kind=ActivityLog.KIND_EMAIL_LIMIT)
+# Gmail sign-up lines: anyone with an inbox can write them, and a finished
+# account is no longer pending, so nothing else bounds them but the IP limit.
+_SELF_SIGNUP = Q(category=ActivityLog.SECURITY, kind=ActivityLog.KIND_SELF_SIGNUP)
 
-NEED_KEYS = ("access_requests", "lockouts", "temp_passwords", "stuck_requests",
+NEED_KEYS = ("access_requests", "new_accounts", "licence_checks", "lockouts",
+             "temp_passwords", "stuck_requests",
              "no_social_worker", "archived_holder", "names_to_fix", "duplicates")
+
+NEW_ACCOUNT_DAYS = 14
 
 
 # --- small things every section uses ---------------------------------------
@@ -206,6 +212,61 @@ def _access_requests(now):
         items.append(_item(_person(user), f"{asked} · {door} · {_ago(user.created_at, now)}",
                            "/users?tab=requests"))
     return _queue("access_requests", "people", count, hint, "/users?tab=requests", items)
+
+
+def _new_accounts(now):
+    """People who signed themselves up (the Gmail sign-up, accounts/code_views.py)
+    in the last two weeks. Nobody approves them, so this is how the ISA sees who
+    walked in; Remove is the Users drawer's Archive, and an archived address
+    can never sign up again. Newest first: the one that just arrived is the one
+    to look at."""
+    since = now - timedelta(days=NEW_ACCOUNT_DAYS)
+    rows = (User.objects.filter(self_signup=True, created_at__gte=since)
+            .exclude(status=User.ARCHIVED))
+    count = rows.count()
+    setting_up = rows.filter(status=User.SETUP).count()
+    if not count:
+        hint = f"No new sign-ups in the last {NEW_ACCOUNT_DAYS} days"
+    else:
+        hint = f"Last {NEW_ACCOUNT_DAYS} days"
+        if setting_up:
+            hint += f" · {_plural(setting_up, 'still setting up', 'still setting up')}"
+    items = []
+    for user in rows.select_related("role").order_by("-created_at", "-id")[:QUEUE_ITEMS]:
+        role = user.role.role_name if user.role else "Setting up"
+        item = _item(_person(user), f"{role} · signed up {_ago(user.created_at, now)}",
+                     f"/users?edit={user.pk}")
+        item["id"] = user.pk
+        items.append(item)
+    return _queue("new_accounts", "people", count, hint, None, items)
+
+
+def _licence_checks(now):
+    """Psychologists who signed up on their own and have not been checked:
+    social workers cannot ask them to take a case until the ISA has looked the
+    number up and ticked it (accounts/licence.py)."""
+    rows = (User.objects
+            .filter(self_signup=True, status=User.ACTIVE,
+                    role__role_name=Role.PSYCHOLOGIST,
+                    profile__license_checked_at__isnull=True)
+            .select_related("profile"))
+    count = rows.count()
+    hint = ("Every psychologist's licence is checked" if not count
+            else "Not offered to social workers until checked")
+    items = []
+    for user in rows.order_by("created_at", "id")[:QUEUE_ITEMS]:
+        # A row with no profile at all (the join above is a LEFT one) has
+        # recorded nothing; it is still waiting.
+        profile = getattr(user, "profile", None)
+        number = getattr(profile, "license_number", "")
+        valid = getattr(profile, "license_valid_until", None)
+        until = (f" · valid until {valid:%b} {valid.day}, {valid.year}" if valid else "")
+        item = _item(_person(user), f"PRC {number or 'no number given'}{until}",
+                     f"/users?edit={user.pk}")
+        item.update({"id": user.pk, "license_number": number,
+                     "license_valid_until": valid.isoformat() if valid else None})
+        items.append(item)
+    return _queue("licence_checks", "people", count, hint, None, items)
 
 
 def _lockouts(now):
@@ -624,7 +685,13 @@ def _sms_health(now):
 
 
 def _email_health():
-    if settings.BREVO_API_KEY:
+    from children.notifications import GMAIL, gmail_user, mail_transport
+
+    transport = mail_transport()
+    if transport == GMAIL:
+        return _health_item("email", "ok", "Email",
+                            f"Gmail · sends from {gmail_user()}", "email")
+    if transport == "brevo":
         return _health_item("email", "ok", "Email",
                             f"Brevo · sends from {settings.BREVO_SENDER_EMAIL}", "email")
     return _health_item("email", "off", "Email",
@@ -793,6 +860,7 @@ _TAILS = {
     ActivityLog.KIND_DECLINE: re.compile(r" — access request declined " + _ASKED + "$"),
     ActivityLog.KIND_RESET: re.compile(r" — password reset$"),
     ActivityLog.KIND_REACTIVATE: re.compile(r" — account reactivated$"),
+    ActivityLog.KIND_LICENSE_CHECK: re.compile(r" - licence checked$"),
 }
 _REQUEST_TAIL = re.compile(r" — access request " + _ASKED + "$")
 
@@ -814,6 +882,7 @@ _BULK = (
     ("lockout", _ANY_LOCKOUT, "sign-in lockout", "sign-in lockouts"),
     ("request", _REQUEST, "access request", "access requests"),
     ("email_limit", _EMAIL_LIMIT, "email limit", "email limits"),
+    ("self_signup", _SELF_SIGNUP, "sign-up", "sign-ups"),
 )
 _READS = ("assistant_read", "assistant read", "assistant reads")
 
@@ -821,7 +890,7 @@ _READS = ("assistant_read", "assistant read", "assistant reads")
 def _bulk_text(kind, row):
     """The sentence for a line picked out by `_BULK`."""
     label = row.entity_label or ""
-    if kind == "export":
+    if kind in ("export", "self_signup"):
         return label
     if kind == "lockout":
         if label == ADDRESS_LOCK_LABEL:
@@ -864,6 +933,8 @@ def _security_text(row):
                 return "approval", f"Approved {who} as {found['role']} (asked for: {found['asked']})"
             if row.kind == ActivityLog.KIND_DECLINE:
                 return "decline", f"Declined the access request from {who} (asked for: {found['asked']})"
+            if row.kind == ActivityLog.KIND_LICENSE_CHECK:
+                return "license_check", f"Checked the licence of {who}"
             if row.kind == ActivityLog.KIND_RESET:
                 return "reset", f"Issued a temporary password to {who}"
             return "reactivate", f"Reactivated {who}"
@@ -1003,6 +1074,8 @@ class AdminOverviewView(APIView):
         holders = _temp_password_holders(now)
         needs = {
             "access_requests": _access_requests(now),
+            "new_accounts": _new_accounts(now),
+            "licence_checks": _licence_checks(now),
             "lockouts": _lockouts(now),
             "temp_passwords": _temp_passwords(now, holders),
             "stuck_requests": _stuck_requests(now),

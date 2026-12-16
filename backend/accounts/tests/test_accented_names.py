@@ -18,6 +18,7 @@ from rest_framework.test import APIClient
 
 from accounts.models import Role, User
 from children.models import Child
+from accounts.tests.legacy import request_access
 from children.tests.payloads import complete
 
 SURNAME = "PEÑAMORA"
@@ -83,20 +84,10 @@ class AccentedNameTests(TestCase):
         self._assert_kept(me)
         self.assertEqual(f"{GIVEN} {SURNAME}", me.data["fullname"])
 
-    def test_the_signup_form(self):
-        res = APIClient().post("/api/auth/signup/", {
-            "first_name": GIVEN, "last_name": SURNAME, "email": "reynold@gmail.com",
-            "password": PASSWORD}, format="json")
-        self.assertEqual(202, res.status_code, res.data)
-        self.assertEqual(SURNAME, User.objects.get(email="reynold@gmail.com").last_name)
-
-    def test_the_signup_form_sent_as_utf_8_bytes(self):
-        body = json.dumps({"first_name": GIVEN, "last_name": SURNAME, "email": "r2@gmail.com",
-                           "password": PASSWORD}, ensure_ascii=False).encode("utf-8")
-        res = APIClient().post("/api/auth/signup/", data=body,
-                               content_type="application/json; charset=utf-8")
-        self.assertEqual(202, res.status_code, res.data)
-        self.assertEqual(SURNAME, User.objects.get(email="r2@gmail.com").last_name)
+    def test_a_queued_request_keeps_the_letter(self):
+        user = request_access(first_name=GIVEN, last_name=SURNAME, email="reynold@gmail.com",
+                              password=PASSWORD)
+        self.assertEqual(SURNAME, User.objects.get(pk=user.pk).last_name)
 
     def test_the_isa_creates_and_edits_a_user(self):
         res = self._as(self.admin).post("/api/users/", {
@@ -131,14 +122,6 @@ class AccentedNameTests(TestCase):
 
     # --- The door that did not ------------------------------------------------
 
-    def test_a_latin_1_form_body_is_refused_not_saved_with_a_hole_in_it(self):
-        body = latin1_form(first_name="JOHN+REYNOLD", last_name="PEÑAMORA",
-                           email="bad@gmail.com", password=PASSWORD)
-        res = APIClient().post("/api/auth/signup/", data=body,
-                               content_type="application/x-www-form-urlencoded")
-        self.assertEqual(400, res.status_code, res.data)
-        self.assertIn("last_name", res.data)
-        self.assertFalse(User.objects.filter(email="bad@gmail.com").exists())
 
     def test_the_same_for_a_user_the_isa_creates(self):
         body = latin1_form(email="bad@racco1.gov.ph", first_name="JOHN", last_name="PEÑAMORA",
@@ -158,11 +141,6 @@ class AccentedNameTests(TestCase):
         self.assertIn("last_name", res.data)
         self.assertEqual(0, Child.objects.count())
 
-    def test_a_json_body_that_is_not_utf_8_was_always_refused(self):
-        body = json.dumps({"first_name": GIVEN, "last_name": SURNAME, "email": "x@gmail.com",
-                           "password": PASSWORD}, ensure_ascii=False).encode("latin-1")
-        res = APIClient().post("/api/auth/signup/", data=body, content_type="application/json")
-        self.assertEqual(400, res.status_code)
 
     # --- A name already damaged does not lock the record -------------------------
 

@@ -1,6 +1,7 @@
 from rest_framework import serializers
 from django.contrib.auth import get_user_model
 from django.utils import timezone
+from accounts import licence
 from accounts.display import display_name
 from accounts.names import refuse_unreadable
 from accounts.models import Role
@@ -170,6 +171,8 @@ class ChildSerializer(serializers.ModelSerializer):
                 return value
         if not assignment.is_active_psychologist(value):
             raise serializers.ValidationError("Choose an active psychologist.")
+        if not licence.is_offerable_psychologist(value):
+            raise serializers.ValidationError(licence.NOT_CHECKED)
         return value
 
     def _sees_requests(self):

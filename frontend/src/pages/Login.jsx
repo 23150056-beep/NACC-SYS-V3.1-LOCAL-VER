@@ -1,17 +1,17 @@
 import { useEffect, useRef, useState } from 'react';
-import { useLocation, useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { wakeServer } from '../api/client';
+import { requestSignInCode, verifySignInCode } from '../api/auth';
+import { firstError } from '../utils/errors';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
-import { Button, FormField, Input, PasswordInput, Alert, Icon, Modal, ROLE_META, roleLabel } from '../ui';
+import { Button, FormField, Input, PasswordInput, Alert, Icon } from '../ui';
 import AuthLayout, { AuthLink } from '../components/AuthLayout';
 import PasswordChangeGate from '../components/PasswordChangeGate';
-import GoogleSignInButton from '../components/GoogleSignInButton';
-
-// What a first-time Google user may say about themselves. Administrator is
-// absent on purpose: that account is created by an existing administrator and
-// never through this door.
-const REQUESTABLE = ['Staff', 'Psychologist'];
+import CodeEntry from '../components/auth/CodeEntry';
+import StepIndicator from '../components/auth/StepIndicator';
+import { linkButtonStyle, useCountdown } from '../components/auth/codeHelpers';
+import AccountSetup from './login/AccountSetup';
 
 // What the sign-in says when it takes a while. On the hosted demo the server
 // sleeps when nobody has used it for a while and waking it takes up to a
@@ -73,25 +73,31 @@ function returnPath(from) {
 }
 
 export default function Login() {
-  const { user, login, loginWithGoogle } = useAuth();
+  const { user, login, signInWithTokens } = useAuth();
   const toast = useToast();
   const navigate = useNavigate();
-  // One answer for the password, Google and forced-password-change doors.
+  // One answer for the code, password and forced-password-change doors.
   const after = returnPath(useLocation().state?.from);
-  const [email, setEmail] = useState('');
+  // "Go to sign in" after sign-up carries the address, so it is not retyped.
+  const [searchParams] = useSearchParams();
+  const [email, setEmail] = useState(searchParams.get('email') || '');
   const [password, setPassword] = useState('');
+  const [code, setCode] = useState('');
   const [capsLock, setCapsLock] = useState(false);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
-  // 'login'   — sign-in form
-  // 'help'    — "resets are admin-issued" info panel
-  // 'forced'  — the just-logged-in account has a temporary password to replace
-  // 'role'    — first Google sign-up: asking what they do here
-  // 'pending' — request recorded, waiting on an administrator
-  const [view, setView] = useState('login');
-  // Held only between the role question and the answer. Google's credential is
-  // short-lived and single-purpose, and nothing outside this component sees it.
-  const [credential, setCredential] = useState(null);
+  const [resending, setResending] = useState(false);
+  const [note, setNote] = useState('');
+  const [wait, startWait] = useCountdown();
+  // Held in memory only, between a correct code and the set-up form.
+  const [ticket, setTicket] = useState(null);
+  // 'email'    - the default door: type an address, get a code
+  // 'code'     - type the code
+  // 'setup'    - a new account picks its role and adds its details
+  // 'password' - the ISA's and older accounts' form
+  // 'help'     - "resets are admin-issued" info panel
+  // 'forced'   - the just-logged-in account has a temporary password to replace
+  const [view, setView] = useState('email');
   // The error toasts this page raised for sign-in attempts. A new attempt or a
   // success clears them, so an old failure is never shown beside the outcome.
   const failureToasts = useRef([]);
@@ -108,8 +114,65 @@ export default function Login() {
   // session is signed out from another tab meanwhile, user goes null and there
   // is nothing left to change the password of: back to the form.
   useEffect(() => {
-    if (view === 'forced' && !user) setView('login');
+    if (view === 'forced' && !user) setView('password');
   }, [view, user]);
+
+  const welcome = (u, firstTime = false) => {
+    clearFailures();
+    toast.success(`${firstTime ? 'Welcome' : 'Welcome back'}, ${u?.first_name || u?.fullname || 'there'}`);
+    navigate(after);
+  };
+
+  const sendCode = async (isResend = false) => {
+    setError('');
+    clearFailures();
+    if (isResend) setResending(true); else setBusy(true);
+    try {
+      const data = await requestSignInCode(email.trim());
+      // The answer is the same for every address, so it is shown as given.
+      setNote(data?.detail || 'If that address has an account, a sign-in code is on its way to it.');
+      setCode('');
+      startWait();
+      setView('code');
+    } catch (err) {
+      const message = firstError(err.response?.data, 'The code could not be sent. Try again.');
+      setError(message);
+      failed(message);
+    } finally {
+      setBusy(false);
+      setResending(false);
+    }
+  };
+
+  const submitEmail = (e) => {
+    e.preventDefault();
+    if (!busy && email.trim()) sendCode(false);
+  };
+
+  const submitCode = async (e) => {
+    e.preventDefault();
+    if (busy || code.length !== 6) return;
+    setError('');
+    clearFailures();
+    setBusy(true);
+    try {
+      const data = await verifySignInCode(email.trim(), code);
+      if (data?.state === 'setup_required') {
+        setTicket(data.setup_ticket);
+        setView('setup');
+        return;
+      }
+      welcome(signInWithTokens(data));
+    } catch (err) {
+      const message = err.response?.status === 429
+        ? (err.response.data?.detail || 'Too many failed attempts. Try again later.')
+        : firstError(err.response?.data, 'That code did not work. Ask for a new one.');
+      setError(message);
+      failed(message);
+    } finally {
+      setBusy(false);
+    }
+  };
 
   const submit = async (e) => {
     e.preventDefault();
@@ -124,9 +187,7 @@ export default function Login() {
         setView('forced');
         return;
       }
-      clearFailures();
-      toast.success(`Welcome back, ${u?.first_name || u?.fullname || 'there'}`);
-      navigate(after);
+      welcome(u);
     } catch (err) {
       if (err.response?.status === 429) {
         const message = err.response.data?.detail || 'Too many failed login attempts. Try again later.';
@@ -136,37 +197,6 @@ export default function Login() {
         setError('Invalid username or password.');
         failed('Sign-in failed. Check your credentials.');
       }
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const submitGoogle = async (cred, requestedRole = null) => {
-    setError('');
-    clearFailures();
-    setBusy(true);
-    try {
-      const u = await loginWithGoogle(cred, requestedRole);
-      clearFailures();
-      toast.success(`Welcome back, ${u?.first_name || u?.fullname || 'there'}`);
-      navigate(after);
-    } catch (err) {
-      const data = err.response?.data;
-      // 403 + pending_approval is not a failure: Google verified them, this
-      // system simply has not authorised them yet. Showing an error here is
-      // how you get someone clicking the same button all afternoon.
-      if (err.response?.status === 403 && data?.state === 'pending_approval') {
-        setCredential(cred);
-        setView(data.role_required ? 'role' : 'pending');
-        return;
-      }
-      const message = data?.detail
-        || 'Google sign-in failed. Please try again or use your password.';
-      setError(message);
-      failed(message);
-      // A refused account lands back on the form with the message. The server
-      // keeps that message identical for "declined", "deactivated" and "no
-      // such account", so there is deliberately nothing more specific to show.
     } finally {
       setBusy(false);
     }
@@ -182,39 +212,39 @@ export default function Login() {
         // The change ends the session, so the way on is the sign-in form -
         // not this card, which stayed up after the change went through. The
         // email stays filled in; the temporary password no longer works.
-        onSignedOut={() => { setPassword(''); setError(''); setView('login'); }}
+        onSignedOut={() => { setPassword(''); setError(''); setView('password'); }}
       />
     );
   }
 
   const heading = {
-    login: 'Log in to your account',
+    email: 'Log in to your account',
+    code: 'Enter your code',
+    setup: 'Set up your account',
+    password: 'Sign in with a password',
     help: 'Need a password reset?',
-    pending: 'Request received',
-  }[view] || 'Log in to your account';
+  }[view];
 
   const subheading = {
+    email: 'We will email a 6-digit code to your Gmail.',
+    code: 'Check your Gmail inbox (and Spam).',
+    setup: 'Choose your role and add your details. You only do this once.',
     help: 'Password resets are handled by your administrator.',
-    pending: 'An administrator has to approve your access.',
   }[view] || '';
 
-  // The way out of every view. On the form it is the sign-up route; on the
-  // two dead ends it is the way back, because a screen someone lands on with
-  // nothing to click is where they decide the system is broken.
-  //
-  // On the form it is also where a slow sign-in speaks (SlowSignIn, above). The
-  // links stay in the flow and give the box its height; the note lies over
-  // them in the same grid cell, and the links are hidden rather than removed
-  // while signing in, so nothing changes size at the click or at 3 s. The live
-  // region is pinned to the top of the cell so that, empty, it never lies over
-  // the links.
-  const footer = view === 'login'
+  // Where a slow sign-in speaks (SlowSignIn, above). The links stay in the
+  // flow and give the box its height; the note lies over them in the same
+  // grid cell, and the links are hidden rather than removed while signing in,
+  // so nothing changes size at the click or at 3 s. The live region is pinned
+  // to the top of the cell so that, empty, it never lies over the links.
+  const footer = (view === 'email' || view === 'password')
     ? (
       <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)' }}>
         <div style={{ gridArea: '1 / 1', visibility: busy ? 'hidden' : 'visible' }}>
-          No account yet? <AuthLink to="/signup">Request access</AuthLink>
-          <br />
-          Already asked for access? <AuthLink to="/signup?confirm=1">Confirm your email</AuthLink>
+          No account yet? <AuthLink to="/signup">Sign up with Gmail</AuthLink>
+          <div style={{ marginTop: 6 }}>
+            Already asked for access? <AuthLink to="/signup/confirm">Confirm your email</AuthLink>
+          </div>
         </div>
         <div role="status" aria-live="polite" style={{ gridArea: '1 / 1', alignSelf: 'start' }}>
           {busy && <SlowSignIn />}
@@ -223,50 +253,89 @@ export default function Login() {
     )
     : (
       <button type="button"
-              onClick={() => { setCredential(null); setError(''); setView('login'); }}
-              style={{ background: 'none', border: 'none', padding: 0, cursor: 'pointer',
-                       fontFamily: 'var(--font-sans)', fontSize: 13, fontWeight: 700,
-                       color: 'var(--blue-600)' }}>
+              onClick={() => { setTicket(null); setCode(''); setError(''); setView('email'); }}
+              style={linkButtonStyle}>
         ← Back to sign in
       </button>
     );
 
+  const stack = { marginTop: 'clamp(12px, 2vh, 22px)', display: 'flex', flexDirection: 'column' };
+  const errorBox = error && (
+    <div role="alert" aria-live="assertive">
+      <Alert tone="danger" icon={<Icon name="alert-triangle" size={18} />}>{error}</Alert>
+    </div>
+  );
+
   return (
-    <>
-      <AuthLayout title={heading} heading={heading} subheading={subheading} footer={footer}>
-        {view === 'login' && (
-          <div className="racco-auth-stack"
-               style={{ marginTop: 'clamp(12px, 2vh, 22px)', display: 'flex', flexDirection: 'column' }}>
-            {error && (
-              <div role="alert" aria-live="assertive">
-                <Alert tone="danger" icon={<Icon name="alert-triangle" size={18} />}>{error}</Alert>
-              </div>
-            )}
+    <AuthLayout title={heading} heading={heading} subheading={subheading} footer={footer}>
+      {view === 'email' && (
+        <div className="racco-auth-stack" style={stack}>
+          <StepIndicator steps={['Email', 'Code']} current={1} />
+          {errorBox}
+          <form onSubmit={submitEmail} className="racco-auth-stack"
+                style={{ display: 'flex', flexDirection: 'column' }}>
+            <FormField label="Gmail address">
+              <Input type="email" value={email} onChange={(e) => setEmail(e.target.value)}
+                     placeholder="name@gmail.com" leading={<Icon name="mail" size={16} />}
+                     autoComplete="username" required />
+            </FormField>
+            <Button type="submit" variant="primary" size="lg" fullWidth
+                    style={{ height: 'clamp(42px, 5.8vh, 50px)' }}
+                    disabled={busy || !email.trim()}
+                    iconRight={busy ? null : <Icon name="arrow-right" size={18} />}>
+              {busy ? 'Sending code…' : 'Send code'}
+            </Button>
+          </form>
+          <button type="button" onClick={() => { setError(''); setView('password'); }}
+                  style={{ ...linkButtonStyle, alignSelf: 'center' }}>
+            ISA or older account? Sign in with a password
+          </button>
+        </div>
+      )}
 
-            {/* Google first: it is the only route for staff and
-                psychologists, and Google's own guidance asks that the button
-                be at least as prominent as other sign-in options. Renders
-                nothing at all when the server has no client configured, so
-                this whole block disappears rather than leaving a stray
-                divider above empty space. */}
-            <GoogleSignInButton onCredential={(c) => submitGoogle(c)} disabled={busy} />
+      {view === 'code' && (
+        <div className="racco-auth-stack" style={stack}>
+          <StepIndicator steps={['Email', 'Code']} current={2} />
+          <CodeEntry
+            email={email.trim()} code={code} onCode={setCode} onSubmit={submitCode}
+            busy={busy} error={error} wait={wait} resending={resending} note={note}
+            onResend={() => sendCode(true)}
+            onChangeEmail={() => { setCode(''); setError(''); setNote(''); setView('email'); }}
+            submitLabel="Sign in" busyLabel="Checking…"
+          />
+          {busy && <div role="status" aria-live="polite" style={{ fontSize: 13, color: 'var(--text-muted)' }}><SlowSignIn /></div>}
+        </div>
+      )}
 
-            <form onSubmit={submit} className="racco-auth-stack"
-                  style={{ display: 'flex', flexDirection: 'column' }}>
-              <FormField label="Username">
-                <Input type="email" value={email} onChange={(e) => setEmail(e.target.value)}
-                       placeholder="you@racco1.gov.ph" leading={<Icon name="user" size={16} />}
-                       autoComplete="username" required />
-              </FormField>
-              {/* Caps Lock is the commonest cause of a password that
-                  "stopped working", and a masked field hides the evidence.
-                  The handlers sit on this wrapper rather than on <Input>:
-                  Input spreads its extra props AFTER its own onBlur, so an
-                  onBlur passed in would replace the one that clears the focus
-                  ring and leave every field lit up. keyup and focusout both
-                  bubble, so the wrapper sees them either way. */}
-              <div onKeyUp={(e) => setCapsLock(e.getModifierState?.('CapsLock') || false)}
-                   onBlur={() => setCapsLock(false)}>
+      {view === 'setup' && (
+        <div className="racco-auth-stack" style={stack}>
+          <AccountSetup
+            ticket={ticket} email={email.trim()}
+            onDone={(data) => { setTicket(null); welcome(signInWithTokens(data), true); }}
+            onExpired={(message) => { setTicket(null); setError(message); setView('email'); }}
+          />
+        </div>
+      )}
+
+      {view === 'password' && (
+        <div className="racco-auth-stack" style={stack}>
+          {errorBox}
+          <form onSubmit={submit} className="racco-auth-stack"
+                style={{ display: 'flex', flexDirection: 'column' }}>
+            <FormField label="Username">
+              <Input type="email" value={email} onChange={(e) => setEmail(e.target.value)}
+                     placeholder="you@racco1.gov.ph" leading={<Icon name="user" size={16} />}
+                     autoComplete="username" required />
+            </FormField>
+            {/* Caps Lock is the commonest cause of a password that
+                "stopped working", and a masked field hides the evidence.
+                The handlers sit on this wrapper rather than on <Input>:
+                Input spreads its extra props AFTER its own onBlur, so an
+                onBlur passed in would replace the one that clears the focus
+                ring and leave every field lit up. keyup and focusout both
+                bubble, so the wrapper sees them either way. */}
+            <div onKeyUp={(e) => setCapsLock(e.getModifierState?.('CapsLock') || false)}
+                 onBlur={() => setCapsLock(false)}>
               <FormField label="Password">
                 <PasswordInput
                   value={password}
@@ -281,107 +350,36 @@ export default function Login() {
                   <Icon name="arrow-big-up" size={15} /> Caps Lock is on.
                 </div>
               )}
-              </div>
-              <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: -6 }}>
-                <button type="button" onClick={() => { setError(''); setView('help'); }} style={{ background: 'none', border: 'none', padding: 0, cursor: 'pointer', fontFamily: 'var(--font-sans)', fontWeight: 700, fontSize: 12.5, color: 'var(--blue-600)' }}>Forgot password?</button>
-              </div>
-              <Button type="submit" variant="primary" size="lg" fullWidth
-                      style={{ height: 'clamp(42px, 5.8vh, 50px)' }}
-                      disabled={busy} iconRight={busy ? null : <Icon name="arrow-right" size={18} />}>
-                {busy ? 'Logging in…' : 'Log In'}
-              </Button>
-            </form>
-          </div>
-        )}
-
-        {view === 'help' && (
-          <div className="racco-auth-stack"
-               style={{ marginTop: 'clamp(12px, 2vh, 22px)', display: 'flex', flexDirection: 'column' }}>
-            <Alert tone="info" icon={<Icon name="info" size={18} />}>
-              There is no self-service reset. Ask your administrator for a temporary
-              password, log in with it, and you will be asked to set a new password
-              of your own before continuing.
-            </Alert>
-            <Button type="button" variant="secondary" size="lg" fullWidth
-                    style={{ height: 'clamp(42px, 5.8vh, 50px)' }}
-                    onClick={() => setView('login')}>← Back to log in</Button>
-          </div>
-        )}
-
-        {/* One message, and nothing to click but the way back. A waiting
-            screen that offers admin-facing instructions as its only link is
-            a documented trap: the person waiting clicks it, lands somewhere
-            meant for someone else, and concludes the system is broken. */}
-        {view === 'pending' && (
-          <div className="racco-auth-stack"
-               style={{ marginTop: 'clamp(12px, 2vh, 22px)', display: 'flex', flexDirection: 'column' }}>
-            <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', textAlign: 'center', gap: 12, padding: 'clamp(16px, 3vh, 26px) 20px', background: 'var(--blue-50)', border: '1px solid var(--blue-100)', borderRadius: 'var(--radius-lg)' }}>
-              <span style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: 'clamp(42px, 5.6vh, 52px)', height: 'clamp(42px, 5.6vh, 52px)', flex: 'none', borderRadius: '50%', background: 'var(--surface)', color: 'var(--blue-600)' }}>
-                <Icon name="hourglass" size={24} />
-              </span>
-              <div style={{ fontFamily: 'var(--font-display)', fontWeight: 800, fontSize: 17, color: 'var(--text-strong)' }}>
-                Waiting for approval
-              </div>
-              <p style={{ margin: 0, fontSize: 13.5, lineHeight: 1.6, color: 'var(--text-body)', maxWidth: 320 }}>
-                Your request has been sent to the RACCO I administrator. Once
-                they approve it and set your role, sign in with the same
-                Google account and you will go straight in.
-              </p>
             </div>
-            <Button type="button" variant="secondary" size="lg" fullWidth
+            <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: -6 }}>
+              <button type="button" onClick={() => { setError(''); setView('help'); }}
+                      style={{ ...linkButtonStyle, fontSize: 12.5 }}>Forgot password?</button>
+            </div>
+            <Button type="submit" variant="primary" size="lg" fullWidth
                     style={{ height: 'clamp(42px, 5.8vh, 50px)' }}
-                    onClick={() => { setCredential(null); setView('login'); }}>
-              ← Back to sign in
+                    disabled={busy} iconRight={busy ? null : <Icon name="arrow-right" size={18} />}>
+              {busy ? 'Logging in…' : 'Log In'}
             </Button>
-          </div>
-        )}
-      </AuthLayout>
-
-      {/* Asked once, on a first sign-up. Why before what: people answer a
-          question better when they know what it is for, and this one needs to
-          be visibly a request rather than a self-service switch. Renders
-          through a portal, so it does not matter that it sits outside the
-          card. */}
-      {view === 'role' && (
-        <Modal
-          open
-          onClose={() => { setCredential(null); setView('login'); }}
-          title="What do you do at RACCO I?"
-          subtitle="So the system shows you the right tools."
-          icon={<Icon name="user-round-search" size={19} />}
-          tone="brand"
-          width={470}
-        >
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-            {REQUESTABLE.map((roleName) => {
-              const meta = ROLE_META[roleName];
-              return (
-                <button
-                  key={roleName}
-                  type="button"
-                  disabled={busy}
-                  onClick={() => submitGoogle(credential, roleName)}
-                  onMouseEnter={(e) => { e.currentTarget.style.borderColor = meta.color; e.currentTarget.style.background = meta.soft; }}
-                  onMouseLeave={(e) => { e.currentTarget.style.borderColor = 'var(--border)'; e.currentTarget.style.background = 'var(--surface)'; }}
-                  style={{ display: 'flex', alignItems: 'flex-start', gap: 13, width: '100%', padding: '15px 16px', textAlign: 'left', cursor: busy ? 'wait' : 'pointer', background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 'var(--radius-md)', transition: 'var(--transition-base)' }}
-                >
-                  <span style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: 38, height: 38, flex: 'none', borderRadius: 'var(--radius-md)', background: meta.soft, color: meta.color }}>
-                    <Icon name={meta.icon} size={19} />
-                  </span>
-                  <span style={{ flex: 1, minWidth: 0 }}>
-                    <span style={{ display: 'block', fontFamily: 'var(--font-display)', fontWeight: 800, fontSize: 15, color: 'var(--text-strong)' }}>{roleLabel(roleName)}</span>
-                    <span style={{ display: 'block', fontSize: 12.5, lineHeight: 1.5, color: 'var(--text-muted)', marginTop: 2 }}>{meta.desc}</span>
-                  </span>
-                </button>
-              );
-            })}
-          </div>
-          <Alert tone="info" icon={<Icon name="shield-check" size={18} />}>
-            An administrator confirms this before your account is opened, so
-            pick whichever describes your work — it is a request, not a setting.
-          </Alert>
-        </Modal>
+          </form>
+          <button type="button" onClick={() => { setError(''); setView('email'); }}
+                  style={{ ...linkButtonStyle, alignSelf: 'center' }}>
+            Use an emailed code instead
+          </button>
+        </div>
       )}
-    </>
+
+      {view === 'help' && (
+        <div className="racco-auth-stack" style={stack}>
+          <Alert tone="info" icon={<Icon name="info" size={18} />}>
+            There is no self-service reset. Ask your administrator for a temporary
+            password, log in with it, and you will be asked to set a new password
+            of your own before continuing.
+          </Alert>
+          <Button type="button" variant="secondary" size="lg" fullWidth
+                  style={{ height: 'clamp(42px, 5.8vh, 50px)' }}
+                  onClick={() => setView('password')}>← Back to log in</Button>
+        </div>
+      )}
+    </AuthLayout>
   );
 }

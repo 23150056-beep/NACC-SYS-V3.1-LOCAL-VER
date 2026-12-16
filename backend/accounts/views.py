@@ -11,15 +11,16 @@ from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.db import DatabaseError, transaction
 from django.db.models import Count, Q
+from django.utils import timezone
 
 from accounts.google_auth import (
     AccessRequestPending, SignupThrottled, link_google_account,
     resolve_google_user, verify_google_credential,
 )
 from accounts.display import display_name
-from accounts import email_notifications, email_verification
-from accounts.lockout import (ADDRESS_LOCK_LABEL, client_ip, clear_failures, is_locked,
-                              readable_sign_in_name, register_failure)
+from accounts import email_notifications, email_verification, licence
+from accounts.lockout import client_ip, clear_failures, is_locked
+from accounts.lockout_log import locked_message, register_sign_in_failure
 from accounts.models import AgencyProfile, EmailOptOut, Role, UserProfile
 from accounts import signup_limit
 from accounts.permissions import IsAdministrator, IsAdminOrStaff
@@ -27,7 +28,6 @@ from children.models import Child
 from accounts.serializers import (
     LoginSerializer, UserSerializer, UserWriteSerializer, RoleSerializer,
     AgencyProfileSerializer, ChangePasswordSerializer, UserProfileSerializer,
-    SignupSerializer,
 )
 from activity.models import ActivityLog
 from activity.serializers import ActivityLogSerializer
@@ -72,10 +72,8 @@ class LoginView(TokenObtainPairView):
         # credentials or not, and never reveal whether the account exists.
         locked, retry_after = is_locked(email, ip)
         if locked:
-            minutes = (retry_after + 59) // 60  # round up to whole minutes
-            return Response(
-                {"detail": f"Too many failed login attempts. Try again in {minutes} minute(s)."},
-                status=status.HTTP_429_TOO_MANY_REQUESTS)
+            return Response({"detail": locked_message(retry_after)},
+                            status=status.HTTP_429_TOO_MANY_REQUESTS)
 
         try:
             response = super().post(request, *args, **kwargs)
@@ -87,26 +85,7 @@ class LoginView(TokenObtainPairView):
         return response
 
     def _register_failure(self, email, ip):
-        _locked, _retry_after, engaged = register_failure(email, ip)
-        # No authenticated actor caused either line — the system locked the
-        # account or the address out. log_activity accepts actor=None (logged
-        # as "System"), so there's no need to look up the user.
-        if "account" in engaged:
-            # The name goes in only if it is an email address: what was typed
-            # may be a password, and this line is read by the ISA.
-            log_activity(
-                None, ActivityLog.UPDATED, ActivityLog.SECURITY,
-                entity_type="User",
-                entity_label=(f"Login locked for {readable_sign_in_name(email)} "
-                              f"after repeated failures"))
-        if "address" in engaged:
-            # Every sign-in from this address is refused from here on, the
-            # ISA's included. It is a different thing from one account being
-            # locked, so it is a different line: it names nobody and nothing
-            # typed, because the lock is not about any one name.
-            log_activity(
-                None, ActivityLog.UPDATED, ActivityLog.SECURITY,
-                entity_type="User", entity_label=ADDRESS_LOCK_LABEL)
+        register_sign_in_failure(email, ip)
 
 
 class GoogleLoginView(generics.GenericAPIView):
@@ -252,58 +231,23 @@ class ResendSignupEmailCodeView(generics.GenericAPIView):
 
 
 class SignupView(generics.GenericAPIView):
-    """Open sign-up: creates a request, never an account with access.
+    """The old typed sign-up form, closed.
 
-    The counterpart to the Google path in accounts.google_auth, for people
-    without a Google address. Same outcome, same protections: a PENDING row
-    with no role, the stated role recorded as a claim, the same per-IP and
-    queue limits, and the same refusal to say whether an address already
-    exists.
-
-    Deliberately returns 202 and no tokens. Registering is not being let in —
-    an administrator decides, and until then the account cannot authenticate
-    because is_active follows status.
+    Sign-up is Gmail and a mailed code now (accounts/code_views.py). This answers
+    410 so a script cannot put a password-based request into the queue by hand.
+    Requests already in the queue are still confirmed and approved through the
+    two verify-email endpoints below.
     """
 
     permission_classes = [permissions.AllowAny]
     authentication_classes = []
-    serializer_class = SignupSerializer
+    serializer_class = None
 
     def post(self, request):
-        serializer = self.get_serializer(data=request.data)
-        serializer.is_valid(raise_exception=True)
-
-        # Checked only once the payload is known good, and only on the path
-        # that creates a row — the same reasoning as the Google flow, where a
-        # returning applicant must never be throttled out of their own status.
-        ip = client_ip(request)
-        if signup_limit.ip_is_throttled(ip) or signup_limit.queue_is_full():
-            logger.warning("Refused access request from %s (throttled)",
-                           serializer.validated_data.get("email"))
-            return Response(
-                {"detail": "Too many access requests right now. Try again "
-                           "later, or ask an administrator to create the "
-                           "account for you."},
-                status=status.HTTP_429_TOO_MANY_REQUESTS)
-
-        user = serializer.save()
-        signup_limit.register_attempt(ip)
-        # A typed address is only what somebody typed. Approval emails a
-        # temporary password, so the address has to be proved before an
-        # administrator can hand a credential to a typo.
-        email_verification.start(user)
-        log_activity(
-            None, ActivityLog.CREATED, ActivityLog.SECURITY,
-            entity_type="User",
-            entity_label=(f"{user.fullname or user.email} — access request "
-                          f"(asked for: "
-                          f"{user.requested_role.role_name if user.requested_role else 'none stated'})"))
         return Response(
-            {"detail": "Your request has been sent. An administrator will "
-                       "review it and you will be able to sign in once it is "
-                       "approved.",
-             "state": "pending_approval"},
-            status=status.HTTP_202_ACCEPTED)
+            {"detail": "This sign-up form is closed. Sign up with your Gmail "
+                       "address from the sign-up page."},
+            status=status.HTTP_410_GONE)
 
 
 class EmailConfigTestView(generics.GenericAPIView):
@@ -323,15 +267,18 @@ class EmailConfigTestView(generics.GenericAPIView):
     serializer_class = None
 
     def post(self, request):
-        from children.notifications import send_test_email
+        from children.notifications import (
+            GMAIL, gmail_user, mail_configured, mail_transport, send_test_email)
 
         ok, detail = send_test_email(getattr(request.user, "email", ""))
+        transport = mail_transport()
         return Response({
             "ok": ok,
             "detail": detail,
-            "sender": settings.BREVO_SENDER_EMAIL,
+            "transport": {GMAIL: "Gmail", "brevo": "Brevo"}.get(transport, "off"),
+            "sender": gmail_user() if transport == GMAIL else settings.BREVO_SENDER_EMAIL,
             "recipient": getattr(request.user, "email", ""),
-            "key_configured": bool(settings.BREVO_API_KEY),
+            "key_configured": mail_configured(),
         })
 
 
@@ -909,6 +856,36 @@ class UserViewSet(viewsets.ModelViewSet):
             entity_id=user.id, kind=ActivityLog.KIND_DECLINE)
         return Response({"status": user.status}, status=status.HTTP_200_OK)
 
+    @action(detail=True, methods=["post"], url_path="check-license")
+    def check_license(self, request, pk=None):
+        """The ISA has checked a psychologist's PRC licence number: from now
+        on social workers may ask them to take a case (accounts/licence.py).
+
+        Idempotent: a licence already checked answers 200 and writes nothing
+        more. Only a psychologist with a licence number recorded can be
+        checked, since there is nothing to check without one."""
+        user = self.get_object()
+        if not (user.role and user.role.role_name == Role.PSYCHOLOGIST):
+            return Response({"detail": "Only a psychologist's licence is checked."},
+                            status=status.HTTP_400_BAD_REQUEST)
+        profile, _ = UserProfile.objects.get_or_create(user=user)
+        if not profile.license_number:
+            return Response(
+                {"detail": "This psychologist has not recorded a PRC licence "
+                           "number, so there is nothing to check yet."},
+                status=status.HTTP_400_BAD_REQUEST)
+        if profile.license_checked_at is None:
+            profile.license_checked_at = timezone.now()
+            profile.license_checked_by = request.user
+            profile.save(update_fields=["license_checked_at", "license_checked_by",
+                                        "updated_at"])
+            log_activity(
+                request.user, ActivityLog.UPDATED, ActivityLog.USER,
+                entity_type="User", entity_id=user.id,
+                entity_label=f"{user.fullname or user.email} - licence checked",
+                kind=ActivityLog.KIND_LICENSE_CHECK)
+        return Response(UserSerializer(user).data, status=status.HTTP_200_OK)
+
     @action(detail=True, methods=["post"], url_path="reset-password")
     def reset_password(self, request, pk=None):
         """Admin-issued temporary password. Never accepts a password from the
@@ -951,8 +928,9 @@ class PsychologistListView(generics.GenericAPIView):
     pagination_class = None
 
     def get(self, request):
-        qs = (User.objects
-              .filter(role__role_name=Role.PSYCHOLOGIST, status=User.ACTIVE)
+        # Only the ones a case may be sent to: a psychologist who signed up on
+        # their own waits for the ISA's licence check (accounts/licence.py).
+        qs = (licence.offerable_psychologists()
               .annotate(caseload=Count("assigned_children",
                                        filter=Q(assigned_children__status=Child.ACTIVE)))
               .order_by("last_name", "first_name"))

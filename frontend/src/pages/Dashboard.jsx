@@ -135,6 +135,12 @@ export default function Dashboard() {
           Check your connection and refresh.
         </Alert>
       )}
+      {user?.license_pending && (
+        <Alert tone="warning" icon={<Icon name="shield-alert" size={18} />}>
+          Your PRC licence has not been checked by the ISA yet. Until it is,
+          social workers cannot send you cases.
+        </Alert>
+      )}
       {/* Greeting + the things you came here to do. */}
       <div style={{ ...cardStyle, padding: '12px 14px', display: 'flex', flexDirection: 'column', gap: 11 }}>
         <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}>

@@ -684,15 +684,17 @@ class AnOlderDemoFixtureStillLoadsTest(TestCase):
         self.assertTrue(child.current_placement.strip())
 
 
+# one directory per class: the parallel runner puts classes of a module in different processes, and one's tearDown removed another's files
 MEDIA = Path(tempfile.gettempdir()) / "intake-seeder-media"
+MEDIA_1 = MEDIA.with_name(f"{MEDIA.name}-1")
 
 
-@override_settings(DEBUG=True, MEDIA_ROOT=str(MEDIA))
+@override_settings(DEBUG=True, MEDIA_ROOT=str(MEDIA_1))
 class TheSeederFillsTheFormTest(TestCase):
     """Seeded data must satisfy the rules the endpoint enforces (CLAUDE.md)."""
 
     def tearDown(self):
-        shutil.rmtree(MEDIA, ignore_errors=True)
+        shutil.rmtree(MEDIA_1, ignore_errors=True)
 
     def test_every_seeded_child_is_a_record_the_form_would_save(self):
         province = Province.objects.create(psgc_code="013300000", name="La Union")

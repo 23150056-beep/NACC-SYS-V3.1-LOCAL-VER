@@ -209,6 +209,25 @@ class ProfileLicenseTest(ProfileBase):
         self.assertEqual(resp.status_code, 200, resp.data)
         self.assertEqual(self.client.get(URL).data["license_number"], "SW-778")
 
+    def test_a_license_held_by_another_account_is_refused(self):
+        UserProfile.objects.update_or_create(
+            user=self.them, defaults={"license_number": "0123456"})
+        self._auth("me@racco1.gov.ph")
+        for typed in ("0123456", " 01-23 456 "):
+            resp = self.client.patch(URL, {"license_number": typed}, format="json")
+            self.assertEqual(resp.status_code, 400, typed)
+            self.assertEqual(
+                str(resp.data["license_number"][0]),
+                "That PRC licence number is already on another account. "
+                "Ask the ISA if this is wrong.")
+        # Their own number again, and a blank, are fine.
+        ok = self.client.patch(URL, {"license_number": "9990001"}, format="json")
+        self.assertEqual(ok.status_code, 200)
+        again = self.client.patch(URL, {"license_number": "9990001"}, format="json")
+        self.assertEqual(again.status_code, 200)
+        blank = self.client.patch(URL, {"license_number": ""}, format="json")
+        self.assertEqual(blank.status_code, 200)
+
     def test_an_unset_license_reads_blank_and_null(self):
         self._auth("sw@racco1.gov.ph")
         data = self.client.get(URL).data
@@ -297,7 +316,11 @@ class ProfileLicenseTest(ProfileBase):
         self.client.patch(URL, {
             "license_number": "MINE-1", "license_valid_until": "2027-03-14"},
             format="json")
-        self.assertNotIn("license", str(self.client.get("/api/auth/me/").data))
+        # `license_pending` (whether the ISA still has to check it) is a flag
+        # on the account; the number and its date are what must stay out.
+        for name in ("license_number", "license_valid_until"):
+            self.assertNotIn(name, str(self.client.get("/api/auth/me/").data))
         self._auth("admin@racco1.gov.ph")
         self.assertNotIn("MINE-1", str(self.client.get("/api/users/").data))
-        self.assertNotIn("license", str(self.client.get("/api/users/").data))
+        for name in ("license_number", "license_valid_until"):
+            self.assertNotIn(name, str(self.client.get("/api/users/").data))

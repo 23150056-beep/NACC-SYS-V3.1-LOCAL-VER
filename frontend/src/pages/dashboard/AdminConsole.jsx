@@ -3,6 +3,9 @@ import { useNavigate } from 'react-router-dom';
 import api from '../../api/client';
 import { testEmailDelivery } from '../../api/email';
 import { checkSmsGateway } from '../../api/sms';
+import { markLicenceChecked } from '../../api/auth';
+import { useToast } from '../../context/ToastContext';
+import { firstError } from '../../utils/errors';
 import { useAuth } from '../../context/AuthContext';
 import { useCensus } from '../../context/CensusContext';
 import { useConfirm } from '../../context/ConfirmContext';
@@ -160,6 +163,8 @@ function ConsoleHeader({ checkedAt, busy, failed, onRefresh }) {
 const QUEUES = {
   access_requests: { icon: 'user-check', label: ['Access request', 'Access requests'], open: 'Open the queue' },
   lockouts: { icon: 'lock', label: ['Sign-in lockout', 'Sign-in lockouts'] },
+  new_accounts: { icon: 'user-plus', label: ['New account', 'New accounts'] },
+  licence_checks: { icon: 'badge-check', label: ['Licence to check', 'Licences to check'] },
   temp_passwords: { icon: 'key-round', label: ['Temp password unchanged', 'Temp passwords unchanged'] },
   stuck_requests: { icon: 'hourglass', label: ['Psychologist request stuck', 'Psychologist requests stuck'], open: 'Open Records' },
   no_social_worker: { icon: 'user-x', label: ['No social worker yet', 'No social worker yet'], open: 'Open Records' },
@@ -176,7 +181,7 @@ const QUEUES = {
 // server's `group`: that puts "stuck requests" with the records, and the
 // picture the owner approved has it with the people, four tiles to a row.
 const GROUPS = [
-  { key: 'people', label: 'People waiting on you', urgent: true, keys: ['access_requests', 'lockouts', 'temp_passwords', 'stuck_requests'] },
+  { key: 'people', label: 'People waiting on you', urgent: true, keys: ['access_requests', 'new_accounts', 'licence_checks', 'lockouts', 'temp_passwords', 'stuck_requests'] },
   { key: 'records', label: 'Records to tidy', urgent: false, keys: ['no_social_worker', 'archived_holder', 'names_to_fix', 'duplicates'] },
 ];
 
@@ -253,8 +258,31 @@ function Tile({ queue, urgent, tight, open, onToggle, panelId }) {
 // title. A row whose link is the queue's own (every access request opens the
 // same list) has no button of its own: a button per row would promise to open
 // that person and open the list.
-function QueuePanel({ queue, id }) {
+function QueuePanel({ queue, id, onChanged }) {
   const navigate = useNavigate();
+  const confirm = useConfirm();
+  const toast = useToast();
+  const [checking, setChecking] = useState(null);
+  // The row's own id if the server sent one, else the one in its Open link.
+  const userIdOf = (item) => item.user_id ?? item.id ?? /[?&]edit=(\d+)/.exec(item.link || '')?.[1];
+  const markChecked = async (item) => {
+    const id = userIdOf(item);
+    if (!id || checking) return;
+    if (!(await confirm({
+      description: `This records that you checked ${item.label}'s PRC licence number. Social workers can then send them cases.`,
+      confirmLabel: 'Yes, licence checked',
+    }))) return;
+    setChecking(id);
+    try {
+      await markLicenceChecked(id);
+      toast.success('Licence marked as checked.');
+      await onChanged?.();
+    } catch (err) {
+      toast.error(firstError(err.response?.data, 'The licence could not be marked as checked. Try again.'));
+    } finally {
+      setChecking(null);
+    }
+  };
   const meta = QUEUES[queue.key];
   const title = meta.label[queue.count === 1 ? 0 : 1];
   // A grid item across every column: the grid's 1px gap is the rule above it.
@@ -281,6 +309,14 @@ function QueuePanel({ queue, id }) {
               // over cannot be told apart by a screen reader.
               <button type="button" onClick={() => navigate(item.link)} aria-label={item.sub ? `Open ${item.label}, ${item.sub}` : `Open ${item.label}`} style={{ ...linkBtn, flex: 'none' }}>
                 Open<Icon name="chevron-right" size={13} />
+              </button>
+            )}
+            {queue.key === 'licence_checks' && (
+              <button type="button" onClick={() => markChecked(item)}
+                      aria-disabled={checking === userIdOf(item)}
+                      aria-label={`Licence checked for ${item.label}`}
+                      style={{ ...linkBtn, flex: 'none', opacity: checking === userIdOf(item) ? 0.5 : 1 }}>
+                <Icon name="badge-check" size={13} />Licence checked
               </button>
             )}
           </li>
@@ -386,7 +422,7 @@ function NeedsYouNow({ needs, error, canRetry, busy, onRetry, accessCount, assis
                 const endsOpenedRow = opened && Math.floor(i / cols) === openedRow
                   && ((i + 1) % cols === 0 || i === queuesHere.length - 1);
                 return endsOpenedRow
-                  ? [tile, <QueuePanel key={`panel-${opened.key}`} queue={opened} id={`console-queue-${opened.key}`} />]
+                  ? [tile, <QueuePanel key={`panel-${opened.key}`} queue={opened} id={`console-queue-${opened.key}`} onChanged={onChanged} />]
                   : [tile];
               })}
             </div>

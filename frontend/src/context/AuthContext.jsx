@@ -162,6 +162,10 @@ export function AuthProvider({ children }) {
     return storeSession(data);
   };
 
+  // The emailed-code and set-up doors answer with the same envelope, already
+  // fetched by api/auth.js, so they store it the way the others do.
+  const signInWithTokens = (data) => storeSession(data);
+
   // Google Sign-In: `credential` is the ID token from Google Identity
   // Services. The server verifies it and decides whether it maps to an
   // existing staff or psychologist account — this never creates one.
@@ -258,7 +262,7 @@ export function AuthProvider({ children }) {
   const updateUser = (patch) => setUser((u) => (u ? { ...u, ...patch } : u));
 
   return (
-    <AuthContext.Provider value={{ user, loading, login, loginWithGoogle, logout, updateUser }}>
+    <AuthContext.Provider value={{ user, loading, login, loginWithGoogle, signInWithTokens, logout, updateUser }}>
       {children}
     </AuthContext.Provider>
   );

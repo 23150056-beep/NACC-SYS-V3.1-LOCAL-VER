@@ -74,13 +74,15 @@ class FitTest(SimpleTestCase):
         self.assertLess(len(prompt), BUDGET + len(prompts.SUMMARY_INSTRUCTIONS) + 40)
 
 
+# one directory per class: the parallel runner puts classes of a module in different processes, and one's tearDown removed another's files
 MEDIA = Path(settings.BASE_DIR) / "test-media-fit"
+MEDIA_1 = MEDIA.with_name(f"{MEDIA.name}-1")
 
 
-@override_settings(MEDIA_ROOT=str(MEDIA))
+@override_settings(MEDIA_ROOT=str(MEDIA_1))
 class SummaryViewTest(SummaryTestBase):
     def tearDown(self):
-        shutil.rmtree(MEDIA, ignore_errors=True)
+        shutil.rmtree(MEDIA_1, ignore_errors=True)
 
     def summarise(self, doc):
         self.client.force_authenticate(self.psy)

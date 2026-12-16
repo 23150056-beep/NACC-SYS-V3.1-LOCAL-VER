@@ -74,6 +74,10 @@ class ActivityLog(models.Model):
     # the per-record ones would fill everybody's bell, and the administrator
     # would read the second sentence as a repeat of the first.
     KIND_MOVE_DETAIL, KIND_MOVE_COPY = "move_detail", "move_copy"
+    # The Gmail sign-up and set-up lines, and the ISA ticking a psychologist's
+    # licence as checked (accounts/code_views.py, accounts/views.py). Picked out
+    # by kind, never by their words: the label carries a name the person chose.
+    KIND_SELF_SIGNUP, KIND_LICENSE_CHECK = "self_signup", "license_check"
     kind = models.CharField(max_length=20, blank=True, default="", db_default="")
     created_at = models.DateTimeField(auto_now_add=True)
 

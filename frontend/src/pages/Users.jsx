@@ -25,6 +25,7 @@ const EDITABLE = ['first_name', 'middle_initial', 'last_name', 'email', 'contact
  * every other part of the screen (column, filter, drawer) share the answer. */
 const LIFECYCLE = {
   requested: { label: 'Awaiting approval', dot: 'var(--blue-500)', note: 'Asked for access and is waiting on an administrator. Holds no role and can reach nothing until approved. The “Signs in with” column says which door they came through.' },
+  setup: { label: 'Setting up', dot: 'var(--blue-300)', note: 'Signed up with Gmail but has not finished choosing a role and adding their details. Holds no role and can reach nothing yet.' },
   active: { label: 'Active', dot: 'var(--success-500)', note: 'Has signed in and set their own password.' },
   pending: { label: 'Pending first sign-in', dot: 'var(--warning-500)', note: 'Holding a temporary password — they must set their own before they reach any case data.' },
   takeover: { label: 'Takeover pending', dot: 'var(--red-500)', note: 'At this administrator’s first sign-in, every other administrator account is deactivated.' },
@@ -45,6 +46,7 @@ const LIFECYCLE = {
 const statusOf = (u) => (
   u.status === 'archived' ? (u.role ? 'deactivated' : 'declined')
     : u.status === 'pending' ? 'requested'
+      : u.status === 'setup' ? 'setup'
       : u.admin_takeover_pending ? 'takeover'
         : u.must_change_password ? 'pending'
           : 'active');
@@ -58,6 +60,9 @@ const roleLockOf = (u) => {
   if (state === 'requested') {
     return 'This is still a request. Approve it under Access Requests — that is where the role is granted.';
   }
+  if (state === 'setup') {
+    return 'They choose their own role when they finish setting up.';
+  }
   if (state === 'declined') {
     return 'This request was declined, so there is no role to set. The address cannot ask again.';
   }
@@ -70,14 +75,14 @@ const roleLockOf = (u) => {
 // Filter buckets are mutually exclusive so the counts add up to the total —
 // nothing in this directory is hidden without a number next to it.
 const BUCKET_OF = {
-  requested: 'requested', active: 'active', pending: 'pending',
+  requested: 'requested', setup: 'setup', active: 'active', pending: 'pending',
   takeover: 'pending', deactivated: 'deactivated', declined: 'declined',
 };
 
 
 // Ordered by how much of the administrator's attention the state wants, not
 // alphabetically: sorting by Status should surface what needs a decision.
-const SORT_ORDER = { requested: 0, takeover: 1, pending: 2, active: 3, deactivated: 4, declined: 5 };
+const SORT_ORDER = { requested: 0, setup: 1, takeover: 2, pending: 3, active: 4, deactivated: 5, declined: 6 };
 const nameOf = (u) => (u.fullname || u.username || u.email || '');
 const compare = (a, b, key) => {
   if (key === 'role') return (a.role_name || '').localeCompare(b.role_name || '') || nameOf(a).localeCompare(nameOf(b));
@@ -493,7 +498,7 @@ export default function Users() {
   const toneFor = (role) => (role === 'Administrator' ? 'brand' : role === 'Psychologist' ? 'red' : 'amber');
 
   const counts = useMemo(() => {
-    const c = { all: users.length, requested: 0, active: 0, pending: 0, deactivated: 0, declined: 0 };
+    const c = { all: users.length, requested: 0, setup: 0, active: 0, pending: 0, deactivated: 0, declined: 0 };
     users.forEach((u) => { c[BUCKET_OF[statusOf(u)]] += 1; });
     return c;
   }, [users]);
@@ -552,14 +557,15 @@ export default function Users() {
         hint: lock || undefined,
         onSelect: () => openEdit(u, { toRole: true }),
       },
-      {
+      // An account with no password (a Gmail sign-in) has nothing to reset.
+      ...(u.has_password === false ? [] : [{
         id: 'reset',
         label: 'Issue temporary password',
         icon: 'key-round',
         disabled: archived,
         hint: archived ? 'Reactivate the account first.' : undefined,
         onSelect: () => setConfirm({ kind: 'reset', user: u }),
-      },
+      }]),
       { separator: true },
       archived
         ? {
@@ -641,6 +647,7 @@ export default function Users() {
                   // Only shown once someone is actually waiting — an empty
                   // pill would imply a queue that does not exist yet.
                   ...(counts.requested ? [{ key: 'requested', label: 'Awaiting approval', count: counts.requested, dot: LIFECYCLE.requested.dot }] : []),
+                  ...(counts.setup ? [{ key: 'setup', label: 'Setting up', count: counts.setup, dot: LIFECYCLE.setup.dot }] : []),
                   { key: 'active', label: 'Active', count: counts.active, dot: LIFECYCLE.active.dot },
                   { key: 'pending', label: 'Pending first sign-in', count: counts.pending, dot: LIFECYCLE.pending.dot },
                   { key: 'deactivated', label: 'Deactivated', count: counts.deactivated, dot: LIFECYCLE.deactivated.dot },
@@ -839,7 +846,9 @@ export default function Users() {
                   >Reactivate</Button>
                 ) : (
                   <>
-                    <Button variant="secondary" size="sm" iconLeft={<Icon name="key-round" size={15} />} onClick={() => setConfirm({ kind: 'reset', user: form })}>Temporary password</Button>
+                    {form.has_password !== false && (
+                      <Button variant="secondary" size="sm" iconLeft={<Icon name="key-round" size={15} />} onClick={() => setConfirm({ kind: 'reset', user: form })}>Temporary password</Button>
+                    )}
                     <Button variant="ghost" size="sm" iconLeft={<Icon name="user-x" size={15} />} style={{ color: 'var(--red-600)' }} disabled={isLastAdmin(form)} title={isLastAdmin(form) ? LAST_ADMIN_HINT : undefined} onClick={() => setConfirm({ kind: 'archive', user: form })}>Deactivate</Button>
                   </>
                 )}

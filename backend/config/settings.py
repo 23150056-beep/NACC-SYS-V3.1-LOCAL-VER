@@ -414,6 +414,21 @@ BREVO_API_KEY = os.getenv("BREVO_API_KEY", "")
 BREVO_SENDER_EMAIL = os.getenv("BREVO_SENDER_EMAIL", "racco1nacc@gmail.com")
 BREVO_SENDER_NAME = os.getenv("BREVO_SENDER_NAME", "NACC RACCO1")
 
+# Sending through a Gmail account with an app password (Google Account >
+# Security > 2-Step Verification > App passwords) is the easy way to get real
+# mail out of a small agency's PC. When both are set it is used in place of
+# Brevo (children/notifications.py mail_transport). The sender is GMAIL_USER,
+# which falls back to BREVO_SENDER_EMAIL. Empty under `manage.py test`, so a
+# developer's .env never makes a test send mail.
+GMAIL_USER = "" if _TESTING else os.getenv("GMAIL_USER", "")
+GMAIL_APP_PASSWORD = "" if _TESTING else os.getenv("GMAIL_APP_PASSWORD", "")
+EMAIL_HOST = "smtp.gmail.com"
+EMAIL_PORT = 587
+EMAIL_USE_TLS = True
+EMAIL_HOST_USER = GMAIL_USER or BREVO_SENDER_EMAIL
+EMAIL_HOST_PASSWORD = GMAIL_APP_PASSWORD
+EMAIL_TIMEOUT = 15
+
 
 def _email_limit(name, default):
     """How many notification emails one account's actions may cause in a
@@ -556,3 +571,4 @@ ASSISTANT_ALLOW_REMOTE_RUNTIME = env_bool("ASSISTANT_ALLOW_REMOTE_RUNTIME", Fals
 # hour, from the first assistant request after that. Off under the test runner,
 # where it would fire at an arbitrary point of an arbitrary test.
 ASSISTANT_PRUNE_ON_REQUEST = not _TESTING
+SIGNUP_PRUNE_ON_REQUEST = not _TESTING

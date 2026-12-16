@@ -29,6 +29,7 @@ from rest_framework.test import APITestCase
 
 from accounts import email_verification, signup_limit
 from accounts.models import EmailVerification, Role
+from accounts.tests.legacy import signup_like_the_form
 
 User = get_user_model()
 
@@ -51,10 +52,7 @@ class SignupAsksForProofTest(APITestCase):
         return self.client.post(VERIFY, {"email": email, "code": code}, format="json")
 
     def _signup(self, email="applicant@racco1.gov.ph"):
-        return self.client.post("/api/auth/signup/", {
-            "email": email, "password": "Str0ngPass!2026",
-            "first_name": "Ana", "last_name": "Lopez",
-            "requested_role": "Staff"}, format="json")
+        return signup_like_the_form(email)
 
     def test_signing_up_still_creates_a_pending_request(self):
         with patch(MAILER, return_value=True):
@@ -218,10 +216,7 @@ class ResendingTheCodeTest(APITestCase):
         Role.objects.create(role_name=Role.STAFF)
 
     def _signup(self, email=ADDRESS):
-        return self.client.post("/api/auth/signup/", {
-            "email": email, "password": "Str0ngPass!2026",
-            "first_name": "Ana", "last_name": "Lopez",
-            "requested_role": "Staff"}, format="json")
+        return signup_like_the_form(email)
 
     def _row(self, email=ADDRESS):
         return EmailVerification.objects.get(user__email=email)
@@ -625,10 +620,7 @@ class GuessingFromOneAddressIsLimitedTest(APITestCase):
         cache.clear()
         Role.objects.create(role_name=Role.STAFF)
         with patch(MAILER, return_value=True):
-            self.client.post("/api/auth/signup/", {
-                "email": self.ADDRESS, "password": "Str0ngPass!2026",
-                "first_name": "Ana", "last_name": "Lopez",
-                "requested_role": "Staff"}, format="json")
+            signup_like_the_form(self.ADDRESS)
         self.code = EmailVerification.objects.get(user__email=self.ADDRESS).code
 
     def _confirm(self, code):

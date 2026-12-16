@@ -37,6 +37,7 @@ from rest_framework.test import APIClient
 from accounts import admin_overview, email_notifications
 from accounts.lockout import ADDRESS_LOCK_LABEL, NOT_AN_EMAIL, readable_sign_in_name
 from accounts.models import Role, SmsSend, User
+from accounts.tests.legacy import request_access
 from activity.models import ActivityLog
 from activity.services import log_activity
 from assistant.models import AssistantJob, AssistantSetting
@@ -165,14 +166,15 @@ class ShapeTest(ConsoleCase):
              "security_log", "security_log_more"})
         self.assertEqual(self.overview()["security_log_more"], [])
 
-    def test_all_eight_queues_come_back_in_order_even_when_empty(self):
+    def test_all_ten_queues_come_back_in_order_even_when_empty(self):
         needs = self.overview()["needs"]
         self.assertEqual([n["key"] for n in needs],
-                         ["access_requests", "lockouts", "temp_passwords", "stuck_requests",
+                         ["access_requests", "new_accounts", "licence_checks", "lockouts",
+                          "temp_passwords", "stuck_requests",
                           "no_social_worker", "archived_holder", "names_to_fix", "duplicates"])
         self.assertEqual([n["group"] for n in needs],
-                         ["people", "people", "people", "records", "records", "records",
-                          "records", "records"])
+                         ["people", "people", "people", "people", "people", "records",
+                          "records", "records", "records", "records"])
         for n in needs:
             self.assertEqual(n["count"], 0, n["key"])
             self.assertEqual(n["items"], [], n["key"])
@@ -282,10 +284,9 @@ class LockoutsTest(ConsoleCase):
         writes. Under this name the label of their access request reads
         'Login locked for ceo@racco1.gov.ph after repeated failures — access
         request (asked for: Staff)'; it was counted, and shown as a lockout."""
-        APIClient().post("/api/auth/signup/", {
-            "first_name": "Login locked for", "last_name": "ceo@racco1.gov.ph after repeated failures",
-            "email": "mallory@t.ph", "password": "a-long-enough-passphrase-9",
-            "requested_role": Role.STAFF}, format="json")
+        request_access(first_name="Login locked for",
+                       last_name="ceo@racco1.gov.ph after repeated failures",
+                       email="mallory@t.ph")
         self.assertTrue(ActivityLog.objects.filter(
             entity_label__startswith="Login locked for").exists())
         queue = self.need("lockouts")
@@ -414,10 +415,9 @@ class LockoutsTest(ConsoleCase):
         self.assertEqual(self.need("lockouts")["count"], 0)
 
     def test_a_sign_up_cannot_write_the_address_line(self):
-        APIClient().post("/api/auth/signup/", {
-            "first_name": "Sign-ins from one", "last_name": "address locked after repeated failures",
-            "email": "mallory@t.ph", "password": "a-long-enough-passphrase-9",
-            "requested_role": Role.STAFF}, format="json")
+        request_access(first_name="Sign-ins from one",
+                       last_name="address locked after repeated failures",
+                       email="mallory@t.ph")
         self.assertEqual(self.need("lockouts")["count"], 0)
 
 
@@ -1269,10 +1269,7 @@ class SecurityLogTest(ConsoleCase):
         self.client.post(f"/api/users/{self.reyes.pk}/archive/")
         self.client.post(f"/api/users/{self.reyes.pk}/reactivate/")
         # an access request typed on the sign-up page
-        APIClient().post("/api/auth/signup/", {
-            "first_name": "Maria", "last_name": "Santos", "email": "maria@t.ph",
-            "password": "a-long-enough-passphrase-9", "requested_role": Role.STAFF},
-            format="json")
+        request_access(first_name="Maria", last_name="Santos", email="maria@t.ph")
         # own password changed
         self.as_user(self.bulan).post("/api/auth/change-password/", {
             "current_password": "pass12345", "new_password": "a-new-long-passphrase-9"},
@@ -1333,11 +1330,7 @@ class SecurityLogTest(ConsoleCase):
     )
 
     def signup(self, email, first, last):
-        response = APIClient().post("/api/auth/signup/", {
-            "first_name": first, "last_name": last, "email": email,
-            "password": "a-long-enough-passphrase-9", "requested_role": Role.STAFF},
-            format="json")
-        self.assertEqual(response.status_code, 202, response.data)
+        request_access(first_name=first, last_name=last, email=email)
 
     def test_a_sign_up_named_like_an_approval_is_still_only_a_request(self):
         """Signing up as 'Mallory Evil \u2014 access approved as Administrator
@@ -1638,6 +1631,21 @@ class BulkLinesTest(ConsoleCase):
              "request": (3, "and 3 more access requests not shown")})
         # The tiles that list lockouts and requests still count all of them.
         self.assertEqual(self.need("lockouts", data)["count"], 12)
+
+    def test_a_flood_of_gmail_sign_ups_is_capped_and_leaves_the_administrators_lines(self):
+        for n in range(12):
+            row = ActivityLog.objects.create(
+                actor_label="System", action=ActivityLog.CREATED, category=ActivityLog.SECURITY,
+                entity_type="User", entity_label=f"p{n}@gmail.com - signed up",
+                kind=ActivityLog.KIND_SELF_SIGNUP)
+            restamp(ActivityLog, row.pk, created_at=at(minutes=12 - n))
+        self.client.post(f"/api/users/{self.rosa.pk}/reset-password/")
+        data = self.overview()
+        kinds = Counter(e["kind"] for e in data["security_log"])
+        self.assertEqual((kinds["self_signup"], kinds["reset"]), (5, 1))
+        self.assertEqual(
+            [m for m in data["security_log_more"] if m["kind"] == "self_signup"],
+            [{"kind": "self_signup", "count": 7, "text": "and 7 more sign-ups not shown"}])
 
     def test_nothing_is_added_when_nothing_is_left_out(self):
         self.exports(5)

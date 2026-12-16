@@ -521,58 +521,119 @@ Both were removed on 17 Sep 2026 at the owner's request — the `adoption` and
 
 ## Getting an account
 
-Two doors, one queue. Since 2 Sep 2026 a sign-up form lives at `/signup`
-alongside the Google button; both create a **PENDING** row and neither grants
-anything. `AccessRequests.jsx` is the screen where a human decides, and it is
-the only access control the system has.
+Rebuilt 16 Dec 2026 (owner's request; design
+`docs/superpowers/specs/2026-12-16-gmail-code-sign-in-design.md`). **Gmail only,
+no password, no approval queue for new people.** The flow:
 
-- **`User.save()` derives `is_active` from `status`.** That one line is what
-  makes an internet-facing sign-up form safe: a PENDING account cannot
-  authenticate even with the correct password, because Django's auth backend
-  and SimpleJWT both check `is_active`. Never set `is_active` directly, and
-  never "fix" a stuck request by flipping it.
-- **The stated role is a claim, never a grant.** `requested_role` exists to
-  pre-fill the approver's dropdown, and `approve/` deliberately has no
-  fallback to it — defaulting to the claim would turn every request that
-  omitted the field into self-assignment. Administrator is refused at every
-  layer: the serializer, the approve endpoint, and the two cards on the page.
-- **One refusal message for every address already spoken for** — taken,
-  archived, declined. Different messages would turn an open form into a way to
-  enumerate agency staff, which is the same reasoning behind the Google path's
-  three-in-one refusal. A test asserts the active-account and archived-account
-  refusals come back identical.
-- **Both doors share one abuse budget** (`accounts/signup_limit.py`): a per-IP
-  cache counter plus a durable ceiling on outstanding PENDING rows. Two doors
-  with separate budgets just means the cheaper one is what an abuser uses.
-  Asking for a new email code and typing one in write no request, so each has
-  its own per-IP counter beside it (`resend_is_throttled`,
-  `confirm_is_throttled`; 4 Oct 2026). Charging them to the creation counter
-  would let a few resends use up a colleague's sign-up from the same office.
-- **Declining archives rather than deletes.** An archived address cannot
-  register again, so a refused applicant cannot loop until a distracted
-  administrator approves them.
-- **A typed address is proved by a six-digit code** (`accounts/email_verification.py`).
-  Until it is, it is only what someone typed, unlike a Google one, which Google
-  verified. The queue says which door each request came through for exactly
-  that reason.
-- **The code is an `EmailVerification` row** (4 Oct 2026, accounts 0012), not
-  a cache entry, for the reason the phone code is: a code stored by one
-  gunicorn worker was "expired" to the next. One row per request, gone with
-  the account. It vouches only for the address it was mailed to, only while
-  the request is pending. Five guesses, fifteen minutes, and a wrong guess no
-  longer extends them. Every refusal reads the same.
-- **An applicant can ask for a new code** (`POST /api/auth/signup/verify-email/resend/`).
-  It always answers 202 with one fixed sentence, mails only a pending typed
-  request, and holds the phone code's limits per request: a minute apart, five
-  an hour. A resend while a code is outstanding re-mails THAT code, so a
-  stranger asking for one cannot void the code the applicant holds. The way
-  back is "Already asked for access? Confirm your email" on `/signup`, linked
-  from `/login`; the confirm step used to exist only in the tab that signed
-  up. Accepted, not fixed: a resend for a real pending address takes the mail
-  gateway's time, so timing can tell one apart. The limits bound the probing.
+```
+/signup  email -> code -> "Account created. Sign in to finish setting up."
+/login   email -> code -> (new account) pick role + details -> in
+                       -> (set-up account) straight in
+```
+
+- **One account per inbox** (`accounts/gmail.py`, `User.email_key`, unique).
+  `j.doe@gmail.com`, `jdoe@gmail.com`, `jdoe+x@googlemail.com` are one account:
+  the key drops dots and a `+tag` and folds googlemail.com. The account stores
+  the address as typed (lowercased); every lookup goes by the key. `save()`
+  derives it, including on a partial save that names `email`. A non-Gmail
+  address keys as itself lowercased, which is how older accounts stay unique.
+  Migration 0020 backfilled the keys; of two rows that collided the LATER one
+  keeps a NULL key and a log line. `google_auth.py` was not changed and does not
+  look the key up: a dotted Google address that is another account's inbox
+  would hit the unique constraint instead of being matched.
+- **`EmailCode`** (accounts 0019) is the code, keyed by (`email_key`,
+  `purpose` signup|signin), in a row and not the cache, for the reason the
+  phone code is. Only an HMAC of the code (SECRET_KEY) is stored. Ten minutes,
+  five guesses (the fifth wrong one burns it), used once, a minute apart and
+  five an hour per row; asking again mails a NEW code and resets the guesses.
+  The per-IP counters are `signup_limit`'s: `register_attempt` when a sign-up
+  code is really mailed, `register_resend` for sign-in code requests,
+  `register_confirm_failure` for wrong codes at either door.
+- **Five open endpoints** (`accounts/code_views.py`): `signup/start/` and
+  `code/request/` ALWAYS answer 202 with one fixed sentence - a taken,
+  archived, pending, set-up or administrator address is mailed nothing and
+  reads like a free one (the only 400 is "Use a Gmail address", which is about
+  the shape typed). `signup/confirm/` creates the account, `code/verify/` signs
+  in, `auth/setup/` finishes a new account. Every wrong or expired code reads
+  as one refusal sentence.
+- **`User.SETUP`** is a new status: a confirmed address with no role, no
+  password and no way to authenticate (`is_active` follows status). Confirm
+  creates it (`self_signup=True`, `email_verified=True`, unusable password).
+  Verifying a code for one returns `{state: "setup_required", setup_ticket}` and
+  **never a token**: a roleless account stays refused by `authentication.py`.
+  The ticket is a `TimestampSigner(salt="accounts.setup")` over
+  `<id>:<session auth hash>`, thirty minutes, good for `auth/setup/` only, and
+  dead once the account is not SETUP. Setup takes Staff or Psychologist (never
+  Administrator), the names (`middle_name` is stored as an initial, since
+  `middle_initial` is five characters), an optional mobile (stored UNVERIFIED),
+  and the PRC licence number and date (required for a psychologist, a date not
+  in the past), written to `UserProfile`.
+- **The ISA keeps the password door** and a code can never sign an
+  Administrator in or be requested for one: a mail outage must not lock out the
+  person who would fix it. Existing accounts with a usable password keep it, and
+  may use a code as well if their address is Gmail.
+- **No approval, but a psychologist is held back until the ISA checks the
+  licence** (`accounts/licence.py`, `UserProfile.license_checked_at/_by`). A
+  self-signed-up psychologist can work at once but is not in `/psychologists/`
+  and cannot be asked to take a child: the SAME helper
+  (`offerable_psychologists`, `is_offerable_psychologist`) feeds the picker, the
+  child serializer's refusal and `assignment.request_assignment`, so offer and
+  refusal cannot drift. "This psychologist's licence has not been checked yet."
+  One already holding or already asked passes an edit that resends them.
+  `POST /api/users/<id>/check-license/` (ISA only, idempotent, activity kind
+  `license_check`). Migration 0020 marked every psychologist that existed.
+  `UserSerializer` gains `has_password`, `license_pending`, `self_signup`.
+- **The ISA reviews after the fact**: the console's `new_accounts` queue (self
+  sign-ups of the last 14 days, not archived) and `licence_checks`. Remove is
+  the existing Archive; an archived `email_key` can never sign up or ask for a
+  code again. Unfinished SETUP accounts are deleted after 7 days and spent codes
+  a day after expiry (`accounts/signup_cleanup.py`, hourly per process from the
+  two request doors, or `manage.py prune_signups [--dry-run]`).
+- **Failures count once, for both doors**: `lockout_log.register_sign_in_failure`
+  is what `LoginView` and the code door both call, so the lockout line is written
+  the one way the console recognises. The code door keys by the normalised
+  address; the password door by the typed one, lowercased, so two spellings of
+  one Gmail address share a lock only within a door. The sign-up and set-up lines carry
+  `ActivityLog.kind` `self_signup` and are worded by kind, never by their words;
+  they are a bulk kind in the ISA's security log (newest five, the rest counted).
+- **Old doors that stay**: the Google endpoints (live infrastructure, left
+  alone, the button is gone from the screens); the old typed form's endpoint
+  `auth/signup/` and its verify/resend pair, for the applicants already in the
+  queue (it also still accepts new ones until it is removed - the screens no
+  longer reach it); `AccessRequests.jsx`, where PENDING requests are finished
+  under the OLD rules, which are these:
+  - **`User.save()` derives `is_active` from `status`.** Never set `is_active`
+    directly, and never "fix" a stuck request by flipping it.
+  - **The stated role is a claim, never a grant.** `approve/` has no fallback to
+    `requested_role`; Administrator is refused at every layer.
+  - **One refusal message for every address already spoken for.**
+  - **Both old doors share one abuse budget** (`accounts/signup_limit.py`); the
+    ceiling on outstanding rows now counts PENDING and SETUP together.
+  - **Declining archives rather than deletes**, so a refused address cannot
+    loop.
+  - **A typed address is proved by a six-digit code** (`email_verification.py`,
+    `EmailVerification`, accounts 0012) - the legacy request's, not the new one.
+- **Mail transport** (`children/notifications.py mail_transport`): Gmail's SMTP
+  with an app password (`GMAIL_APP_PASSWORD`, `GMAIL_USER` defaulting to
+  `BREVO_SENDER_EMAIL`, `smtp.gmail.com:587`, STARTTLS, `EMAIL_TIMEOUT` 15)
+  when set, else Brevo, else the console line. `_post` is still the one door and
+  converts Brevo's payload; the calendar invite keeps `text/calendar` with its
+  METHOD. Empty under `manage.py test`. The console's email row and the
+  Settings test say which transport. docs/LOCAL-SETUP.md has the steps.
+- **A SETUP account must never read as staff.** It has no role, so every role
+  filter drops it; `status=User.ACTIVE` filters drop it too. Check a new list of
+  people the same way.
 
 ## Signing in
 
+- **A new person signs in by a mailed code** (see "Getting an account"): email,
+  then the six digits, then - once, for a new account - the role and details.
+  No password exists for them (`set_unusable_password()`), so the Users drawer
+  hides "Temporary password" (`has_password`). The code door mints tokens through
+  `LoginSerializer.get_token`, so `pwd` and the role claim are exactly a
+  password sign-in's, and it counts failures in the same lockout. The "Approval
+  requires `email_verified`" and "Approval is the only way in" bullets at the
+  end of this section describe the legacy request queue only.
 - **Every token carries `pwd`**, Django's `get_session_auth_hash()`, checked on
   the access path and on refresh. Changing a password now ends the sessions
   that used the old one; without it a refresh token kept renewing for a day and

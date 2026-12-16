@@ -16,7 +16,7 @@ Design: docs/superpowers/specs/2026-09-28-assignment-acceptance-design.md
 from django.db import transaction
 from django.utils import timezone
 
-from accounts import email_notifications
+from accounts import email_notifications, licence
 from accounts.display import display_name
 from accounts.models import Role
 from accounts.sms_notifications import notify_case_answer, notify_new_assignment
@@ -81,6 +81,8 @@ def request_assignment(child, psychologist, *, by, carry_history=None):
             current.carry_history = carry_history
             current.save(update_fields=["carry_history"])
         return current
+    if not licence.is_offerable_psychologist(psychologist):
+        raise AssignmentError(licence.NOT_CHECKED, field="psychologist")
     if current is not None:
         withdraw(current, by=by)
     req = AssignmentRequest.objects.create(

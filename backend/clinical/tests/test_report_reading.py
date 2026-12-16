@@ -19,10 +19,12 @@ from clinical.demo_docx import build_docx
 from clinical.models import PsychologicalReport
 
 User = get_user_model()
+# one directory per class: the parallel runner puts classes of a module in different processes, and one's tearDown removed another's files
 MEDIA = Path(tempfile.gettempdir()) / "report-reading-media"
+MEDIA_1 = MEDIA.with_name(f"{MEDIA.name}-1")
 
 
-@override_settings(MEDIA_ROOT=str(MEDIA))
+@override_settings(MEDIA_ROOT=str(MEDIA_1))
 class ReadingAReportTest(TestCase):
     def setUp(self):
         roles = {r: Role.objects.create(role_name=r)
@@ -40,7 +42,7 @@ class ReadingAReportTest(TestCase):
             ("para", "Ana settled well into the routine of the house.")])), save=True)
 
     def tearDown(self):
-        shutil.rmtree(MEDIA, ignore_errors=True)
+        shutil.rmtree(MEDIA_1, ignore_errors=True)
 
     def _read(self, user, report=None):
         client = APIClient()

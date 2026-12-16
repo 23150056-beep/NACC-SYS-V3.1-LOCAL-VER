@@ -1,6 +1,9 @@
 from django.urls import path, include
 from rest_framework.routers import DefaultRouter
 from accounts.admin_overview import AdminOverviewView
+from accounts.code_views import (
+    CodeRequestView, CodeVerifyView, SetupView, SignupConfirmView, SignupStartView,
+)
 from accounts.token_auth import PasswordBoundTokenRefreshView
 from accounts.views import (
     LoginView, MeView, ChangePasswordView, UserViewSet, RoleListView, PsychologistListView,
@@ -20,6 +23,12 @@ urlpatterns = [
          name="signup-verify-email"),
     path("auth/signup/verify-email/resend/", ResendSignupEmailCodeView.as_view(),
          name="signup-verify-email-resend"),
+    # Gmail sign-up and emailed-code sign-in (accounts/code_views.py).
+    path("auth/signup/start/", SignupStartView.as_view(), name="signup-start"),
+    path("auth/signup/confirm/", SignupConfirmView.as_view(), name="signup-confirm"),
+    path("auth/code/request/", CodeRequestView.as_view(), name="code-request"),
+    path("auth/code/verify/", CodeVerifyView.as_view(), name="code-verify"),
+    path("auth/setup/", SetupView.as_view(), name="account-setup"),
     # Google Sign-In (staff and psychologists only — see accounts/google_auth.py)
     path("auth/google/", GoogleLoginView.as_view(), name="google-login"),
     path("auth/google/config/", GoogleAuthConfigView.as_view(), name="google-config"),

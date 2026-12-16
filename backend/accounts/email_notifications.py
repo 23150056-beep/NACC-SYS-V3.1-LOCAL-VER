@@ -128,7 +128,9 @@ def wants(user, kind_key):
 def sending():
     """Whether a mail service is set up. The local copy has none, and every
     email is then logged instead of sent."""
-    return bool(settings.BREVO_API_KEY)
+    from children.notifications import mail_configured
+
+    return mail_configured()
 
 
 # --------------------------------------------------------------------------

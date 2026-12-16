@@ -11,7 +11,7 @@ free-tier service being awake.
 | Database | Neon (PostgreSQL) | SQLite, a file in `backend/` |
 | Uploaded files | Cloudflare R2 | `backend/media/` on disk |
 | Google Sign-In | on | off — the button hides itself ([turn it on](#google-sign-in-on-your-own-machine)) |
-| Assignment emails | Brevo | not sent; skipped with a log line |
+| Emails and sign-in codes | Gmail app password or Brevo | not sent; written to the API window ([send them for real](#sending-real-email-gmail-app-password)) |
 | Text messages | the gateway `SMS_PROVIDER` names | written to the API window's log unless configured ([send them for real](#text-messages-semaphore)) |
 | Addresses (PSGC) | seeded on deploy | seeded by the setup script |
 
@@ -201,6 +201,46 @@ anything in Google.
 
 Comment the variable out of `backend/.env` and restart the API. The button
 disappears again; nothing else changes.
+
+## Sending real email (Gmail app password)
+
+Since 16 Dec 2026 people sign up with a Gmail address and sign in with a
+six-digit code mailed to it, so on a copy that other people use, mail has to
+really go out. The quickest way needs no domain and no extra account: send it
+from a Gmail account of the agency's through an **app password**.
+
+1. In that Google Account turn on **2-Step Verification**
+   (myaccount.google.com > Security).
+2. Still under Security, open **App passwords**, make one (any name, say
+   "NACC SYS"), and copy the 16 letters Google shows. It is shown once.
+3. Put these in `backend/.env` and restart the API window:
+
+```
+GMAIL_USER=racco1nacc@gmail.com
+GMAIL_APP_PASSWORD=abcdefghijklmnop
+```
+
+`GMAIL_USER` may be left out when it is the same as `BREVO_SENDER_EMAIL`. The
+spaces Google prints in the password do not matter.
+
+- **It is used in place of Brevo** whenever both variables are set. Unset
+  them and Brevo is used if `BREVO_API_KEY` is set, and otherwise nothing is
+  sent: each email, sign-in code included, is one `EMAIL (console)` line in the
+  API window, which is how a copy only you use is meant to run.
+- **Check it in the ISA's console**: the Email row says "Gmail · sends from
+  ..." and its Test button mails you a message. A refusal there is nearly
+  always the app password (typed the account's own password, or 2-Step
+  Verification is off). The API window has Gmail's own words.
+- **Gmail limits what one account may send** (about 500 messages a day, fewer
+  to a brand-new account). It is plenty for sign-in codes and case notices
+  for one agency; it is not a mail service for more.
+- A sign-in code is typed into the page, never clicked, so a mail that lands
+  in Spam only costs a look there. Mail from a Gmail address through Gmail is
+  signed by Google, which is the reason to prefer it to sending a gmail.com
+  address through Brevo.
+- The app password is a secret: it lives in `backend/.env` only, never in
+  the repository, and the ISA can revoke it at any time under Security > App
+  passwords.
 
 ## Emails (Brevo)
 

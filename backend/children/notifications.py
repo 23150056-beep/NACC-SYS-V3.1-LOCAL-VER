@@ -23,14 +23,19 @@ psychologists and social workers about their work - a case waiting for an
 answer, an answer, a handover - are a catalogue of their own with a switch
 each: accounts/email_notifications.py.
 """
+import base64
 import html
 import json
 import logging
+import re
 import threading
 import urllib.error
 import urllib.request
+from email.mime.text import MIMEText
+from email.utils import formataddr
 
 from django.conf import settings
+from django.core.mail import EmailMultiAlternatives, get_connection
 from django.db import transaction
 
 from accounts.display import display_name
@@ -60,11 +65,80 @@ def _build_request(payload):
     )
 
 
+GMAIL, BREVO, OFF = "gmail", "brevo", "off"
+
+
+def mail_transport():
+    """Which door mail leaves by: "gmail" when a Gmail app password is set,
+    else "brevo" when a Brevo key is, else "off" (every email is then one
+    console line). Read from settings each call, so a test or a restart that
+    changes them is believed.
+
+    Gmail comes first because it is what a small agency can set up in five
+    minutes with an app password and no domain; Brevo stays for a deployment
+    that already uses it (docs/LOCAL-SETUP.md, "Sending real email")."""
+    if settings.GMAIL_APP_PASSWORD and gmail_user():
+        return GMAIL
+    if settings.BREVO_API_KEY:
+        return BREVO
+    return OFF
+
+
+def gmail_user():
+    return settings.GMAIL_USER or settings.BREVO_SENDER_EMAIL
+
+
+def mail_configured():
+    return mail_transport() != OFF
+
+
+def _recipients(payload):
+    return [formataddr((r.get("name", ""), r["email"])) if r.get("name") else r["email"]
+            for r in payload.get("to", [])]
+
+
+def _send_smtp(payload, description):
+    """The same message `_post` would send to Brevo, over Gmail's SMTP with the
+    app password. Brevo's payload is the one shape every sender in this system
+    builds, so it is converted here rather than each sender learning a second.
+
+    Returns True when Gmail accepted it, False otherwise; never raises, like
+    the Brevo branch. The calendar invite stays `text/calendar` with its
+    METHOD, or Gmail would show a file and not an invitation."""
+    try:
+        sender = payload.get("sender") or {}
+        name = sender.get("name") or settings.BREVO_SENDER_NAME
+        text = payload.get("textContent") or re.sub(
+            r"<[^>]+>", "", payload.get("htmlContent", ""))
+        message = EmailMultiAlternatives(
+            subject=payload["subject"], body=text,
+            from_email=formataddr((name, gmail_user())),
+            to=_recipients(payload),
+            connection=get_connection(fail_silently=False))
+        if payload.get("htmlContent"):
+            message.attach_alternative(payload["htmlContent"], "text/html")
+        for item in payload.get("attachment") or []:
+            body = base64.b64decode(item["content"]).decode("utf-8")
+            found = re.search(r"^METHOD:(\w+)", body, re.M)
+            part = MIMEText(body, "calendar", "utf-8")
+            part.set_param("method", found.group(1) if found else "REQUEST")
+            part.add_header("Content-Disposition", "attachment", filename=item["name"])
+            message.attach(part)
+        message.send()
+        return True
+    except Exception:                                            # noqa: BLE001
+        logger.exception("Gmail %s failed", description)
+        return False
+
+
 def _post(payload, description):
-    """POST one message to Brevo. `description` names which mail this is, and
-    exists only for the log: more than one kind of message goes through here,
-    and a failure that does not say which one leaves whoever is reading the
-    logs looking at the wrong feature."""
+    """Send one message by whichever transport is set up: Gmail's SMTP, else
+    Brevo. `description` names which mail this is, and exists only for the
+    log: more than one kind of message goes through here, and a failure that
+    does not say which one leaves whoever is reading the logs looking at the
+    wrong feature."""
+    if mail_transport() == GMAIL:
+        return _send_smtp(payload, description)
     request = _build_request(payload)
     try:
         with urllib.request.urlopen(request, timeout=_TIMEOUT) as response:
@@ -162,11 +236,12 @@ def send_test_email(recipient):
     and it reports the answer verbatim: which sender it used, and exactly what
     Brevo replied.
     """
-    sender = settings.BREVO_SENDER_EMAIL
-    if not settings.BREVO_API_KEY:
-        return False, ("No API key is set on the server (BREVO_API_KEY). "
-                       "Emails are switched off; passwords must be handed "
-                       "over in person.")
+    transport = mail_transport()
+    sender = gmail_user() if transport == GMAIL else settings.BREVO_SENDER_EMAIL
+    if transport == OFF:
+        return False, ("No mail service is set up on the server (GMAIL_APP_PASSWORD "
+                       "or BREVO_API_KEY). Emails are switched off; passwords "
+                       "must be handed over in person.")
     if not recipient:
         return False, "That account has no email address."
 
@@ -179,6 +254,15 @@ def send_test_email(recipient):
         "textContent": ("This is a test from NACC SYS. If you are reading it, "
                         "temporary password emails will arrive."),
     }
+    if transport == GMAIL:
+        ok = _send_smtp(payload, "test email")
+        if ok:
+            return True, (f"Gmail accepted a test message from {sender} to "
+                          f"{recipient}. Check that inbox, including spam.")
+        return False, ("Gmail refused the message. Check GMAIL_USER and "
+                       "GMAIL_APP_PASSWORD (an app password, not the account "
+                       "password; it needs 2-Step Verification on). The server "
+                       "log has Gmail's own words.")
     request = _build_request(payload)
     try:
         with urllib.request.urlopen(request, timeout=_TIMEOUT) as response:
@@ -357,9 +441,9 @@ def send_temporary_password_notification(user, temporary_password):
     """
     if not getattr(user, "email", ""):
         return False
-    if not settings.BREVO_API_KEY:
+    if not mail_configured():
         logger.warning(
-            "BREVO_API_KEY is not set; skipped temporary password email for user %s",
+            "No mail service is set up; skipped temporary password email for user %s",
             user.id)
         return False
 
@@ -378,13 +462,13 @@ def send_verification_code(email, code):
     sitting in front of the form waiting for it, and a failure they are not
     told about is a form that appears to have worked and has not.
 
-    With no BREVO_API_KEY the code goes to the log instead, the same way the
+    With no mail service the code goes to the log instead, the same way the
     SMS console provider works — a missing key should not crash a sign-up, and
     it should not silently do nothing either.
     """
     if not email:
         return False
-    if not settings.BREVO_API_KEY:
+    if not mail_configured():
         logger.warning("EMAIL (console) verification code for %s: %s", email, code)
         return True
     payload = {
@@ -403,3 +487,60 @@ def send_verification_code(email, code):
         ),
     }
     return _post(payload, "sign-up verification code")
+
+
+SAFETY_LINE = ("NACC SYS never asks for your password or a code by email "
+               "except the code you asked for yourself. Nothing in this email "
+               "signs you in by itself.")
+
+
+def build_login_code_payload(email, code, purpose):
+    """The mail that carries a sign-up or sign-in code (accounts/email_codes.py).
+
+    No link and no button: a code is typed into the page the person already has
+    open, and a link in a message about signing in is what a look-alike copies.
+    No name and nothing about any case."""
+    signing_up = purpose == "signup"
+    subject = "Confirm your email for NACC SYS" if signing_up else f"Your NACC SYS code: {code}"
+    what = ("confirm your email address and finish signing up" if signing_up
+            else "sign in")
+    ignore = ("If you did not ask for this, ignore this email - nobody can sign "
+              "in without the code.")
+    safe_code = html.escape(code)
+    html_body = (
+        f'<div style="font-family:Segoe UI,Roboto,Helvetica,Arial,sans-serif;'
+        f'max-width:480px;color:{_INK};">'
+        f'<h2 style="margin:0 0 12px;">Your NACC SYS code</h2>'
+        f'<p style="margin:0 0 14px;color:{_MUTED};">Use this code to {what}.</p>'
+        f'<p style="margin:0 0 14px;font-family:Consolas,Menlo,Courier New,monospace;'
+        f'font-size:30px;font-weight:700;letter-spacing:.18em;color:{_INK};">'
+        f'{safe_code}</p>'
+        f'<p style="margin:0 0 10px;color:{_MUTED};">It expires in 10 minutes. '
+        f'{html.escape(ignore)}</p>'
+        f'<p style="margin:0;font-size:12px;color:{_MUTED};">'
+        f'{html.escape(SAFETY_LINE)}</p></div>')
+    text_body = (f"Your NACC SYS code\n\nUse this code to {what}:\n\n{code}\n\n"
+                 f"It expires in 10 minutes. {ignore}\n\n{SAFETY_LINE}")
+    return {
+        "sender": {"name": settings.BREVO_SENDER_NAME,
+                   "email": settings.BREVO_SENDER_EMAIL},
+        "to": [{"email": email}],
+        "subject": subject,
+        "htmlContent": html_body,
+        "textContent": text_body,
+    }
+
+
+def send_login_code(email, code, purpose):
+    """Mail a sign-up or sign-in code and say whether it was accepted.
+
+    Synchronous, for the reason `send_verification_code` is. With no mail
+    service the code is written to the log (the local copy's way of working),
+    and that counts as sent."""
+    if not email:
+        return False
+    if not mail_configured():
+        logger.warning("EMAIL (console) %s code for %s: %s", purpose, email, code)
+        return True
+    return _post(build_login_code_payload(email, code, purpose),
+                 f"{purpose} code")

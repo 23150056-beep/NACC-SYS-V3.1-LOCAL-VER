@@ -15,6 +15,7 @@ import RightRail from './components/RightRail';
 import AssistantPanel from './components/AssistantPanel';
 import Login from './pages/Login';
 import Signup from './pages/Signup';
+import ConfirmRequest from './pages/ConfirmRequest';
 import Dashboard from './pages/Dashboard';
 import Children from './pages/Children';
 import Report from './pages/Report';
@@ -89,6 +90,8 @@ export default function App() {
           {/* Open, like /login: someone without an account has to be able
               to reach it. It creates a request, never access. */}
           <Route path="/signup" element={<Signup />} />
+          {/* For requests made with the old form, which still need their code. */}
+          <Route path="/signup/confirm" element={<ConfirmRequest />} />
           {/* Public, token-gated child opinionnaire (opened via QR code). */}
           <Route path="/survey/:token" element={<Survey />} />
           <Route path="/" element={<ProtectedRoute><Shell><Dashboard /></Shell></ProtectedRoute>} />
