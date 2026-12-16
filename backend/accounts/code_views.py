@@ -139,7 +139,8 @@ class SignupStartView(generics.GenericAPIView):
                     # Mailed to the address as typed, which Gmail delivers to
                     # the same inbox as the normalised one; the account keeps
                     # the typed form.
-                    email_codes.issue(typed.strip().lower(), key, EmailCode.SIGNUP)
+                    email_codes.issue(typed.strip().lower(), key, EmailCode.SIGNUP,
+                                      background=True)
         except DatabaseError:
             # Answered as ever: a 500 would tell a stranger something.
             logger.exception("Could not start a sign-up")
@@ -207,7 +208,7 @@ class CodeRequestView(generics.GenericAPIView):
                 locked, _retry = is_locked(key or "", ip)
                 user = None if locked else _signin_user(key)
                 if user is not None:
-                    email_codes.issue(user.email, key, EmailCode.SIGNIN)
+                    email_codes.issue(user.email, key, EmailCode.SIGNIN, background=True)
         except DatabaseError:
             logger.exception("Could not send a sign-in code")
         return Response({"detail": CODE_SENT}, status=status.HTTP_202_ACCEPTED)

@@ -22,10 +22,11 @@ import hashlib
 import hmac
 import logging
 import secrets
+import threading
 from datetime import timedelta
 
 from django.conf import settings
-from django.db import transaction
+from django.db import connection, transaction
 from django.utils import timezone
 
 from accounts.models import EmailCode
@@ -51,12 +52,20 @@ def _text(value):
     return value.strip() if isinstance(value, str) else ""
 
 
-def issue(email, key, purpose):
+def issue(email, key, purpose, background=False):
     """Mail a new code for `key` (see accounts/gmail.py email_key). Returns
     SENT, LIMITED (too soon or too often, nothing mailed) or FAILED (the mail
     transport refused it; nothing outstanding, and the attempt is not counted).
 
     `email` is where it goes, `key` is what the row is keyed by.
+
+    `background=True` is for the open doors, which answer the same sentence
+    whether or not anything is mailed: the mail transport takes seconds, so
+    sending inside the request would make the ones that mail slower than the
+    ones that do not, and the gap would say which addresses have an account.
+    The claim is made in the request; the send runs on a daemon thread and
+    undoes the claim itself if the transport refuses. Returns SENT as soon as
+    the send is handed off (the answer is not known yet).
     """
     now = timezone.now()
     with transaction.atomic():
@@ -89,12 +98,26 @@ def issue(email, key, purpose):
 
     # After the claim commits: SQLite locks the whole database for a write and
     # a mail transport can take seconds.
+    if background and getattr(settings, "EMAIL_CODE_SEND_IN_BACKGROUND", True):
+        def _send():
+            try:
+                _deliver(email, code, purpose, key, row.pk, before)
+            finally:
+                # The thread has its own connection; nothing else closes it.
+                connection.close()
+
+        threading.Thread(target=_send, daemon=True).start()
+        return SENT
+    return _deliver(email, code, purpose, key, row.pk, before)
+
+
+def _deliver(email, code, purpose, key, pk, before):
     from children.notifications import send_login_code
 
     if send_login_code(email, code, purpose):
         return SENT
     # A refused send leaves nothing new outstanding and costs nothing.
-    EmailCode.objects.filter(pk=row.pk, code_hash=_hash(purpose, key, code)).update(**before)
+    EmailCode.objects.filter(pk=pk, code_hash=_hash(purpose, key, code)).update(**before)
     logger.warning("Could not send a %s code to %s", purpose, email)
     return FAILED
 

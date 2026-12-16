@@ -101,3 +101,27 @@ class DemoAccountResetTests(TestCase):
             run()
             run()
         self.assertEqual(self.kept(), {"isa@t.ph"})
+
+
+class ArchivedAdministratorTests(DemoAccountResetTests):
+    test_unset_guard_changes_nothing = None
+    test_live_service_changes_nothing = None
+    test_demo_keeps_only_the_isa = None
+    test_no_administrator_deletes_nothing = None
+    test_second_run_is_harmless = None
+
+    def test_an_archived_administrator_is_never_the_one_everything_goes_to(self):
+        admin_role = self.isa.role
+        old = User.objects.create_user(
+            email="old@t.ph", username="old@t.ph", password="x12345678",
+            role=admin_role, status=User.ARCHIVED)
+        User.objects.filter(pk=old.pk).update(id=-5)  # lower id than the working ISA
+        with patch.dict(os.environ, DEMO):
+            run()
+        self.assertTrue(RemarkNote.objects.filter(author=self.isa).exists())
+
+    def test_only_archived_administrators_removes_nobody(self):
+        User.objects.filter(pk=self.isa.pk).update(status=User.ARCHIVED)
+        with patch.dict(os.environ, DEMO):
+            run()
+        self.assertEqual(User.objects.count(), 7)

@@ -655,3 +655,69 @@ class SetupTest(Base):
     def test_a_non_object_body_is_a_400(self):
         res = self.api.post("/api/auth/setup/", ["x"], format="json")
         self.assertEqual(res.status_code, 400)
+
+
+class BackgroundSendTest(Base):
+    """The two open doors must not take longer for an address that is mailed
+    than for one that is not, so the mail goes out after the answer."""
+
+    def _capture(self):
+        started = []
+
+        class FakeThread:
+            def __init__(self, target=None, daemon=None):
+                started.append(target)
+
+            def start(self):
+                pass
+
+        for target, new in (("accounts.email_codes.threading.Thread", FakeThread),
+                            ("accounts.email_codes.connection", mock.Mock())):
+            p = mock.patch(target, new)
+            p.start()
+            self.addCleanup(p.stop)
+        return started
+
+    def test_code_request_answers_before_the_mail_is_sent(self):
+        self.person("staff1234@gmail.com", Role.STAFF)
+        started = self._capture()
+        with self.settings(EMAIL_CODE_SEND_IN_BACKGROUND=True):
+            res = self.request_code("staff1234@gmail.com")
+            stranger = self.request_code("nobody1234@gmail.com")
+        self.assertEqual((res.status_code, res.data), (stranger.status_code, stranger.data))
+        self.assertEqual(self.mail.sent, [])
+        self.assertEqual(len(started), 1)
+        started[0]()
+        self.assertEqual([m[0] for m in self.mail.sent], ["staff1234@gmail.com"])
+
+    def test_signup_start_answers_before_the_mail_is_sent(self):
+        started = self._capture()
+        with self.settings(EMAIL_CODE_SEND_IN_BACKGROUND=True):
+            res = self.start()
+        self.assertEqual(res.status_code, 202)
+        self.assertEqual(self.mail.sent, [])
+        self.assertEqual(len(started), 1)
+        started[0]()
+        self.assertEqual(len(self.mail.sent), 1)
+
+    def test_a_refused_background_send_gives_the_claim_back(self):
+        self.person("staff1234@gmail.com", Role.STAFF)
+        started = self._capture()
+        with self.settings(EMAIL_CODE_SEND_IN_BACKGROUND=True):
+            self.request_code("staff1234@gmail.com")
+        row = EmailCode.objects.get(email_key="staff1234@gmail.com")
+        self.assertTrue(row.code_hash)
+        with mock.patch(SEND, return_value=False):
+            started[0]()
+        row.refresh_from_db()
+        self.assertEqual(row.code_hash, "")
+        self.assertIsNone(row.last_sent_at)
+
+
+class SelfSignupColumnDefaultTest(TestCase):
+    def test_the_column_has_a_database_default(self):
+        """The release still serving during a deploy inserts users without
+        this column; without a database default that is a NOT NULL error."""
+        field = User._meta.get_field("self_signup")
+        self.assertIsNotNone(field.db_default)
+        self.assertIs(field.db_default, False)

@@ -54,7 +54,7 @@ class User(AbstractUser):
     # Created through the open Gmail sign-up, not by an administrator or the
     # old request queue. The ISA's "New accounts" tile and the psychologist
     # verification read it.
-    self_signup = models.BooleanField(default=False)
+    self_signup = models.BooleanField(default=False, db_default=False)
     middle_initial = models.CharField(max_length=5, blank=True)
     contact_details = models.CharField(max_length=50, blank=True)
     # The number a text message goes to, stored the way a gateway wants it

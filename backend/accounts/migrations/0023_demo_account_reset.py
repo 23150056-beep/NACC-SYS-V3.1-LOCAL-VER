@@ -54,7 +54,8 @@ def _reset(apps, schema_editor):
         return
 
     User = apps.get_model("accounts", "User")
-    admins = User.objects.filter(role__role_name="Administrator").order_by("id")
+    admins = User.objects.filter(
+        role__role_name="Administrator", status="active").order_by("id")
     admin = admins.first()
     if admin is None:
         print("demo account reset: no Administrator found, nothing removed")

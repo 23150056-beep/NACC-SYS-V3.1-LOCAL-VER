@@ -262,6 +262,12 @@ _TESTING = "test" in sys.argv
 if _TESTING:
     PASSWORD_HASHERS = ["django.contrib.auth.hashers.MD5PasswordHasher"]
 
+# The open sign-in/sign-up doors mail their code on a background thread so the
+# answer takes the same time whether or not anything is mailed. Tests send in
+# the request (a thread would not see the test's transaction); the test of the
+# background path switches it on.
+EMAIL_CODE_SEND_IN_BACKGROUND = not _TESTING
+
 REST_FRAMEWORK = {
     "DEFAULT_AUTHENTICATION_CLASSES": (
         "accounts.authentication.ForcePasswordChangeJWTAuthentication",
