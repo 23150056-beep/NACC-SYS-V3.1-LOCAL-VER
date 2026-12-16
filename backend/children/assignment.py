@@ -178,6 +178,8 @@ def decline(req, *, by, reason):
         pk=req.pk, status=AssignmentRequest.DECLINED, answer_mailed_at__isnull=True,
     ).update(answer_mailed_at=timezone.now())
     email_notifications.case_answered(req, by=by)
+    # A record nobody holds has no social worker to be told; the Officer is.
+    email_notifications.declined_unheld(req, by=by)
     # The text follows the same claim and is independent of the email's switch
     # and limit (28 Oct 2026); never the reason.
     if claimed:

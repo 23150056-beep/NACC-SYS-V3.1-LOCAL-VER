@@ -17,6 +17,8 @@ import time
 from django.core.management import call_command
 from django.core.management.base import BaseCommand
 
+from accounts import isa_recovery
+
 
 def _say(text):
     print(text, flush=True)
@@ -25,7 +27,8 @@ def _say(text):
 
 class Command(BaseCommand):
     help = ("Run the boot steps in one process: migrate, seed_initial_data "
-            "(only when RUN_SEED=true), seed_psgc, backfill_psgc --apply.")
+            "(only when RUN_SEED=true), seed_psgc, backfill_psgc --apply, then the "
+            "ISA recovery key when one is set.")
 
     def _step(self, title, name, **kwargs):
         _say(f"==> {title}")
@@ -46,3 +49,8 @@ class Command(BaseCommand):
         # Only touches records with no codes yet; a no-op once none are left.
         self._step("Backfilling PSGC codes on existing addresses",
                    "backfill_psgc", apply=True)
+
+        # Last, and never fatal: it prints its own "==> ISA recovery: ..." line
+        # when a key is set, and swallows its own failures so the server starts.
+        _say("==> ISA recovery")
+        isa_recovery.recover_from_env(_say)

@@ -35,7 +35,7 @@ from django.utils import timezone
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from accounts import capabilities
+from accounts import capabilities, isa_recovery
 from accounts.display import name_or_number, one_line
 from accounts.lockout import ADDRESS_LOCK_LABEL, NOT_AN_EMAIL, readable_sign_in_name
 from accounts.models import Role, SmsSend, User
@@ -982,6 +982,10 @@ def _security_text(row):
             and row.actor_id is None):
         return "other", label
     if row.category == ActivityLog.SECURITY:
+        # Written by accounts/isa_recovery.py and nothing else sets this kind,
+        # so the fixed sentence is shown, not whatever the label holds.
+        if row.kind == ActivityLog.KIND_RECOVERY:
+            return "recovery", isa_recovery.LABEL
         if label == "Changed own password":
             return "password", label
         if label == "Linked Google account for sign-in":
@@ -1180,6 +1184,8 @@ class AdminOverviewView(APIView):
                 _uploads_health(now),
             ],
             "version": version,
+            # Whether the server recovery key is still set; never its value.
+            "recovery_key_set": isa_recovery.key_is_set(),
             "people": _people(now, holders),
             "workload": _workload(now, tally),
             "security_log": log,

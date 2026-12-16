@@ -123,6 +123,13 @@ def send_session_reminders(*, today=False, dry_run=False):
         # The sweep that does this rides on the activity feed; a copy nobody has
         # open still has this run, so the send records never pile up.
         email_notifications.prune_send_records()
+        # The weekly count of records with no social worker rides the same two
+        # sweeps; the claim row makes a second run in the week send nothing.
+        weekly = email_notifications.send_weekly_unheld()
+        report["weekly_unheld_mailed"] = weekly
+        if weekly:
+            report["lines"].append(
+                f"emailed the weekly unheld-records count to {weekly} officer(s)")
     return report
 
 

@@ -180,8 +180,8 @@ class ShapeTest(ConsoleCase):
     def test_the_top_level_keys(self):
         self.assertEqual(
             set(self.overview()),
-            {"generated_at", "needs", "health", "version", "people", "workload",
-             "security_log", "security_log_more"})
+            {"generated_at", "needs", "health", "version", "recovery_key_set", "people",
+             "workload", "security_log", "security_log_more"})
         self.assertEqual(self.overview()["security_log_more"], [])
 
     def test_all_nine_queues_come_back_in_order_even_when_empty(self):

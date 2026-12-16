@@ -663,9 +663,11 @@ class QueryCountTest(TransferCase):
         """The two accounts, the lock, one UPDATE and the savepoints around
         them are the same for any number of records. Only the log lines grow,
         and they go in by bulk_create: SQLite splits a large batch to stay under
-        its variable limit (about 100 lines a statement), PostgreSQL does not."""
+        its variable limit (about 100 lines a statement), PostgreSQL does not.
+        The ISA's move also looks up the active Officers once (16 Dec 2026), so
+        the fixed part is a little higher; it still does not grow with the records."""
         few, many = self.count_queries(2), self.count_queries(200)
-        self.assertLess(few, 12)
+        self.assertLess(few, 14)
         self.assertLessEqual(many, few + 3)
 
     def test_a_full_thousand_is_a_bounded_number_of_queries(self):

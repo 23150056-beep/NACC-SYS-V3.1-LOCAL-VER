@@ -859,6 +859,24 @@ screen with no tabs.
   (a code door that skipped a role in `EVERY_ROLE` would strand it now that the
   Google button is off the screens); `SIGNS_IN_WITH_GOOGLE` is still the list
   for the old Google endpoints.
+- **The ISA has a way back: the server reset key** (owner, 16 Dec 2026; design
+  `docs/superpowers/specs/2026-12-16-isa-recovery-and-officer-emails-design.md`,
+  `accounts/isa_recovery.py`). `ISA_RECOVERY_PASSWORD` (12+ characters) is
+  applied by `boot_tasks` as its last step (`==> ISA recovery`) and by
+  `manage.py recover_isa [--dry-run]` locally. It sets the single ACTIVE
+  Administrator's password, flags `must_change_password` and ends every session
+  (`pwd` follows the hash). With none active, or more than one,
+  `ISA_RECOVERY_EMAIL` must name the Administrator (an archived one is moved to
+  ACTIVE through `USER_LIFECYCLE.move` with `is_active`); anything ambiguous is
+  refused with one sentence. **Each value works once**: `IsaRecoveryUse`
+  (accounts 0025) keeps an HMAC of it under SECRET_KEY, never the value, so a
+  variable left set cannot reset the new password at every wake-up. It never
+  raises, so boot never fails over it, prints the address masked and never the
+  password, and writes one SECURITY line of `ActivityLog.kind` `recovery` that
+  the console words by kind. The overview's `recovery_key_set` (a bool) makes
+  System health show an amber "remove it" line. A lockout lives in the process
+  cache, so the restart clears it. Steps: docs/LOCAL-SETUP.md "If the ISA cannot
+  sign in". Local work only; the hosted note in CLOUD-DEPLOYMENT.md is reference.
 - **Every token carries `pwd`**, Django's `get_session_auth_hash()`, checked on
   the access path and on refresh. Changing a password now ends the sessions
   that used the old one; without it a refresh token kept renewing for a day and
@@ -1841,9 +1859,10 @@ never IT, never a psychologist.** Nothing was taken from the ISA.
   written brief, remark polish, completed or no-show (the session's own
   psychologist, `RECORDS_OWN_SESSION_OUTCOMES`), availability or leave
   (decision 5), instruments and form templates; hold a record; claim the role;
-  receive any notification email (no `KINDS` entry, decision 9; the
-  access-approved and temporary-password emails still reach it, as they do
-  every account).
+  receive any other notification email (decision 9 gave it none; since
+  16 Dec 2026 it has three, `declined_unheld`, `weekly_unheld` and
+  `isa_transfer`, under "Email notifications"; the access-approved and
+  temporary-password emails still reach it, as they do every account).
 - **Every list of roles lives in `backend/accounts/capabilities.py`**, named by
   the question it answers, and `frontend/src/config/roles.js` is its browser
   twin, pinned name by name by `config/tests/test_cross_stack_roles.py`.
@@ -1962,8 +1981,7 @@ never IT, never a psychologist.** Nothing was taken from the ISA.
   carries the lifecycle too, and the rule is met by that one push. The
   lifecycle brings no migration. That push is still the owner's call, and
   is verified on both demo services the way WP1 was.
-- **Left open, on purpose**: the Officer receives no notification emails (no `KINDS` entry; suggestions are
-  under "Not done, suggested" in the note); the per-account email limits are
+- **Left open, on purpose**: the per-account email limits are
   unchanged and are raised only if an Officer meets them; a referral filed or a
   survey started by the Officer on another worker's record does not show in
   that worker's bell, as with the ISA today; the audit trail's empty sentence
@@ -2728,9 +2746,27 @@ the psychologist asked to take a child. Design and what was settled in review:
   `email_notifications.new_signup` when a self sign-up finishes set-up, to
   every active Administrator who has not switched it off; the button opens
   `/users?tile=verify` or `?tile=new`, which Users.jsx turns into the strip's
-  tile; an invited account never sends one). The RACC Officer gets none yet;
-  the design note lists the suggested ones. **A key is never
-  renamed**: opt-outs are stored by key, and the test pins the list.
+  tile; an invited account never sends one); RACC Officer `declined_unheld`,
+  `weekly_unheld` and `isa_transfer` (16 Dec 2026, owner's choice, below).
+  **A key is never renamed**: opt-outs are stored by key, and the test pins the list.
+- **The RACC Officer's three** (16 Dec 2026; design
+  `docs/superpowers/specs/2026-12-16-isa-recovery-and-officer-emails-design.md`),
+  each to every ACTIVE Officer who has not switched it off, with a case
+  reference or a count and never a child's name or a decline reason.
+  `declined_unheld` is fired from `assignment.decline` only when the child has
+  no social worker or the holder's account is not active (an active holder
+  already has `case_declined`); its button is the record. `isa_transfer` is
+  fired beside `records_transferred` and only when the mover is an
+  Administrator; one email per move, and an Officer's own move emails no
+  Officer. `weekly_unheld` (`send_weekly_unheld`) counts ACTIVE records with no
+  social worker, once per ISO week per Officer, from Monday 8:00 AM agency time
+  through Saturday (never Sunday), and not at all when the count is 0. The claim
+  is a `WeeklyDigestSent` row (accounts 0026, unique per user, week and kind),
+  given back when the email did not queue; with no mail service the claim stands
+  so the console line is not repeated every minute. It runs from `maybe_sweep`
+  and `send_session_reminders`, and is sent with **no `by`**, so it is counted
+  against nobody and the limits can never hold it. The route table did not
+  change. My Profile mounts the Email notifications card for every role.
 - **Fired from the domain functions, never from `log_activity`.** The bell
   addresses lines to the psychologist even for their own actions and every
   line names the child.

@@ -79,6 +79,10 @@ class ActivityLog(models.Model):
     # account as verified (accounts/code_views.py, accounts/views.py). Picked out
     # by kind, never by their words: the label carries a name the person chose.
     KIND_SELF_SIGNUP, KIND_VERIFIED = "self_signup", "verified"
+    # The server recovery key reset the Administrator's password
+    # (accounts/isa_recovery.py). Written by no signed-in account, so the
+    # console picks it out by this kind and never by its words.
+    KIND_RECOVERY = "recovery"
     kind = models.CharField(max_length=20, blank=True, default="", db_default="")
     created_at = models.DateTimeField(auto_now_add=True)
 

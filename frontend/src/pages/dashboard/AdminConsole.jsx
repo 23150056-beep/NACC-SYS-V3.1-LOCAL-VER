@@ -251,7 +251,7 @@ function upSince(iso) {
 const knownCommit = (c) => !!c && c !== 'unknown';
 const mono = { fontFamily: 'var(--font-mono, monospace)', fontSize: 11.5 };
 
-function SystemHealth({ health, version }) {
+function SystemHealth({ health, version, recoveryKeySet }) {
   // Rows whose Test button has just reported a failure. The server's own word
   // for the row cannot see that (it never calls the gateway or the model), so
   // until the test is run again a failed row reads "Needs a look" and the card's
@@ -305,6 +305,11 @@ function SystemHealth({ health, version }) {
           <HealthRow key={r.item.key} item={r.item} status={r.status} detail={r.detail} extra={r.extra} onTest={noteTest} last={i === rows.length - 1} />
         ))}
       </div>
+      {recoveryKeySet && (
+        <div role="status" style={{ padding: '10px 14px', borderTop: '1px solid var(--border)', background: 'var(--warning-50)', color: 'var(--warning-700)', fontSize: 12.5, lineHeight: 1.45, fontWeight: 700 }}>
+          The recovery key (ISA_RECOVERY_PASSWORD) is still set on the server. Remove it now that you are back in.
+        </div>
+      )}
     </div>
   );
 }
@@ -449,6 +454,7 @@ const EVENT_KIND = {
   lockout: ['lock', 'warn'],
   password: ['key-round', 'neutral'],
   reset: ['key-round', 'brand'],
+  recovery: ['key-round', 'warn'],
   role: ['user-cog', 'brand'],
   approval: ['user-check', 'ok'],
   decline: ['user-x', 'neutral'],
@@ -559,7 +565,7 @@ export default function AdminConsole() {
       {data ? (
         <>
           <div style={pair}>
-            <SystemHealth health={data.health} version={data.version} />
+            <SystemHealth health={data.health} version={data.version} recoveryKeySet={!!data.recovery_key_set} />
             <PeopleAccess people={data.people} />
           </div>
           <div style={pair}>

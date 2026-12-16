@@ -48,7 +48,7 @@ from datetime import timedelta
 
 from django.conf import settings
 from django.core.cache import cache
-from django.db import transaction
+from django.db import IntegrityError, transaction
 from django.db.models import Count, Q
 from django.utils import timezone
 
@@ -106,6 +106,16 @@ KINDS = (
     Kind("new_account", Role.ADMINISTRATOR, "Someone new signs up",
          "When someone signs up with Gmail and finishes setting up as a social "
          "worker, so you can remove the account if it looks wrong."),
+    Kind("declined_unheld", Role.OFFICER, "A psychologist declines a record nobody holds",
+         "When a psychologist declines a case whose record has no social worker "
+         "(or whose social worker's account is no longer active), so nobody else "
+         "is told. Their reason is never in the email; you read it on the record."),
+    Kind("weekly_unheld", Role.OFFICER, "Weekly: records with no social worker",
+         "Once a week, from Monday morning, how many active records have no "
+         "social worker. Nothing is sent in a week when there are none."),
+    Kind("isa_transfer", Role.OFFICER, "The ISA moves records",
+         "When the ISA uses Transfer records to move records between social "
+         "workers. A move you make yourself is not emailed to you."),
 )
 KIND = {k.key: k for k in KINDS}
 
@@ -113,7 +123,7 @@ KIND = {k.key: k for k in KINDS}
 def kinds_for(user):
     """The catalogue entries this person's role is sent, in the order the
     profile card shows them. The ISA has two, about new sign-ups; the RACC
-    Officer has none (design note, "Not done, suggested")."""
+    Officer has three, about records nobody holds and the ISA's transfers."""
     role = getattr(getattr(user, "role", None), "role_name", None)
     return [k for k in KINDS if k.role == role]
 
@@ -1120,6 +1130,7 @@ def maybe_sweep():
     try:
         if cache.add(_SWEEP_KEY, True, _SWEEP_EVERY):
             mail_overdue_answers(limit=FEED_SWEEP_BATCH)
+            send_weekly_unheld()
             prune_send_records()
     except Exception:                                            # noqa: BLE001
         logger.exception("Could not sweep for overdue acceptances")
@@ -1196,3 +1207,137 @@ def new_signup(account, *, by=None):
                paragraphs=[lead], facts=facts,
                button=("Open User Management", f"/users?tile={tile}"),
                by=by or account)
+
+
+# --------------------------------------------------------------------------
+# 6. The RACC Officer's emails (16 Dec 2026)
+# --------------------------------------------------------------------------
+#
+# Records with no social worker are the Officer's to place, and nothing else
+# tells the Officer one has appeared. Design:
+# docs/superpowers/specs/2026-12-16-isa-recovery-and-officer-emails-design.md.
+# Case references and counts only: no child's name and no decline reason, which
+# is free text and can name people.
+
+def _active_officers():
+    from accounts.models import User
+    return list(User.objects.filter(role__role_name=Role.OFFICER, status=User.ACTIVE)
+                .select_related("role"))
+
+
+CASEWORK_DESK = ("Open the casework desk", "/")
+
+
+@_never_raises
+def declined_unheld(req, *, by):
+    """A psychologist declined a request on a record nobody holds
+    (children/assignment.py decline, after the decline is saved). Told to every
+    active Officer who has not switched it off. When an active social worker
+    holds the record they have `case_declined` already, so the Officer is told
+    nothing. The reason is not in the email."""
+    child = req.child
+    holder = child.social_worker
+    if holder is not None and holder.is_active:
+        return
+    ref = _ref(child)
+    who = entered_name(by, "A psychologist")
+    subject = f"{who} declined case {ref}, which has no social worker"
+    for officer in _active_officers():
+        if officer.pk == getattr(by, "pk", None):
+            continue
+        notify("declined_unheld", officer, subject=subject, heading=subject,
+               paragraphs=[f"{who} declined the request to take case {ref}. Nobody "
+                           "holds this record, so nobody else has been told. Open the "
+                           "record to read why."],
+               facts=[("Case", ref), ("Declined by", who), ("Declined on", when(timezone.now()))],
+               button=("Open the record", f"/report/child/{child.pk}"), by=by)
+
+
+WEEKLY_UNHELD = "weekly_unheld"
+# The week is sent from Monday 8:00 AM, agency time, through Saturday. Sunday
+# is left out: a digest that first arrives on the last day of the week is noise.
+_WEEKLY_FROM_HOUR = 8
+
+
+def _week_key(local):
+    iso = local.isocalendar()
+    return f"{iso[0]}-W{iso[1]:02d}"
+
+
+def _weekly_is_due(local):
+    day = local.weekday()
+    return day <= 5 and (day > 0 or local.hour >= _WEEKLY_FROM_HOUR)
+
+
+def send_weekly_unheld(now=None):
+    """Email each active Officer, once per ISO week, how many active records
+    have no social worker. Returns how many emails were queued. Never raises.
+
+    The row in `WeeklyDigestSent` is the claim (unique per person and week), so
+    two sweeps, or two workers, send it once. A claim whose email could not be
+    queued is given back so the next sweep tries again; with no mail service
+    the console line is the delivery and the claim stands, or a copy with no
+    mail would log one every minute.
+
+    Sent with no `by`: nobody caused it, so it is not counted against anyone's
+    limit and the limit can never hold it. The count is read once, and only
+    when somebody is due."""
+    from accounts.models import WeeklyDigestSent
+    from children.models import Child
+    try:
+        now = now or timezone.now()
+        local = timezone.localtime(now)
+        if not _weekly_is_due(local):
+            return 0
+        week = _week_key(local)
+        due = [o for o in _active_officers() if wants(o, WEEKLY_UNHELD)
+               and not WeeklyDigestSent.objects.filter(
+                   user=o, week=week, kind=WEEKLY_UNHELD).exists()]
+        if not due:
+            return 0
+        count = Child.objects.filter(status=Child.ACTIVE, social_worker__isnull=True).count()
+        if not count:
+            return 0
+        n = _plural(count, "active record")
+        subject = f"{n} {'has' if count == 1 else 'have'} no social worker"
+        queued = 0
+        for officer in due:
+            try:
+                with transaction.atomic():
+                    claim = WeeklyDigestSent.objects.create(
+                        user=officer, week=week, kind=WEEKLY_UNHELD)
+            except IntegrityError:
+                continue
+            sent = notify(
+                WEEKLY_UNHELD, officer, subject=subject, heading=subject,
+                paragraphs=[f"{n} {'has' if count == 1 else 'have'} no social worker. "
+                            "Until one is assigned, only you and the ISA can open "
+                            "them."],
+                facts=[("Records with no social worker", str(count)),
+                       ("Week", week)],
+                button=CASEWORK_DESK, by=None)
+            if sent:
+                queued += 1
+            elif sending():
+                claim.delete()
+        return queued
+    except Exception:                                            # noqa: BLE001
+        logger.exception("Could not send the weekly count of unheld records")
+        return 0
+
+
+@_never_raises
+def isa_moved_records(source, target, count, *, by):
+    """The ISA used Transfer records (children/transfer.py). Told to every
+    active Officer who has not switched it off, once per move however many
+    records moved. A move an Officer makes emails no Officer."""
+    if getattr(getattr(by, "role", None), "role_name", None) != Role.ADMINISTRATOR:
+        return
+    n = _plural(count, "record")
+    who = entered_name(by, "The ISA")
+    subject = f"The ISA moved {n}"
+    frm, to = entered_name(source, "a colleague"), entered_name(target, "a colleague")
+    for officer in _active_officers():
+        notify("isa_transfer", officer, subject=subject, heading=subject,
+               paragraphs=[f"{who} moved {n} from {frm} to {to}."],
+               button=CASEWORK_DESK, by=by)

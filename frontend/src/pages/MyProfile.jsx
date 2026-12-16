@@ -417,11 +417,9 @@ export default function MyProfile() {
             </div>
           </Card>
 
-          {/* Email notifications. The RACC Officer is sent none, so the card is
-              never mounted for it: no request, no skeleton, no error. The ISA
-              has two (new sign-ups). The server's empty kinds list stays as
-              the backstop. */}
-          {(!seesAll || role === 'Administrator') && <EmailNotificationsCard />}
+          {/* Email notifications: every role has some now. The server lists
+              the ones this role is sent. */}
+          <EmailNotificationsCard />
 
           {/* The one thing on this page a person writes. */}
           <Card padding="20px" eyebrow="Optional" title="Links">

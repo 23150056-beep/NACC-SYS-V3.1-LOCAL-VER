@@ -286,6 +286,7 @@ def move(by, from_id, to_id, ids):
     # well (accounts/email_notifications.py), so a request wrapped in a larger
     # transaction that fails later mails nothing.
     email_notifications.records_transferred(target, source, len(ids), by=by)
+    email_notifications.isa_moved_records(source, target, len(ids), by=by)
     return {"moved": len(ids),
             "to": {"id": target.pk, "name": _who(target)},
             "children": [{"id": pk, "ref": case_ref(pk)} for pk in sorted(ids)]}

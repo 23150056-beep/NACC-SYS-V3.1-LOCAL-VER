@@ -159,7 +159,7 @@ single named list or function, so changing one later is a small change.
 | 6 | The words on screen | **"SWO IV/OIC (RACC Officer)"** | Display only; one line. |
 | 7 | How many Officers at once? | **Any number.** An OIC designation changes hands and can overlap. No hand-over rule like the single administrator's. | - |
 | 8 | Who edits the agency details (name, address, contact)? | **Still the ISA**, in Settings. The Head of Office fields went with the case study. | One permission. |
-| 9 | Which emails does the Officer get? | **None yet**, like the ISA. Candidates are under "Not done, suggested". | New catalogue keys. |
+| 9 | Which emails does the Officer get? | **None yet**, like the ISA (three added 16 Dec 2026, see "Not done, suggested"). | New catalogue keys. |
 | 10 | The child's Assistant log tab (who had the model read a record) | **Still the ISA only.** | One permission, one tab. |
 | 11 | A Staff account that still holds active records cannot be changed to another role until they are moved | **Yes.** See "A promotion must not strand a caseload". | Drop one check. |
 
@@ -635,8 +635,9 @@ other than the record's social worker did this":
   An Officer acting on every record meets them sooner than one social
   worker. They stay as they are (default e).
 
-`KINDS` gets no Officer entries, so My Profile shows the Officer no email
-switches, and `wants()` already refuses a role the kind is not for.
+`KINDS` got no Officer entries in this work. (Since 16 Dec 2026 it has
+three, so My Profile shows the Officer three switches; `wants()` still refuses
+a role the kind is not for.)
 
 ## The screens
 
@@ -1296,9 +1297,9 @@ merged into this branch, so the one push carries both and the rule is met.
 
 ## Not done, suggested
 
-- **The Officer's emails.** A weekly count of records with no social worker;
-  a psychologist's decline on a record nobody holds; a transfer made by the
-  ISA.
+- **The Officer's emails. BUILT 16 Dec 2026** (`declined_unheld`,
+  `weekly_unheld`, `isa_transfer`; see CLAUDE.md "Email notifications" and
+  `2026-12-16-isa-recovery-and-officer-emails-design.md`).
 - **Telling a record's social worker when somebody else files its referral
   or starts its survey.** Today those lines go to the psychologist only.
 - **Taking casework away from the ISA**, now that someone else can hold it.

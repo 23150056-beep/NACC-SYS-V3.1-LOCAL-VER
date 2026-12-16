@@ -311,6 +311,58 @@ class EmailCode(models.Model):
         return f"{self.purpose} code for {self.email_key}"
 
 
+class IsaRecoveryUse(models.Model):
+    """One server recovery key that has been used (accounts/isa_recovery.py).
+
+    Only an HMAC of the value is kept, never the value, so a copy of this table
+    cannot sign anybody in. The unique digest is what makes a key work once: a
+    variable left set on the server would otherwise reset the ISA's new password
+    at every restart.
+    """
+
+    digest = models.CharField(max_length=64, unique=True)
+    used_at = models.DateTimeField()
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True,
+        on_delete=models.SET_NULL, related_name="+")
+
+    class Meta:
+        db_table = "tbl_isa_recovery_use"
+
+    def __str__(self):
+        return f"Recovery key used {self.used_at:%Y-%m-%d}"
+
+
+class WeeklyDigestSent(models.Model):
+    """A weekly email already claimed for one person in one ISO week
+    (accounts/email_notifications.py `send_weekly_unheld`).
+
+    The row IS the claim: the sweep that inserts it sends the email, and a
+    second sweep, in this process or another, hits the unique constraint and
+    sends nothing. If the email could not be queued the row is deleted again,
+    so the next sweep tries. `week` is "YYYY-Www" in the agency's time zone;
+    `kind` is the catalogue key, so a second weekly email can share the table.
+    Holds no count and no case, only that a week was dealt with.
+    """
+
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE,
+        related_name="weekly_digests_sent")
+    week = models.CharField(max_length=8)
+    kind = models.CharField(max_length=40)
+    created_at = models.DateTimeField(default=timezone.now)
+
+    class Meta:
+        db_table = "tbl_weekly_digest_sent"
+        constraints = [
+            models.UniqueConstraint(
+                fields=["user", "week", "kind"], name="uniq_weekly_digest_per_week"),
+        ]
+
+    def __str__(self):
+        return f"{self.kind} {self.week} for user {self.user_id}"
+
+
 class EmailVerification(models.Model):
     """The code mailed to a typed sign-up address and waiting to be typed
     back, and how often this request has asked for one. One row per access

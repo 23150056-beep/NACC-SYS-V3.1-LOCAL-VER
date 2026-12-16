@@ -184,6 +184,27 @@ reproduce a deployment problem.
 | `RUN_SEED` | `false` | `true` on first deploy only. |
 | `DJANGO_LOG_LEVEL` | `INFO` | |
 
+### If the ISA cannot sign in (reference)
+
+Reference only; the hosted services are not being worked on. The ISA has no
+mailed-code door and there is only one active Administrator, so a forgotten
+password is recovered with a server key. Anyone with access to the Render
+dashboard can do this, which is the only trust boundary.
+
+1. On the API service: Environment, set `ISA_RECOVERY_PASSWORD` to a temporary
+   value of 12+ characters, Save, then Manual Deploy -> Restart. Start-up runs
+   `manage.py boot_tasks`, whose last step, `==> ISA recovery`, resets the
+   single active Administrator. Nothing else about the boot changes and a
+   failure there never stops the server starting. (The free plan has no Shell
+   tab, so `manage.py changepassword` cannot be run.)
+2. Sign in with the ISA's email and that value, then choose a new password.
+3. Remove the variable. The ISA's console warns while it is still set.
+
+Each value is accepted once; the restart that applies it also clears any
+sign-in lockout, since those live in the process's memory. With no active
+Administrator, also set `ISA_RECOVERY_EMAIL`. Design:
+`docs/superpowers/specs/2026-12-16-isa-recovery-and-officer-emails-design.md`.
+
 ### Google Sign-In (optional — see §9)
 
 | Variable | Default | Notes |

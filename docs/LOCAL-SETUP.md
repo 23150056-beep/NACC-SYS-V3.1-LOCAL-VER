@@ -421,6 +421,37 @@ account the API key belongs to. In practice, one of:
 account with its status, and says whether `SMS_SENDER_NAME` matches an active
 one.
 
+## If the ISA cannot sign in
+
+The ISA signs in with a password only (a mailed code never signs an
+Administrator in), and only one Administrator can be active, so a forgotten
+password has no way back through the screens. The way back is a server reset
+key. Nothing is emailed.
+
+1. Put a temporary value of **12 or more characters** in `backend/.env`:
+   `ISA_RECOVERY_PASSWORD=pick-something-long`. Then run
+   `python manage.py recover_isa` from `backend` (add `--dry-run` first to see
+   which account it would reset; it prints the address masked, `i***@gmail.com`,
+   and never the password).
+2. Sign in with the ISA's email and that value, then choose a new password.
+   The account is flagged, so the screen will not let you past that step.
+   Every session the old password had is ended.
+3. **Remove the variable.** The ISA's console shows an amber line under System
+   health for as long as it is still set.
+
+Details worth knowing:
+
+- Each value works **once**. The server keeps only a keyed hash of it
+  (`IsaRecoveryUse`), so a value left in `.env` cannot reset the ISA's new
+  password again, and a fresh value is needed next time.
+- With no active Administrator (an unfinished handover, say), also set
+  `ISA_RECOVERY_EMAIL` to that Administrator's address and it is reactivated.
+  With more than one active, the same variable says which. An address that is
+  not an Administrator's is refused with one sentence.
+- A sign-in lockout lives in the server's memory, so restarting clears it.
+- The reset is one line in the ISA's security log: "Administrator password
+  reset with the server recovery key".
+
 ## Starting over
 
 Delete `backend/db.sqlite3` and run `setup-local.bat` again for an empty
