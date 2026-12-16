@@ -240,3 +240,50 @@ response body differs between taken and free addresses.
 ## CLAUDE.md
 Replace "Getting an account" and the start of "Signing in" with the new rules;
 mention `EmailCode`, `SETUP`, licence check, Gmail transport.
+
+## Revised 16 Dec 2026: verification instead of a licence check
+
+Written after merging `cloud-setup` into this work. The owner removed the PRC
+licence from the product on 17 Nov 2026 (accounts 0019 dropped
+`license_number` and `license_valid_until`), and decided the same day this
+design was merged: **the ISA verifies a self-signed-up psychologist; nobody
+checks a licence.** Everything above about the licence is superseded by this
+section; the rest of the design stands.
+
+- **Nothing about a licence is asked or stored.** Set-up takes the role (Staff
+  or Psychologist), names and an optional mobile. The set-up screen has no
+  licence fields, the endpoint ignores any it is sent, there is no
+  duplicate-licence check and no "changing the number resets the check".
+- **`UserProfile.verified_at` and `verified_by`** replace
+  `license_checked_at/_by` (the migrations were never deployed, so 0021
+  creates the new columns directly). Migration 0022 marks every psychologist
+  that exists when it runs as verified, so nothing changes for them; only a
+  psychologist who signs up on their own afterwards waits.
+- **One rule, `accounts/verification.py`**: `offerable_psychologists()`
+  (active psychologists who are not self-signed-up, or are verified),
+  `is_offerable_psychologist(user)`, `verification_pending(user)` and
+  `NOT_VERIFIED`, "This psychologist has not been verified by the ISA yet."
+  The picker, the child serializer and `assignment.request_assignment` use it,
+  as before.
+- **`POST /api/users/<id>/verify/`**: ISA only, idempotent, a psychologist
+  only (400 for anyone else), activity kind `verified` ("<name> - verified";
+  the security log words it "Verified the psychologist <name>"). Replaces
+  `check-license/`.
+- **`UserSerializer.verification_pending`** replaces `license_pending`. The
+  psychologist's Dashboard banner reads "The ISA has not verified your account
+  yet. Until then, social workers cannot send you cases." The set-up screen's
+  info box says the same in the future tense.
+- **Console queue `psychologists_to_verify`** replaces `licence_checks`: label
+  "Psychologists to verify", hint "Not offered to social workers until
+  verified" (or "Every psychologist is verified"), rows with the name and when
+  they signed up, an "Open" link to the account and a "Verified" button (confirm,
+  POST verify, refresh).
+- **The RACC Officer.** Set-up offers only `capabilities.CLAIMABLE_AT_SIGNUP`
+  (Psychologist and Staff). The code door serves every ACTIVE account except
+  the Administrator's, so an Officer, or an account approved earlier as a Google
+  request, can sign in by a mailed code now that the Google button is off the
+  screens. The Google endpoints are untouched.
+- **Demo reset (accounts 0023)** removes every account but the Administrator,
+  Officers included, and depends on the latest migration of every app with a
+  relation to the user model on the merged tree. The case study app is gone, so
+  it is no longer in the list of apps whose authorship is moved to the ISA.

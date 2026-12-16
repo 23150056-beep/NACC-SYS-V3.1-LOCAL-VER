@@ -8,7 +8,7 @@ to do and to check. Three things are held here and not left to the screen:
   that includes the near-miss that must NOT be counted, since a count that is
   slightly too generous looks exactly like one that is right.
 * What it never carries. A sentinel string is planted in every kind of text the
-  endpoint must not return (case study, remark, a child's own answers, what the
+  endpoint must not return (remark, a child's own answers, what the
   assistant read or wrote, a custodian), and the whole response body is
   searched for each.
 
@@ -17,7 +17,6 @@ never reads the wall clock). The pinned moment is mid-afternoon in Manila, so
 "today" differs from the UTC date for the first eight hours of every local day
 and the sign-in tests put a login on each side of that line.
 """
-import ast
 import os
 import tempfile
 from datetime import date, datetime, timedelta
@@ -41,7 +40,6 @@ from accounts.tests.legacy import request_access
 from activity.models import ActivityLog
 from activity.services import log_activity
 from assistant.models import AssistantJob, AssistantSetting
-from case_study.models import CaseStudy, CaseStudySection
 from children.models import AssignmentRequest, Child
 from children.views import ChildViewSet
 from clinical.models import (AgencyFormTemplate, CaseReferral, OpinionnaireInvite,
@@ -169,7 +167,7 @@ class ShapeTest(ConsoleCase):
     def test_all_ten_queues_come_back_in_order_even_when_empty(self):
         needs = self.overview()["needs"]
         self.assertEqual([n["key"] for n in needs],
-                         ["access_requests", "new_accounts", "licence_checks", "lockouts",
+                         ["access_requests", "new_accounts", "psychologists_to_verify", "lockouts",
                           "temp_passwords", "stuck_requests",
                           "no_social_worker", "archived_holder", "names_to_fix", "duplicates"])
         self.assertEqual([n["group"] for n in needs],
@@ -577,7 +575,7 @@ class NoSocialWorkerTest(ConsoleCase):
 
         queue = self.need("no_social_worker")
         self.assertEqual(queue["count"], 1)
-        self.assertEqual(queue["hint"], "Only you can open them until a social worker is assigned")
+        self.assertEqual(queue["hint"], "Only the ISA and the RACC Officer can open them until a social worker is assigned")
         item = queue["items"][0]
         self.assertEqual(item["label"], f"C-{orphan.pk:04d} · Cara Diaz")
         self.assertEqual(item["sub"], "Foster Care · added 4 days ago")
@@ -1057,12 +1055,12 @@ class PeopleTest(ConsoleCase):
         self.person("gone@t.ph", "Gone", "Away", Role.STAFF, status=User.ARCHIVED)
         self.pending("wait@t.ph", "Wait", "Ing", Role.STAFF)
         self.assertEqual(self.overview()["people"]["roles"],
-                         {"Administrator": 1, "Staff": 2, "Psychologist": 2})
+                         {"Administrator": 1, "Staff": 2, "Psychologist": 2, "Officer": 0})
 
-    def test_roles_are_always_all_three(self):
+    def test_roles_are_always_all_four(self):
         User.objects.exclude(pk=self.admin.pk).delete()
         self.assertEqual(self.overview()["people"]["roles"],
-                         {"Administrator": 1, "Staff": 0, "Psychologist": 0})
+                         {"Administrator": 1, "Staff": 0, "Psychologist": 0, "Officer": 0})
 
     def test_signed_in_today_is_judged_on_the_manila_date_not_the_utc_one(self):
         # 23:59 the evening before, and 00:01 this morning: the latter is still
@@ -1827,7 +1825,7 @@ class PrivacyTest(ConsoleCase):
         to read, on children who ARE in the queues (no social worker, a
         stranded holder, a duplicate) so their rows are in the response."""
         sentinel = {name: f"ZZSENTINEL-{name}-ZZ" for name in (
-            "case_study", "remark", "answer", "question", "job_input", "job_output",
+            "remark", "answer", "question", "job_input", "job_output",
             "custodian", "referral_reason", "medical", "decline_reason", "flag_note", "google")}
         # Two columns hold 16 characters at most.
         sentinel["custodian_number"] = "ZZ-CNUM-90210"
@@ -1841,9 +1839,6 @@ class PrivacyTest(ConsoleCase):
         self.child("Ana", "Cruz", birth_date=date(2015, 3, 2), social_worker=gone,
                    assigned_psychologist=self.bulan)
 
-        study = CaseStudy.objects.create(child=orphan)
-        CaseStudySection.objects.create(case_study=study, key="child_description",
-                                        value={"text": sentinel["case_study"]})
         RemarkNote.objects.create(child=orphan, author=self.bulan, text=sentinel["remark"])
         template = AgencyFormTemplate.objects.create(
             form_type=AgencyFormTemplate.SELF_REPORT_GOV, title=sentinel["question"])
@@ -1897,14 +1892,6 @@ class PrivacyTest(ConsoleCase):
         self.assertNotIn("md5$", body)
         self.assertNotIn("pbkdf2", body)
         self.assertNotIn(self.editha.password, body)
-
-    def test_the_module_does_not_import_the_case_study(self):
-        tree = ast.parse(Path(admin_overview.__file__).read_text(encoding="utf-8"))
-        imported = [node.module if isinstance(node, ast.ImportFrom) else alias.name
-                    for node in ast.walk(tree)
-                    if isinstance(node, (ast.Import, ast.ImportFrom))
-                    for alias in (node.names if isinstance(node, ast.Import) else [None])]
-        self.assertFalse([m for m in imported if m and m.split(".")[0] == "case_study"])
 
 
 # ---------------------------------------------------------------------------

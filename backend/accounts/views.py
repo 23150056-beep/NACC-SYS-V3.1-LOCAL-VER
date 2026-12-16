@@ -18,12 +18,13 @@ from accounts.google_auth import (
     resolve_google_user, verify_google_credential,
 )
 from accounts.display import display_name
-from accounts import email_notifications, email_verification, licence
+from accounts import email_notifications, email_verification, verification
 from accounts.lockout import client_ip, clear_failures, is_locked
 from accounts.lockout_log import locked_message, register_sign_in_failure
+from accounts.lifecycle import LOST_RACE, USER_LIFECYCLE, is_active_for
 from accounts.models import AgencyProfile, EmailOptOut, Role, UserProfile
 from accounts import signup_limit
-from accounts.permissions import IsAdministrator, IsAdminOrStaff
+from accounts.permissions import IsAdministrator, KeepsRecords
 from children.models import Child
 from accounts.serializers import (
     LoginSerializer, UserSerializer, UserWriteSerializer, RoleSerializer,
@@ -32,7 +33,8 @@ from accounts.serializers import (
 from activity.models import ActivityLog
 from activity.serializers import ActivityLogSerializer
 from activity.services import log_activity
-from children.notifications import send_temporary_password_notification
+from children.notifications import (
+    send_access_approved_notification, send_temporary_password_notification)
 from accounts.sms_notifications import (
     TooManyCodes, notify_temporary_password, start_phone_verification,
     confirm_phone_verification)
@@ -356,8 +358,8 @@ class AgencyProfileView(generics.RetrieveUpdateAPIView):
     """The agency's own details, as printed on its reports.
 
     One row, so no id in the path. Anyone signed in may read it - a printed
-    report is assembled in the reader's browser and needs the head of office's
-    name - but only an administrator writes it, the same split as the rest of
+    report is assembled in the reader's browser and needs the agency's
+    name and address - but only an administrator writes it, the same split as the rest of
     Settings. Nothing here is about a child or a person's account.
     """
 
@@ -667,6 +669,14 @@ class UserViewSet(viewsets.ModelViewSet):
         data["sms_queued"] = sms_queued
         return Response(data, status=status.HTTP_201_CREATED)
 
+    def update(self, request, *args, **kwargs):
+        # One transaction around the check and the save: a change of role locks
+        # the account's row while it counts the records it holds
+        # (UserWriteSerializer.validate_role), and the lock must last until the
+        # save, or a transfer could move a record in between.
+        with transaction.atomic():
+            return super().update(request, *args, **kwargs)
+
     def perform_update(self, serializer):
         # What the form sent and what was held, so the log can tell a change of
         # role from an edit. A change of role writes its own line, which names
@@ -681,17 +691,34 @@ class UserViewSet(viewsets.ModelViewSet):
 
     @action(detail=True, methods=["post"])
     def archive(self, request, pk=None):
-        user = self.get_object()
-        if user.is_last_active_administrator():
-            return Response(
-                {"detail": "This is the only administrator account. Create the "
-                           "replacement administrator first — that hands over "
-                           "properly — then deactivate this one."},
-                status=status.HTTP_400_BAD_REQUEST)
-        user.status = User.ARCHIVED
-        # is_active follows status automatically (User.save).
-        user.save(update_fields=["status", "updated_at"])
-        self._log(user, ActivityLog.ARCHIVED)
+        self.get_object()  # permission and 404, as for every detail route
+        with transaction.atomic():
+            # Locked and re-read like approve/decline: an archive racing an
+            # approval would otherwise overwrite it, leaving an archived
+            # account whose owner was told they were approved.
+            user = User.objects.select_for_update().get(pk=pk)
+            if user.status == User.ARCHIVED:
+                return Response({"detail": "This account is already deactivated."},
+                                status=status.HTTP_400_BAD_REQUEST)
+            if user.status == User.PENDING:
+                # A request is answered from Access Requests, where the decline
+                # is logged as one; archiving it here would skip that line.
+                return Response(
+                    {"detail": "This is an access request. Decline it from "
+                               "Access Requests."},
+                    status=status.HTTP_400_BAD_REQUEST)
+            if user.is_last_active_administrator():
+                return Response(
+                    {"detail": "This is the only administrator account. Create the "
+                               "replacement administrator first — that hands over "
+                               "properly — then deactivate this one."},
+                    status=status.HTTP_400_BAD_REQUEST)
+            # A queryset update skips User.save, so is_active is passed along.
+            if not USER_LIFECYCLE.move(
+                    user, User.ARCHIVED,
+                    extra={"is_active": is_active_for(User.ARCHIVED)}):
+                return Response({"detail": LOST_RACE}, status=status.HTTP_409_CONFLICT)
+            self._log(user, ActivityLog.ARCHIVED)
         return Response({"status": "archived"}, status=status.HTTP_200_OK)
 
     @action(detail=True, methods=["post"])
@@ -733,9 +760,13 @@ class UserViewSet(viewsets.ModelViewSet):
                            "nothing to restore. Approve a new request from "
                            "Access Requests instead."},
                 status=status.HTTP_400_BAD_REQUEST)
-        user.status = User.ACTIVE
-        user.must_change_password = user.has_usable_password()
-        user.save(update_fields=["status", "must_change_password", "updated_at"])
+        # The status moves first; a lost race changes nothing else.
+        with transaction.atomic():
+            if not USER_LIFECYCLE.move(
+                    user, User.ACTIVE, expected=User.ARCHIVED,
+                    extra={"is_active": is_active_for(User.ACTIVE),
+                           "must_change_password": user.has_usable_password()}):
+                return Response({"detail": LOST_RACE}, status=status.HTTP_409_CONFLICT)
         self._log(user, ActivityLog.UPDATED, ActivityLog.KIND_REACTIVATE)
         return Response(
             {"status": user.status,
@@ -770,6 +801,13 @@ class UserViewSet(viewsets.ModelViewSet):
             row["by_them"] = entry.actor_id == user.id
         return Response(data)
 
+    @action(detail=False, methods=["get"], url_path="pending-count")
+    def pending_count(self, request):
+        """How many accounts are waiting to be let in: one COUNT, for the badge
+        on every screen, so it does not download the whole directory. Counts
+        the same rows the directory's own "pending" filter does."""
+        return Response({"pending": User.objects.filter(status=User.PENDING).count()})
+
     @action(detail=True, methods=["post"])
     def approve(self, request, pk=None):
         """Grant a pending sign-up its role and let it in.
@@ -784,53 +822,67 @@ class UserViewSet(viewsets.ModelViewSet):
         field into self-assignment — which is the exact thing this whole flow
         exists to prevent.
         """
-        user = self.get_object()
-        if user.status != User.PENDING:
-            return Response({"detail": "This account is not awaiting approval."},
-                            status=status.HTTP_400_BAD_REQUEST)
-        # Approving emails a temporary password. An address nobody has proved
-        # exists is an address that credential may be handed to by mistake, so
-        # the check bites here rather than merely showing beside the row.
-        # Google requests arrive verified — Google checked the address.
-        if not user.email_verified:
-            return Response(
-                {"detail": "This applicant has not confirmed their email "
-                           "address yet, and approving would send a temporary "
-                           "password to an address nobody has verified. Ask "
-                           "them to confirm their address from the sign-up "
-                           "page; they can ask for a new code there."},
-                status=status.HTTP_400_BAD_REQUEST)
+        self.get_object()  # permission and 404, as for every detail route
+        with transaction.atomic():
+            # Locked and re-read: an approve and a decline arriving together
+            # would each see PENDING and both win, leaving the account active
+            # with a log line saying it was declined (or the reverse).
+            user = User.objects.select_for_update().get(pk=pk)
+            if user.status != User.PENDING:
+                return Response({"detail": "This account is not awaiting approval."},
+                                status=status.HTTP_400_BAD_REQUEST)
+            # Approval does not mail a password, but it can mail the address (a
+            # Google applicant is told they may sign in), and the address then
+            # becomes an account. One nobody has proved belongs to the applicant
+            # may be a typo or someone else's, so the check bites here rather than
+            # merely showing beside the row. Google requests arrive verified:
+            # Google checked the address.
+            if not user.email_verified:
+                return Response(
+                    {"detail": "This applicant has not confirmed their email "
+                               "address yet, and approving would open an account on "
+                               "an address nobody has verified. Ask "
+                               "them to confirm their address from the sign-up "
+                               "page; they can ask for a new code there."},
+                    status=status.HTTP_400_BAD_REQUEST)
 
-        role_id = request.data.get("role")
-        if not role_id:
-            return Response({"role": "Choose the role this account should have."},
-                            status=status.HTTP_400_BAD_REQUEST)
-        role = Role.objects.filter(pk=role_id).first()
-        if role is None:
-            return Response({"role": "Unknown role."},
-                            status=status.HTTP_400_BAD_REQUEST)
-        # Approving cannot mint an administrator. That account is the agency's
-        # recovery path and carries the single-admin handover rule with it;
-        # reaching it through this door would route around both.
-        if role.role_name == Role.ADMINISTRATOR:
-            return Response(
-                {"role": "An administrator cannot be created by approving a "
-                         "request. Add the account from User Management instead."},
-                status=status.HTTP_400_BAD_REQUEST)
+            role_id = request.data.get("role")
+            if not role_id:
+                return Response({"role": "Choose the role this account should have."},
+                                status=status.HTTP_400_BAD_REQUEST)
+            role = Role.objects.filter(pk=role_id, role_name__in=Role.NAMES).first()
+            if role is None:
+                return Response({"role": "Unknown role."},
+                                status=status.HTTP_400_BAD_REQUEST)
+            # Approving cannot mint an administrator. That account is the agency's
+            # recovery path and carries the single-admin handover rule with it;
+            # reaching it through this door would route around both.
+            if role.role_name == Role.ADMINISTRATOR:
+                return Response(
+                    {"role": "An administrator cannot be created by approving a "
+                             "request. Add the account from User Management instead."},
+                    status=status.HTTP_400_BAD_REQUEST)
 
-        asked = user.requested_role.role_name if user.requested_role else "none stated"
-        user.role = role
-        user.status = User.ACTIVE
-        user.save(update_fields=["role", "status", "updated_at"])
-        # Both roles in the audit line: when someone asked for more than they
-        # were given, that should be legible a year later.
-        log_activity(
-            request.user, ActivityLog.UPDATED, ActivityLog.USER,
-            entity_type="User",
-            entity_label=(f"{user.fullname or user.email} — access approved as "
-                          f"{role.role_name} (asked for: {asked})"),
-            entity_id=user.id, kind=ActivityLog.KIND_APPROVAL)
-        return Response(UserSerializer(user).data, status=status.HTTP_200_OK)
+            asked = user.requested_role.role_name if user.requested_role else "none stated"
+            if not USER_LIFECYCLE.move(
+                    user, User.ACTIVE, expected=User.PENDING,
+                    extra={"role": role, "is_active": is_active_for(User.ACTIVE)}):
+                return Response({"detail": LOST_RACE}, status=status.HTTP_409_CONFLICT)
+            # Both roles in the audit line: when someone asked for more than they
+            # were given, that should be legible a year later.
+            log_activity(
+                request.user, ActivityLog.UPDATED, ActivityLog.USER,
+                entity_type="User",
+                entity_label=(f"{user.fullname or user.email} — access approved as "
+                              f"{role.role_name} (asked for: {asked})"),
+                entity_id=user.id, kind=ActivityLog.KIND_APPROVAL)
+            # Only the Google door: a typed sign-up chose a password already.
+            email_queued = False
+            if user.google_sub:
+                email_queued = send_access_approved_notification(user, role)
+        data = dict(UserSerializer(user).data)
+        data["email_queued"] = email_queued
+        return Response(data, status=status.HTTP_200_OK)
 
     @action(detail=True, methods=["post"])
     def decline(self, request, pk=None):
@@ -841,49 +893,47 @@ class UserViewSet(viewsets.ModelViewSet):
         sign in again for a fresh request and wait for a distracted approval.
         Deleting the row would hand them exactly that loop.
         """
-        user = self.get_object()
-        if user.status != User.PENDING:
-            return Response({"detail": "This account is not awaiting approval."},
-                            status=status.HTTP_400_BAD_REQUEST)
-        asked = user.requested_role.role_name if user.requested_role else "none stated"
-        user.status = User.ARCHIVED
-        user.save(update_fields=["status", "updated_at"])
-        log_activity(
-            request.user, ActivityLog.ARCHIVED, ActivityLog.USER,
-            entity_type="User",
-            entity_label=(f"{user.fullname or user.email} — access request "
-                          f"declined (asked for: {asked})"),
-            entity_id=user.id, kind=ActivityLog.KIND_DECLINE)
+        self.get_object()  # permission and 404, as for every detail route
+        with transaction.atomic():
+            # See approve(): the answer is decided under the row lock.
+            user = User.objects.select_for_update().get(pk=pk)
+            if user.status != User.PENDING:
+                return Response({"detail": "This account is not awaiting approval."},
+                                status=status.HTTP_400_BAD_REQUEST)
+            asked = user.requested_role.role_name if user.requested_role else "none stated"
+            if not USER_LIFECYCLE.move(
+                    user, User.ARCHIVED, expected=User.PENDING,
+                    extra={"is_active": is_active_for(User.ARCHIVED)}):
+                return Response({"detail": LOST_RACE}, status=status.HTTP_409_CONFLICT)
+            log_activity(
+                request.user, ActivityLog.ARCHIVED, ActivityLog.USER,
+                entity_type="User",
+                entity_label=(f"{user.fullname or user.email} — access request "
+                              f"declined (asked for: {asked})"),
+                entity_id=user.id, kind=ActivityLog.KIND_DECLINE)
         return Response({"status": user.status}, status=status.HTTP_200_OK)
 
-    @action(detail=True, methods=["post"], url_path="check-license")
-    def check_license(self, request, pk=None):
-        """The ISA has checked a psychologist's PRC licence number: from now
-        on social workers may ask them to take a case (accounts/licence.py).
+    @action(detail=True, methods=["post"], url_path="verify")
+    def verify(self, request, pk=None):
+        """The ISA verifies a psychologist: from now on social workers may ask
+        them to take a case (accounts/verification.py).
 
-        Idempotent: a licence already checked answers 200 and writes nothing
-        more. Only a psychologist with a licence number recorded can be
-        checked, since there is nothing to check without one."""
+        Idempotent: an account already verified answers 200 and writes nothing
+        more. Only a psychologist is verified."""
         user = self.get_object()
         if not (user.role and user.role.role_name == Role.PSYCHOLOGIST):
-            return Response({"detail": "Only a psychologist's licence is checked."},
+            return Response({"detail": "Only a psychologist is verified."},
                             status=status.HTTP_400_BAD_REQUEST)
         profile, _ = UserProfile.objects.get_or_create(user=user)
-        if not profile.license_number:
-            return Response(
-                {"detail": "This psychologist has not recorded a PRC licence "
-                           "number, so there is nothing to check yet."},
-                status=status.HTTP_400_BAD_REQUEST)
-        if profile.license_checked_at is None:
-            profile.license_checked_at = timezone.now()
-            profile.license_checked_by = request.user
-            profile.save(update_fields=["license_checked_at", "license_checked_by",
-                                        "updated_at"])
+        if profile.verified_at is None:
+            profile.verified_at = timezone.now()
+            profile.verified_by = request.user
+            profile.save(update_fields=["verified_at", "verified_by", "updated_at"])
             log_activity(
                 request.user, ActivityLog.UPDATED, ActivityLog.USER,
                 entity_type="User", entity_id=user.id,
-                entity_label=f"{user.fullname or user.email} - licence checked",
-                kind=ActivityLog.KIND_LICENSE_CHECK)
+                entity_label=f"{user.fullname or user.email} - verified",
+                kind=ActivityLog.KIND_VERIFIED)
         return Response(UserSerializer(user).data, status=status.HTTP_200_OK)
 
     @action(detail=True, methods=["post"], url_path="reset-password")
@@ -918,19 +968,21 @@ class RoleListView(generics.ListAPIView):
     serializer_class = RoleSerializer
 
     def get_queryset(self):
-        return Role.objects.all().order_by("role_name")
+        # Only the rows the code knows (Role.NAMES): a row added by hand is not
+        # a role anybody can be given.
+        return Role.objects.filter(role_name__in=Role.NAMES).order_by("role_name")
 
 
 class PsychologistListView(generics.GenericAPIView):
     """Active psychologists + current caseload (active assigned children).
     Admin + Staff so Staff can populate the assign picker and gauge workload."""
-    permission_classes = [IsAdminOrStaff]
+    permission_classes = [KeepsRecords]
     pagination_class = None
 
     def get(self, request):
         # Only the ones a case may be sent to: a psychologist who signed up on
-        # their own waits for the ISA's licence check (accounts/licence.py).
-        qs = (licence.offerable_psychologists()
+        # their own waits for the ISA to verify them (accounts/verification.py).
+        qs = (verification.offerable_psychologists()
               .annotate(caseload=Count("assigned_children",
                                        filter=Q(assigned_children__status=Child.ACTIVE)))
               .order_by("last_name", "first_name"))

@@ -6,7 +6,7 @@ from django.utils import timezone
 from rest_framework.decorators import action
 from rest_framework.response import Response
 from rest_framework import mixins, viewsets, permissions
-from accounts import email_notifications
+from accounts import capabilities, email_notifications
 from accounts.models import Role
 from activity.models import ActivityLog
 from activity.serializers import ActivityLogSerializer
@@ -67,10 +67,9 @@ class ActivityLogViewSet(mixins.ListModelMixin, viewsets.GenericViewSet):
             # assignment.py): who was asked to take one of their children,
             # and the answer.
             #
-            # So do "CaseStudy" rows (case_study/views.py): a case study is
-            # started on one child's record and the event is keyed by that
-            # child, so it reaches only the social worker who holds it. The
-            # event names the child and never the case study's text.
+            # So do "CaseStudy" rows, written while the case study feature
+            # existed (removed; old lines remain): keyed by the child, so they
+            # reach only the social worker who holds it.
             own = scope_to_visible(Child.objects.all(), self.request, path=None)
             qs = qs.filter(
                 Q(entity_type__in=["Child", "Assignment", "CaseStudy"],
@@ -78,8 +77,9 @@ class ActivityLogViewSet(mixins.ListModelMixin, viewsets.GenericViewSet):
                 | Q(recipient=self.request.user),
                 category=ActivityLog.RECORD,
             )
-        else:
-            # Administrator: the full audit stream, except the second copy of a
+        elif role == Role.ADMINISTRATOR:
+            # Administrator: the full audit stream (the security audit is
+            # IT's, so this is a comparison and not a list), except the second copy of a
             # move's sentence, which is addressed to the worker who gave the
             # records up (they already have the receiving worker's), and the
             # line that an account reached the email limit. That one is written
@@ -90,6 +90,17 @@ class ActivityLogViewSet(mixins.ListModelMixin, viewsets.GenericViewSet):
             # what the line is but its words, and those are not read back.
             qs = qs.exclude(kind__in=[ActivityLog.KIND_MOVE_COPY,
                                       ActivityLog.KIND_EMAIL_LIMIT])
+        elif role in capabilities.SEES_EVERY_RECORD:
+            # The RACC Officer (the Administrator is above): every line in the
+            # RECORD category, any child, any entity type there. NEVER the USER
+            # or SECURITY categories - those are IT's - whatever ?category=
+            # says: the category filter is applied after this scope, so it can
+            # only narrow it. Same two exclusions as the Administrator's.
+            qs = qs.filter(category=ActivityLog.RECORD).exclude(
+                kind__in=[ActivityLog.KIND_MOVE_COPY, ActivityLog.KIND_EMAIL_LIMIT])
+        else:
+            # A role no branch above names sees nothing.
+            qs = qs.none()
         return qs
 
     def get_queryset(self):

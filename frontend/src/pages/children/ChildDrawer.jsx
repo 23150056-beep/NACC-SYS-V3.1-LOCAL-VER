@@ -13,6 +13,8 @@ import { ADMISSION, CASE_TYPE_FIELDS, PLACEMENT, SPECIAL_NEEDS, dateFieldFor } f
 import { PURPOSE_LABEL, fmtDay, fmtTime, localDate } from './shared';
 import { clock, clockRange } from '../../utils/time';
 import { firstError } from '../../utils/errors';
+import { SESSION_MINUTES } from '../../utils/child';
+import { worksRecord } from '../../config/roles';
 import './drawer.css';
 
 /* Text typed into the record's boxes, shown as typed: its line breaks kept,
@@ -76,12 +78,13 @@ export default function ChildDrawer({ child, upcoming = [], canEdit, canTerminat
   // waiting for the caseload behind it to be re-fetched.
   const hasReferral = referrals === null ? !!child.has_case_referral : referrals.length > 0;
 
-  // The first thing left to do on this record, for the record's own social
-  // worker only. The server works the list out (assistant/brief_facts.py
-  // next_steps) and sends it to nobody else; this shows its first line. If the
+  // The first thing left to do on this record, for whoever works it as a social
+  // worker does: its own social worker, or the RACC Officer on any record
+  // (`worksRecord`, the server's `works_record`). The server works the list out
+  // (assistant/brief_facts.py next_steps) and sends it to nobody else; this
+  // shows its first line. If the
   // request fails there is simply no line - the window is whole without it.
-  const ownSocialWorker = user?.role_name === 'Staff' && child.status === 'active'
-    && child.social_worker != null && child.social_worker === user.id;
+  const ownSocialWorker = worksRecord(user, child) && child.status === 'active';
   const [nextStep, setNextStep] = useState(null);
   useEffect(() => {
     setNextStep(null);
@@ -168,7 +171,7 @@ export default function ChildDrawer({ child, upcoming = [], canEdit, canTerminat
       await api.post('/appointments/', {
         child: child.id, psychologist: child.psychologist,
         start: `${pendingSlot.date}T${pendingSlot.start}:00`,
-        duration_minutes: 60, purpose, notes: '',
+        duration_minutes: SESSION_MINUTES, purpose, notes: '',
       });
       toast.success(`Booked — ${pendingSlot.weekday} ${pendingSlot.date} at ${clock(pendingSlot.start)}`);
       setPendingSlot(null);
@@ -255,7 +258,7 @@ export default function ChildDrawer({ child, upcoming = [], canEdit, canTerminat
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
           {/* Edit is the main action; the ones that end or undo something sit
               on the other side of the row so they are not pressed by habit.
-              Remove-duplicate is the ISA's, only for a record added by
+              Remove-duplicate is the ISA's and the RACC Officer's, only for a record added by
               mistake, and the server says whether this one may go. */}
           <span style={{ display: 'inline-flex', gap: 10, flexWrap: 'wrap' }}>
             {canTerminate && (
@@ -301,7 +304,7 @@ export default function ChildDrawer({ child, upcoming = [], canEdit, canTerminat
             {child.case_type && <Badge tone="neutral" size="sm">{child.case_type}</Badge>}
             {child.age != null && <span className="racco-cd-small" style={{ fontWeight: 600 }}>{child.age} yrs old ({child.group})</span>}
           </div>
-          {/* The case study, sessions and remarks live on the child's own page;
+          {/* Sessions and remarks live on the child's own page;
               the only other way there used to be an eye icon on archived rows. */}
           <Button variant="outline" size="sm" onClick={() => navigate(`/report/child/${child.id}`)} iconRight={<Icon name="arrow-right" size={14} />}>
             Open full record
@@ -432,10 +435,8 @@ export default function ChildDrawer({ child, upcoming = [], canEdit, canTerminat
                   {upcoming.slice(0, UPCOMING_SHOWN).map((a) => {
                     const isToday = a.start.slice(0, 10) === today;
                     return (
-                      // The calendar does not open a single appointment from a
-                      // link, so this goes to the calendar itself.
-                      <button key={a.id} type="button" className="racco-cd-appt" onClick={() => navigate('/schedule')}
-                        title="Open the calendar"
+                      <button key={a.id} type="button" className="racco-cd-appt" onClick={() => navigate(`/schedule?appointment=${a.id}`)}
+                        title="Open this appointment"
                         style={{ background: isToday ? 'var(--amber-50)' : 'var(--ink-50)', border: `1px solid ${isToday ? 'var(--amber-200)' : 'var(--border)'}` }}>
                         <Icon name="calendar" size={15} style={{ color: isToday ? 'var(--amber-600)' : 'var(--blue-600)', flex: 'none' }} />
                         <span style={{ minWidth: 0, flex: 1 }}>

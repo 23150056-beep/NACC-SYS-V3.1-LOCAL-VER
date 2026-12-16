@@ -7,6 +7,9 @@ import { Alert, Icon, IconChip, MiniBar, PAGE, Segmented } from '../ui';
 import { ActivityCard, CensusCard, TodayCard } from '../components/RightRail';
 import AssignmentRequests from '../components/AssignmentRequests';
 import AdminConsole from './dashboard/AdminConsole';
+import CaseworkDesk from './dashboard/CaseworkDesk';
+import { CardHead, cardStyle } from './dashboard/consoleParts';
+import { OVERSEES_CASEWORK } from '../config/roles';
 import { caseRef, initialsOf } from '../utils/child';
 import { gapMeta, gapTarget } from '../config/careGaps';
 
@@ -43,22 +46,6 @@ function greeting() {
   if (h < 12) return 'Good morning';
   if (h < 18) return 'Good afternoon';
   return 'Good evening';
-}
-
-const cardStyle = {
-  background: 'var(--surface)', border: '1px solid var(--border)',
-  borderRadius: 'var(--radius-card)', boxShadow: 'var(--shadow-card)', overflow: 'hidden',
-};
-
-function CardHead({ icon, tone, title, meta, children }) {
-  return (
-    <div style={{ padding: '12px 14px', display: 'flex', alignItems: 'center', gap: 10, borderBottom: '1px solid var(--divider)' }}>
-      {icon && <IconChip icon={icon} tone={tone} />}
-      <h3 style={{ flex: 1, fontFamily: 'var(--font-sans)', fontWeight: 800, fontSize: 15, letterSpacing: '-0.01em', color: 'var(--text-strong)' }}>{title}</h3>
-      {meta && <span style={{ fontWeight: 600, fontSize: 12, color: 'var(--text-muted)' }}>{meta}</span>}
-      {children}
-    </div>
-  );
 }
 
 export default function Dashboard() {
@@ -135,10 +122,10 @@ export default function Dashboard() {
           Check your connection and refresh.
         </Alert>
       )}
-      {user?.license_pending && (
+      {user?.verification_pending && (
         <Alert tone="warning" icon={<Icon name="shield-alert" size={18} />}>
-          Your PRC licence has not been checked by the ISA yet. Until it is,
-          social workers cannot send you cases.
+          The ISA has not verified your account yet. Until then, social
+          workers cannot send you cases.
         </Alert>
       )}
       {/* Greeting + the things you came here to do. */}
@@ -175,8 +162,10 @@ export default function Dashboard() {
       {/* The ISA's console: who is waiting on them, what is broken, who has
           access. It carries "Review access" and the other account actions, so
           the quick-action row above does not. It is mounted for the
-          administrator alone, so nobody else ever asks the server for it. */}
-      {role === 'Administrator' && <AdminConsole />}
+          administrator alone, so nobody else ever asks the server for it. The
+          RACC Officer, who oversees casework without being IT, gets the casework
+          desk in its place: the records queues, the workload and Transfer. */}
+      {role === 'Administrator' ? <AdminConsole /> : OVERSEES_CASEWORK.includes(role) && <CaseworkDesk />}
 
       {/* Children a psychologist has been asked to take. Above the figures:
           it is the one thing on this page waiting on them personally, and
@@ -204,7 +193,11 @@ export default function Dashboard() {
           {[
             { label: 'Not yet started', n: stats.unassessed ?? 0, hint: 'Active children with no completed pre-assessment', fg: 'var(--red-700)' },
             { label: 'In progress', n: stats.pending_pre_assessments ?? 0, hint: 'Started, waiting on interview or instrument titles', fg: 'var(--warning-700)' },
-            { label: 'Pre-assessed', n: (census.by_pre_assessment || {}).completed ?? 0, hint: 'Pre-assessment finished', fg: 'var(--blue-700)' },
+            /* "In Pre-Assessment" (owner, 15 Nov 2026; it was "In counseling",
+               then "Pre-assessed"): every active child whose pre-assessment is
+               not finished - not started plus in progress - with the finished
+               count in the hint. */
+            { label: 'In Pre-Assessment', n: ((census.by_pre_assessment || {}).not_started ?? 0) + ((census.by_pre_assessment || {}).in_progress ?? 0), hint: `Not finished yet · ${(census.by_pre_assessment || {}).completed ?? 0} completed`, fg: 'var(--blue-700)' },
           ].map((b) => (
             <div key={b.label} style={{ background: 'var(--surface)', padding: '13px 14px', display: 'flex', flexDirection: 'column', gap: 5 }}>
               <span style={{ fontFamily: 'var(--font-sans)', fontWeight: 800, fontSize: 'var(--text-3xs)', letterSpacing: '0.08em', textTransform: 'uppercase', color: b.fg }}>{b.label}</span>

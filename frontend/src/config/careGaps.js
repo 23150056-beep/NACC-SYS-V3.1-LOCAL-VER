@@ -24,8 +24,8 @@ export const GAP_META = {
   survey_unanswered: { chip: 'Survey waiting', action: 'Resend', to: (id) => `/report/child/${id}?tab=voice`, tone: 'info' },
 };
 
-// Gaps whose action is a Psychologist-only screen (/pre-assessment). The ISA
-// reads the same gap but cannot work in that screen, so for the ISA the
+// Gaps whose action is a Psychologist-only screen (/pre-assessment). Every
+// other role reads the same gap but cannot work in that screen, so for them the
 // action is the child's own page, where the consent and the pre-assessment
 // can be seen.
 const PSYCHOLOGIST_ONLY = new Set(['consent_missing', 'pre_assessment_overdue']);
@@ -33,7 +33,7 @@ const PSYCHOLOGIST_ONLY = new Set(['consent_missing', 'pre_assessment_overdue'])
 /* `role` is the viewer's role_name. */
 export function gapMeta(type, severity, role) {
   const meta = GAP_META[type] || { chip: 'Follow up', action: 'Open', to: null, tone: severity };
-  if (role === 'Administrator' && PSYCHOLOGIST_ONLY.has(type)) {
+  if (role !== 'Psychologist' && PSYCHOLOGIST_ONLY.has(type)) {
     return { ...meta, action: 'Open', to: null };
   }
   return meta;

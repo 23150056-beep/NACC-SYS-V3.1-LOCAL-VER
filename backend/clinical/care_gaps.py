@@ -13,18 +13,20 @@ children.
 from django.db.models import Count
 from django.utils import timezone
 
+from accounts import capabilities
 from accounts.models import Role
 from accounts.scoping import role_of
-from children.models import AssignmentRequest, Child
+from children.models import AssignmentRequest, Child, live_open_pre_assessments
 from clinical.models import (CaseReferral, ConsentRecord, OpinionnaireInvite,
                              PreAssessment, PsychologicalReport, SelfReportFlag)
+from clinical.survey_lifecycle import INVITE_DAYS
 from scheduling.models import Appointment
 
 # Thresholds — confirm with RACCO I; kept here so they are easy to tune.
 FOLLOW_UP_OVERDUE_DAYS = 30      # no completed session in this long
 PRE_ASSESSMENT_LAG_DAYS = 14     # intake without a completed pre-assessment
 REPORT_LAG_DAYS = 14             # completed pre-assessment without a report
-SURVEY_UNANSWERED_DAYS = 7       # a survey link sent and not answered this long (links expire after 7, clinical/views.py)
+SURVEY_UNANSWERED_DAYS = INVITE_DAYS   # a link sent and not answered this long; it expires then too
 ASSIGNMENT_ANSWER_DAYS = 7       # a psychologist asked and silent this long
 
 SEVERITY_RANK = {"danger": 0, "warning": 1, "info": 2}
@@ -92,12 +94,17 @@ def _sorted(alerts):
     return alerts
 
 
-def compute_alerts(children_qs):
-    """Compute care-gap alerts for the given (already role-scoped) children."""
+def compute_alerts(children_qs, active_children=None):
+    """Compute care-gap alerts for the given (already role-scoped) children.
+
+    `active_children` is the caller's own list of the same active rows with
+    every pre-assessment prefetched into `pre_assessments`; given, the rows
+    are not read a second time."""
     today = timezone.localdate()
     now = timezone.now()
-    children = list(children_qs.filter(status=Child.ACTIVE)
-                    .prefetch_related("pre_assessments"))
+    children = (active_children if active_children is not None
+                else list(children_qs.filter(status=Child.ACTIVE)
+                          .prefetch_related("pre_assessments")))
     ids = [c.id for c in children]
 
     last_completed_appt, has_upcoming = _booking_state(ids, now)
@@ -117,7 +124,8 @@ def compute_alerts(children_qs):
     for c in children:
         pas = list(c.pre_assessments.all())
         completed_pas = [p for p in pas if p.status == PreAssessment.COMPLETED]
-        open_pas = [p for p in pas if p.status != PreAssessment.COMPLETED]
+        # An open row older than the newest completed one is abandoned.
+        open_pas = live_open_pre_assessments(pas)
 
         # 1. Consent missing on an open pre-assessment (no signed consent on file).
         if open_pas and c.id not in signed_consent:
@@ -148,7 +156,7 @@ def compute_alerts(children_qs):
     return _sorted(alerts)
 
 
-def compute_staff_alerts(children_qs):
+def compute_staff_alerts(children_qs, active_children=None):
     """A social worker's gaps, over their own (already scoped) records.
 
     These are what stops a case moving that is theirs to close. They cannot
@@ -158,7 +166,8 @@ def compute_staff_alerts(children_qs):
     step 2.
     """
     now = timezone.now()
-    children = list(children_qs.filter(status=Child.ACTIVE))
+    children = (active_children if active_children is not None
+                else list(children_qs.filter(status=Child.ACTIVE)))
     ids = [c.id for c in children]
 
     has_referral = set(CaseReferral.objects.filter(
@@ -231,14 +240,25 @@ def compute_staff_alerts(children_qs):
     return _sorted(alerts)
 
 
-def alerts_for(request, children_qs):
+def alerts_for(request, children_qs, active_children=None):
     """The care gaps for whoever is asking, over children already scoped to them.
 
     The Dashboard's card and the assistant's list_care_gaps both call this, so
     they name the same children. A psychologist keeps the clinical rules and the
-    ISA keeps them agency-wide; a user with no role is scoped to nothing
-    upstream and gets [].
+    ISA keeps them agency-wide; a role no branch names gets [].
+
+    `active_children` lets a caller that already holds the active rows hand
+    them over. It is used for a social worker (the rules read no
+    pre-assessment) and for the ISA, whose prefetch is the whole set; a
+    psychologist's own prefetch hides a colleague's history, which these
+    rules must still see, so theirs is read again.
     """
-    if role_of(request) == Role.STAFF:
-        return compute_staff_alerts(children_qs)
-    return compute_alerts(children_qs)
+    role = role_of(request)
+    if role in capabilities.SOCIAL_WORK:
+        return compute_staff_alerts(children_qs, active_children)
+    if role == Role.PSYCHOLOGIST:
+        return compute_alerts(children_qs, None)
+    if role in capabilities.SEES_EVERY_RECORD:
+        return compute_alerts(children_qs, active_children)
+    # A role no branch names has no care gaps to act on.
+    return []

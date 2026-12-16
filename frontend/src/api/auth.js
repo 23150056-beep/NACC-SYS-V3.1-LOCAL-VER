@@ -21,8 +21,8 @@ export const verifySignInCode = (email, code) =>
 export const finishSetup = (body) =>
   api.post('/auth/setup/', body).then((r) => r.data);
 
-export const markLicenceChecked = (userId) =>
-  api.post(`/users/${userId}/check-license/`).then((r) => r.data);
+export const verifyPsychologist = (userId) =>
+  api.post(`/users/${userId}/verify/`).then((r) => r.data);
 
 /* Requests that were queued before sign-up moved to Gmail still need their
  * typed address proved, or the ISA cannot approve them (accounts/views.py). */

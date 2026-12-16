@@ -10,6 +10,11 @@ class Role(models.Model):
     ADMINISTRATOR = "Administrator"
     PSYCHOLOGIST = "Psychologist"
     STAFF = "Staff"
+    OFFICER = "Officer"
+    # The role rows that must exist. Not who may use the system: that is
+    # accounts.capabilities.EVERY_ROLE, which gains the Officer in a later
+    # work package.
+    NAMES = (ADMINISTRATOR, PSYCHOLOGIST, STAFF, OFFICER)
 
     role_name = models.CharField(max_length=50, unique=True)
     created_at = models.DateTimeField(auto_now_add=True)
@@ -48,7 +53,7 @@ class User(AbstractUser):
         max_length=254, unique=True, null=True, blank=True, editable=False)
     # Created through the open Gmail sign-up, not by an administrator or the
     # old request queue. The ISA's "New accounts" tile and the psychologist
-    # licence check read it.
+    # verification read it.
     self_signup = models.BooleanField(default=False)
     middle_initial = models.CharField(max_length=5, blank=True)
     contact_details = models.CharField(max_length=50, blank=True)
@@ -114,11 +119,15 @@ class User(AbstractUser):
         neither has heard of `status`). Deriving one from the other here means
         the two cannot drift, and — the reason it exists — a status added
         later cannot accidentally authenticate because someone forgot to set
-        `is_active` alongside it. Callers set `status` and nothing else.
+        `is_active` alongside it. A new account sets `status` and nothing else.
 
-        Caveat for future work: a queryset-level `.update(status=...)` skips
-        this and would leave the two out of step. Change status through an
-        instance save."""
+        Status moves go through accounts.lifecycle.USER_LIFECYCLE.move() with
+        extra={"is_active": is_active_for(status)}. move() is a conditional
+        queryset update, so it skips this method and the caller derives
+        is_active itself; what it buys is that a stale copy cannot win a
+        race. An edit's save leaves status out of update_fields (see
+        config.lifecycle.Lifecycle.edit_fields).
+        """
         from accounts.gmail import email_key
 
         self.is_active = self.status == self.ACTIVE
@@ -185,19 +194,12 @@ class UserProfile(models.Model):
     facebook = models.CharField(max_length=200, blank=True, default="")
     twitter = models.CharField(max_length=200, blank=True, default="")
     instagram = models.CharField(max_length=200, blank=True, default="")
-    # The PRC license a social worker or psychologist practises under. The
-    # Social Case Study Report's signature block prints both. Only the person
-    # themselves writes them, and only a Staff or Psychologist account has one -
-    # an administrator is IT support. A date in the past is allowed on purpose:
-    # a lapsed license is a fact about the person, not an input error.
-    license_number = models.CharField(max_length=50, blank=True, default="")
-    license_valid_until = models.DateField(null=True, blank=True)
-    # When the ISA checked the licence number against the PRC's own records,
-    # and who. A psychologist who signed up on their own is not offered to
-    # social workers until this is set (accounts/licence.py); accounts that
-    # existed before the check were marked by migration 0020.
-    license_checked_at = models.DateTimeField(null=True, blank=True)
-    license_checked_by = models.ForeignKey(
+    # When the ISA verified this account, and who. A psychologist who signed
+    # up on their own is not offered to social workers until this is set
+    # (accounts/verification.py); psychologists that existed when migration
+    # 0021 ran were marked then.
+    verified_at = models.DateTimeField(null=True, blank=True)
+    verified_by = models.ForeignKey(
         settings.AUTH_USER_MODEL, null=True, blank=True,
         on_delete=models.SET_NULL, related_name="+")
     created_at = models.DateTimeField(auto_now_add=True)
@@ -211,14 +213,10 @@ class UserProfile(models.Model):
 
 
 class AgencyProfile(models.Model):
-    """Who the agency is, as printed on its reports: one row, pk=1.
+    """Who the agency is: one row, pk=1.
 
-    Agency-wide and set by an administrator in Settings. It exists because the
-    Social Case Study Report's signature block needs the Head of Office's name
-    and the printed headings need the office's name and address, and until now
-    those were typed into each report by hand or not at all. The ISA is the
-    agency's IT support and not the head of office, so the Head of Office is a
-    name and a title held here, never an account.
+    Agency-wide and set by an administrator in Settings. It holds the agency's
+    name, the office address that calendar invites carry, and contact details.
 
     Blank is a valid state - an agency that has not filled it in prints lines
     to complete by hand, as the other printed forms do.
@@ -227,8 +225,6 @@ class AgencyProfile(models.Model):
     agency_name = models.CharField(max_length=200, blank=True, default="")
     office_address = models.TextField(max_length=500, blank=True, default="")
     contact_details = models.TextField(max_length=300, blank=True, default="")
-    head_of_office_name = models.CharField(max_length=150, blank=True, default="")
-    head_of_office_title = models.CharField(max_length=150, blank=True, default="")
     updated_at = models.DateTimeField(auto_now=True)
 
     class Meta:

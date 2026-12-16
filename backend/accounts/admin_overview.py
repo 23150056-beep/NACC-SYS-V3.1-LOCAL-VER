@@ -8,7 +8,7 @@ here writes, calls a gateway or asks the assistant anything. Each "Test"
 button on the screen goes to the endpoint that already tests that one thing.
 
 What it must never carry is kept out by the module's shape rather than by a
-promise: it imports no model that holds case text (the case study, remarks,
+promise: it imports no model that holds case text (remarks,
 reports, interviews, plans), reads no answer a child gave, and the assistant's
 audit rows are taken with a `values_list` that names its columns, so a job's
 text is never loaded. accounts/tests/test_admin_overview.py plants a sentinel
@@ -28,12 +28,15 @@ from urllib.parse import quote
 
 from django.conf import settings
 from django.db import DatabaseError, connection
-from django.db.models import Count, Exists, F, Max, Min, OuterRef, Q, Subquery, Sum
-from django.db.models.functions import Lower
+from django.db.models import (Case, Count, Exists, F, Max, Min, OuterRef, Q, Subquery, Sum,
+                              Value, When, Window)
+from django.db.models.functions import Lower, RowNumber
 from django.utils import timezone
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from accounts import capabilities
+from accounts.display import name_or_number, one_line
 from accounts.lockout import ADDRESS_LOCK_LABEL, NOT_AN_EMAIL, readable_sign_in_name
 from accounts.models import Role, SmsSend, User
 from accounts.names import REPLACEMENT
@@ -100,7 +103,7 @@ _EMAIL_LIMIT = Q(category=ActivityLog.SECURITY, kind=ActivityLog.KIND_EMAIL_LIMI
 # account is no longer pending, so nothing else bounds them but the IP limit.
 _SELF_SIGNUP = Q(category=ActivityLog.SECURITY, kind=ActivityLog.KIND_SELF_SIGNUP)
 
-NEED_KEYS = ("access_requests", "new_accounts", "licence_checks", "lockouts",
+NEED_KEYS = ("access_requests", "new_accounts", "psychologists_to_verify", "lockouts",
              "temp_passwords", "stuck_requests",
              "no_social_worker", "archived_holder", "names_to_fix", "duplicates")
 
@@ -135,6 +138,28 @@ def _short(user):
     if first and last:
         return f"{first[0]}. {last}"
     return _person(user)
+
+
+def _named_person(user):
+    """The name the casework desk knows an account by: what was typed into the
+    account, one plain line, and never the email address."""
+    return name_or_number(user)
+
+
+def _named_short(user):
+    """`_short` for the casework desk."""
+    first = " ".join(str(user.first_name or "").split())
+    last = " ".join(str(user.last_name or "").split())
+    if first and last:
+        return one_line(f"{first[0]}. {last}")
+    return _named_person(user)
+
+
+def _namers(casework):
+    """(person, short): the console's pair, or the casework desk's, which never
+    falls back to an email address. The queue functions take their names from
+    here so the one rule does not have two copies."""
+    return (_named_person, _named_short) if casework else (_person, _short)
 
 
 def _span(days):
@@ -189,10 +214,17 @@ def _queue(key, group, count, hint, link, items):
 
 
 def _access_requests(now):
+    # The ten rows carry the whole queue's figures as window values, so the
+    # count, the oldest wait and the unconfirmed addresses cost no query of
+    # their own.
     pending = User.objects.filter(status=User.PENDING)
-    stats = pending.aggregate(
-        n=Count("id"), oldest=Min("created_at"),
-        unconfirmed=Count("id", filter=Q(email_verified=False)))
+    shown = list(pending.select_related("requested_role")
+                 .annotate(w_n=Window(Count("id")), w_oldest=Window(Min("created_at")),
+                           w_unconfirmed=Window(Count("id", filter=Q(email_verified=False))))
+                 .order_by("created_at", "id")[:QUEUE_ITEMS])
+    stats = ({"n": shown[0].w_n, "oldest": shown[0].w_oldest,
+              "unconfirmed": shown[0].w_unconfirmed} if shown
+             else {"n": 0, "oldest": None, "unconfirmed": 0})
     count = stats["n"]
     if not count:
         hint = "No one is waiting for access"
@@ -202,7 +234,7 @@ def _access_requests(now):
             hint += f" · {_plural(stats['unconfirmed'], 'email', 'emails')} unconfirmed"
     items = []
     # Longest wait first: a request is a person who cannot work yet.
-    for user in pending.select_related("requested_role").order_by("created_at", "id")[:QUEUE_ITEMS]:
+    for user in shown:
         asked = (f"Asked for {user.requested_role.role_name}"
                  if user.requested_role else "No role stated")
         if user.google_sub:
@@ -241,32 +273,24 @@ def _new_accounts(now):
     return _queue("new_accounts", "people", count, hint, None, items)
 
 
-def _licence_checks(now):
-    """Psychologists who signed up on their own and have not been checked:
-    social workers cannot ask them to take a case until the ISA has looked the
-    number up and ticked it (accounts/licence.py)."""
+def _psychologists_to_verify(now):
+    """Psychologists who signed up on their own and have not been verified:
+    social workers cannot ask them to take a case until the ISA has verified
+    them (accounts/verification.py)."""
     rows = (User.objects
             .filter(self_signup=True, status=User.ACTIVE,
                     role__role_name=Role.PSYCHOLOGIST,
-                    profile__license_checked_at__isnull=True)
-            .select_related("profile"))
+                    profile__verified_at__isnull=True))
     count = rows.count()
-    hint = ("Every psychologist's licence is checked" if not count
-            else "Not offered to social workers until checked")
+    hint = ("Every psychologist is verified" if not count
+            else "Not offered to social workers until verified")
     items = []
     for user in rows.order_by("created_at", "id")[:QUEUE_ITEMS]:
-        # A row with no profile at all (the join above is a LEFT one) has
-        # recorded nothing; it is still waiting.
-        profile = getattr(user, "profile", None)
-        number = getattr(profile, "license_number", "")
-        valid = getattr(profile, "license_valid_until", None)
-        until = (f" · valid until {valid:%b} {valid.day}, {valid.year}" if valid else "")
-        item = _item(_person(user), f"PRC {number or 'no number given'}{until}",
+        item = _item(_person(user), f"Signed up {_ago(user.created_at, now)}",
                      f"/users?edit={user.pk}")
-        item.update({"id": user.pk, "license_number": number,
-                     "license_valid_until": valid.isoformat() if valid else None})
+        item["id"] = user.pk
         items.append(item)
-    return _queue("licence_checks", "people", count, hint, None, items)
+    return _queue("psychologists_to_verify", "people", count, hint, None, items)
 
 
 def _lockouts(now):
@@ -281,8 +305,9 @@ def _lockouts(now):
     """
     since = now - timedelta(hours=LOCKOUT_HOURS)
     rows = ActivityLog.objects.filter(_ANY_LOCKOUT, created_at__gte=since)
-    count = rows.count()
-    recent = list(rows.order_by("-created_at", "-id")[:QUEUE_ITEMS])
+    recent = list(rows.annotate(w_n=Window(Count("id")))
+                  .order_by("-created_at", "-id")[:QUEUE_ITEMS])
+    count = recent[0].w_n if recent else 0
     names = [None if r.entity_label == ADDRESS_LOCK_LABEL else _locked_name(r.entity_label)
              for r in recent]
     wanted = {n.lower() for n in names if n and n != NOT_AN_EMAIL}
@@ -372,7 +397,7 @@ def _temp_passwords(now, holders):
     return _queue("temp_passwords", "people", count, hint, None, items)
 
 
-def _stuck_requests(now):
+def _stuck_requests(now, casework=False):
     """A psychologist who has not answered, and a child nobody asked again.
 
     The first is `care_gaps.ASSIGNMENT_ANSWER_DAYS`, the same week the social
@@ -382,10 +407,10 @@ def _stuck_requests(now):
     latest answer was "no" and who has no psychologist and no open question
     waits for a person to notice.
     """
+    _person, _short = _namers(casework)
     cutoff = now - timedelta(days=ASSIGNMENT_ANSWER_DAYS)
     silent = AssignmentRequest.objects.filter(
         status=AssignmentRequest.PENDING, created_at__lte=cutoff, child__status=Child.ACTIVE)
-    silent_count = silent.count()
 
     latest = AssignmentRequest.objects.filter(child=OuterRef("pk")).order_by("-created_at", "-id")
     still_open = AssignmentRequest.objects.filter(
@@ -397,18 +422,23 @@ def _stuck_requests(now):
                           last_decided=Subquery(latest.values("decided_at")[:1]))
                 .filter(last_status=AssignmentRequest.DECLINED)
                 .filter(~Exists(still_open)))
-    declined_count = declined.count()
 
     rows = []
-    for req in (silent.select_related("child", "psychologist")
-                .order_by("created_at", "id")[:QUEUE_ITEMS]):
+    silent_rows = list(silent.select_related("child", "psychologist")
+                       .annotate(w_n=Window(Count("id")))
+                       .order_by("created_at", "id")[:QUEUE_ITEMS])
+    silent_count = silent_rows[0].w_n if silent_rows else 0
+    for req in silent_rows:
         rows.append((req.created_at, _item(
             _child_label(req.child),
             f"Asked {_short(req.psychologist)} {_ago(req.created_at, now)}",
             _child_link(req.child_id))))
     # The longest-declined first, so the ten shown are the ten most overdue.
-    ids = list(declined.order_by("last_decided", "pk")
-               .values_list("last_request", flat=True)[:QUEUE_ITEMS])
+    overdue = list(declined.annotate(w_n=Window(Count("pk")))
+                   .order_by("last_decided", "pk")
+                   .values_list("last_request", "w_n")[:QUEUE_ITEMS])
+    ids = [request_id for request_id, _n in overdue]
+    declined_count = overdue[0][1] if overdue else 0
     if ids:
         for req in (AssignmentRequest.objects.filter(pk__in=ids)
                     .select_related("child", "psychologist")):
@@ -432,10 +462,41 @@ def _stuck_requests(now):
                   "/children", [item for _at, item in rows])
 
 
-def _no_social_worker(now):
+# Who holds a record, for the active ones: the three counts below read the same
+# rows, so they are taken in one query.
+_SOCIAL_INACTIVE = Q(social_worker__isnull=False) & ~Q(social_worker__status=User.ACTIVE)
+# An active account whose role cannot hold records (a social worker promoted or
+# changed to Psychologist). Read at call time: a list may be widened in a test.
+def _social_wrong_role():
+    return (Q(social_worker__isnull=False) & Q(social_worker__status=User.ACTIVE)
+            & ~Q(social_worker__role__role_name__in=capabilities.HOLDS_RECORDS))
+
+
+def _social_gone():
+    """A social worker who cannot hold records: inactive, or no longer in a
+    role that may."""
+    return _SOCIAL_INACTIVE | _social_wrong_role()
+
+
+_PSYCH_GONE = Q(assigned_psychologist__isnull=False) & ~Q(
+    assigned_psychologist__status=User.ACTIVE)
+
+
+def _active_children_tally():
+    gone = _social_gone()
+    return Child.objects.filter(status=Child.ACTIVE).aggregate(
+        no_social_worker=Count("id", filter=Q(social_worker__isnull=True)),
+        no_psychologist=Count("id", filter=Q(assigned_psychologist__isnull=True)),
+        stranded=Count("id", distinct=True, filter=gone | _PSYCH_GONE),
+        social_gone=Count("social_worker", distinct=True, filter=_SOCIAL_INACTIVE),
+        social_role=Count("social_worker", distinct=True, filter=_social_wrong_role()),
+        psych_gone=Count("assigned_psychologist", distinct=True, filter=_PSYCH_GONE))
+
+
+def _no_social_worker(now, tally, casework=False):
     orphans = Child.objects.filter(status=Child.ACTIVE, social_worker__isnull=True)
-    count = orphans.count()
-    hint = ("Only you can open them until a social worker is assigned" if count
+    count = tally["no_social_worker"]
+    hint = ("Only the ISA and the RACC Officer can open them until a social worker is assigned" if count
             else "Every active record has a social worker")
     items = [_item(_child_label(c),
                    f"{c.case_type or 'No case type'} · added {_ago(c.created_at, now)}",
@@ -444,31 +505,37 @@ def _no_social_worker(now):
     return _queue("no_social_worker", "records", count, hint, "/children", items)
 
 
-def _archived_holder(now):
-    """Records whose social worker or psychologist can no longer sign in.
+def _archived_holder(now, tally, casework=False):
+    """Records whose social worker or psychologist can no longer hold them.
     Archiving an account moves nothing (CLAUDE.md, "Each social worker's own
-    records"), so these sit with a holder nobody can reach until the ISA
-    transfers them. A psychologist's caseload is the same case: the child
-    stays "assigned" to an account that cannot open a single page."""
-    social_gone = Q(social_worker__isnull=False) & ~Q(social_worker__status=User.ACTIVE)
-    psych_gone = Q(assigned_psychologist__isnull=False) & ~Q(
-        assigned_psychologist__status=User.ACTIVE)
-    stranded = Child.objects.filter(status=Child.ACTIVE).filter(social_gone | psych_gone)
-    stats = stranded.aggregate(
-        n=Count("id", distinct=True),
-        social=Count("social_worker", filter=social_gone, distinct=True),
-        psych=Count("assigned_psychologist", filter=psych_gone, distinct=True))
-    count = stats["n"]
-    holders = stats["social"] + stats["psych"]
-    hint = (f"Held by {_plural(holders, 'deactivated account', 'deactivated accounts')}"
-            if count else "No record is held by a deactivated account")
+    records"), and neither does a change of role, so these sit with a holder
+    nobody can reach until the ISA transfers them: a deactivated account, or
+    an active one that is no longer a social worker (a closed record of a
+    promoted worker, reopened in place, comes back to them). A psychologist's
+    caseload is the same case: the child stays "assigned" to an account that
+    cannot open a single page. The key stays `archived_holder`."""
+    _person, _short = _namers(casework)
+    stranded = Child.objects.filter(status=Child.ACTIVE).filter(_social_gone() | _PSYCH_GONE)
+    count = tally["stranded"]
+    inactive = tally["social_gone"] + tally["psych_gone"]
+    wrong_role = tally["social_role"]
+    parts = []
+    if inactive:
+        parts.append(f"{_plural(inactive, 'deactivated account', 'deactivated accounts')}")
+    if wrong_role:
+        parts.append(f"{_plural(wrong_role, 'account', 'accounts')} no longer a social worker")
+    hint = ("Held by " + " · ".join(parts)) if count else \
+        "No record is held by an unavailable account"
     items = []
-    rows = (stranded.select_related("social_worker", "assigned_psychologist")
+    rows = (stranded.select_related("social_worker__role", "assigned_psychologist")
             .order_by("id")[:QUEUE_ITEMS])
     for c in rows:
         held = []
-        if c.social_worker_id and c.social_worker.status != User.ACTIVE:
-            held.append(f"Social worker {_person(c.social_worker)} (inactive)")
+        if c.social_worker_id:
+            if c.social_worker.status != User.ACTIVE:
+                held.append(f"Social worker {_person(c.social_worker)} (inactive)")
+            elif not capabilities.may_hold_records(c.social_worker):
+                held.append(f"{_person(c.social_worker)} (no longer a social worker)")
         if c.assigned_psychologist_id and c.assigned_psychologist.status != User.ACTIVE:
             held.append(f"Psychologist {_person(c.assigned_psychologist)} (inactive)")
         items.append(_item(_child_label(c), " · ".join(held), _child_link(c.pk)))
@@ -489,11 +556,11 @@ def _names_to_fix(now):
              .filter(Q(first_name__contains=REPLACEMENT)
                      | Q(middle_initial__contains=REPLACEMENT)
                      | Q(last_name__contains=REPLACEMENT)))
-    count = users.count()
+    shown = list(users.annotate(w_n=Window(Count("id"))).order_by("id")[:QUEUE_ITEMS])
+    count = shown[0].w_n if shown else 0
     hint = (f"{_plural(count, 'account', 'accounts')} with a letter that did not save; "
             f"retype the name" if count else "No account name has an unreadable letter")
-    items = [_item(_person(u), "Account", f"/users?edit={u.pk}")
-             for u in users.order_by("id")[:QUEUE_ITEMS]]
+    items = [_item(_person(u), "Account", f"/users?edit={u.pk}") for u in shown]
     return _queue("names_to_fix", "records", count, hint, None, items)
 
 
@@ -747,8 +814,12 @@ def _people(now, holders):
 
     counts = dict(User.objects.filter(status=User.ACTIVE, role__isnull=False)
                   .values_list("role__role_name").annotate(n=Count("id")))
+    # Every role row there is, in the order the console has always drawn
+    # them: administrators, social workers, psychologists, then the Officer.
     roles = {name: counts.get(name, 0)
-             for name in (Role.ADMINISTRATOR, Role.STAFF, Role.PSYCHOLOGIST)}
+             for name in sorted(Role.NAMES,
+                                key=lambda n: (n != Role.ADMINISTRATOR, n != Role.STAFF,
+                                               n == Role.OFFICER))}
 
     # Distinct people, latest sign-in each. The sign-in line is the only
     # record of one: User.last_login is stamped by the Google door alone.
@@ -787,7 +858,21 @@ def _people(now, holders):
 # --- workload: where the caseload sits -------------------------------------
 
 
-def _workload(now):
+def _social_worker_row(user, person, casework):
+    row = {"id": user.pk, "name": person(user), "active": user.active,
+           "inactive_account": user.status != User.ACTIVE}
+    if casework:
+        row["may_hold"] = user.status == User.ACTIVE and capabilities.may_hold_records(user)
+    return row
+
+
+def _workload(now, tally, casework=False):
+    """Where the caseload sits. On the casework desk (`casework=True`, the
+    RACC Officer's) the names never fall back to an address, and every account
+    that holds an active record is listed, whatever its role is now, marked
+    `may_hold: false` when it can no longer be given one. The console's answer
+    is unchanged."""
+    _person, _short = _namers(casework)
     today = timezone.localdate(now)
 
     # A deactivated psychologist stays in the list for as long as children are
@@ -809,11 +894,20 @@ def _workload(now):
     # bars are for comparing loads, which a list by surname hides.
     psychologist_rows = sorted(psychologists, key=lambda u: (-(u.active + u.pending), -u.active))
 
-    social_workers = (User.objects.filter(role__role_name=Role.STAFF)
+    social_workers = (User.objects
                       .annotate(active=Count("social_work_records",
                                              filter=Q(social_work_records__status=Child.ACTIVE)))
-                      .filter(Q(status=User.ACTIVE) | Q(active__gt=0))
                       .order_by("last_name", "first_name", "id"))
+    if casework:
+        # An account that is no longer a social worker is still a holder while
+        # it holds an active record, and the desk is where it gets moved.
+        social_workers = social_workers.filter(
+            Q(role__role_name__in=capabilities.HOLDS_RECORDS, status=User.ACTIVE)
+            | Q(active__gt=0)).select_related("role")
+    else:
+        social_workers = social_workers.filter(
+            role__role_name__in=capabilities.HOLDS_RECORDS).filter(
+            Q(status=User.ACTIVE) | Q(active__gt=0))
     social_worker_rows = sorted(social_workers, key=lambda u: -u.active)
 
     # A window that still offers a day: any weekly one, or a dated one that
@@ -833,11 +927,9 @@ def _workload(now):
         "psychologists": [{"id": u.pk, "name": _person(u), "active": u.active,
                            "pending": u.pending, "inactive_account": u.status != User.ACTIVE}
                           for u in psychologist_rows],
-        "social_workers": [{"id": u.pk, "name": _person(u), "active": u.active,
-                            "inactive_account": u.status != User.ACTIVE}
+        "social_workers": [_social_worker_row(u, _person, casework)
                            for u in social_worker_rows],
-        "unassigned": Child.objects.filter(status=Child.ACTIVE,
-                                           assigned_psychologist__isnull=True).count(),
+        "unassigned": tally["no_psychologist"],
         "no_availability": [{"id": u.pk, "name": _person(u)} for u in unbookable],
         "on_leave": [{"id": r.psychologist_id, "name": _person(r.psychologist),
                       "start": r.starts_on.isoformat(), "end": r.ends_on.isoformat()}
@@ -860,7 +952,7 @@ _TAILS = {
     ActivityLog.KIND_DECLINE: re.compile(r" — access request declined " + _ASKED + "$"),
     ActivityLog.KIND_RESET: re.compile(r" — password reset$"),
     ActivityLog.KIND_REACTIVATE: re.compile(r" — account reactivated$"),
-    ActivityLog.KIND_LICENSE_CHECK: re.compile(r" - licence checked$"),
+    ActivityLog.KIND_VERIFIED: re.compile(r" - verified$"),
 }
 _REQUEST_TAIL = re.compile(r" — access request " + _ASKED + "$")
 
@@ -933,8 +1025,8 @@ def _security_text(row):
                 return "approval", f"Approved {who} as {found['role']} (asked for: {found['asked']})"
             if row.kind == ActivityLog.KIND_DECLINE:
                 return "decline", f"Declined the access request from {who} (asked for: {found['asked']})"
-            if row.kind == ActivityLog.KIND_LICENSE_CHECK:
-                return "license_check", f"Checked the licence of {who}"
+            if row.kind == ActivityLog.KIND_VERIFIED:
+                return "verified", f"Verified the psychologist {who}"
             if row.kind == ActivityLog.KIND_RESET:
                 return "reset", f"Issued a temporary password to {who}"
             return "reactivate", f"Reactivated {who}"
@@ -980,8 +1072,10 @@ def _assistant_reads(since, cap):
 
     jobs = AssistantJob.objects.filter(created_at__gte=since, child__isnull=False,
                                        job_type__in=ACCESS_LOGGED_JOB_TYPES)
-    total = (jobs.exclude(job_type="self_report").count()
-             + jobs.filter(job_type="self_report").values("input_ref").distinct().count())
+    counted = jobs.aggregate(
+        plain=Count("id", filter=~Q(job_type="self_report")),
+        surveys=Count("input_ref", distinct=True, filter=Q(job_type="self_report")))
+    total = counted["plain"] + counted["surveys"]
     rows = (jobs.order_by("-created_at", "-id")
             .values_list("job_type", "input_ref", "child_id", "created_at", "ok",
                          "created_by__first_name", "created_by__middle_initial",
@@ -1019,21 +1113,37 @@ def _security_log(now):
             .exclude(category=ActivityLog.SECURITY, entity_label=NOT_A_SECURITY_EVENT))
     entries, totals = [], {}
 
-    bulk = Q()
-    for kind, picked, _one, _many in _BULK:
-        bulk |= picked
-        rows = week.filter(picked).order_by("-created_at", "-id")
-        totals[kind] = rows.count()
-        for row in rows[:BULK_CAP]:
+    # One query for every lane of the log. A row's lane is the first bulk kind
+    # it matches (they cannot overlap: each is told apart by action, actor or
+    # entity id), else "rest". Within a lane the rows are numbered newest first
+    # and counted, so the database hands back only the lines each lane may show
+    # (BULK_CAP, or LOG_ROWS for the rest) together with how many it holds.
+    lane = Case(*[When(picked, then=Value(key)) for key, picked, _o, _m in _BULK],
+                default=Value("rest"))
+    newest_first = [F("created_at").desc(), F("id").desc()]
+    shown_rows = (week.annotate(lane=lane)
+                  .annotate(place=Window(RowNumber(), partition_by=[F("lane")],
+                                         order_by=newest_first),
+                            lane_total=Window(Count("id"), partition_by=[F("lane")]))
+                  .filter(place__lte=Case(When(lane="rest", then=Value(LOG_ROWS)),
+                                          default=Value(BULK_CAP)))
+                  .order_by("lane", "place"))
+    by_lane = {}
+    for row in shown_rows:
+        by_lane.setdefault(row.lane, []).append(row)
+        totals[row.lane] = row.lane_total
+    for kind, _picked, _one, _many in _BULK:
+        totals.setdefault(kind, 0)
+        for row in by_lane.get(kind, ()):
             entries.append((row.created_at, {"at": _iso(row.created_at), "kind": kind,
                                              "actor": row.actor_label or "System",
                                              "text": _bulk_text(kind, row)}))
     reads, totals[_READS[0]] = _assistant_reads(since, BULK_CAP)
     entries += reads
 
-    rest = week.exclude(bulk)
-    rest_total = rest.count()
-    for row in rest.order_by("-created_at", "-id")[:LOG_ROWS]:
+    rest_rows = by_lane.get("rest", ())
+    rest_total = totals.pop("rest", 0)
+    for row in rest_rows:
         kind, text = _security_text(row)
         entries.append((row.created_at, {"at": _iso(row.created_at), "kind": kind,
                                          "actor": row.actor_label or "System", "text": text}))
@@ -1072,15 +1182,16 @@ class AdminOverviewView(APIView):
     def get(self, request):
         now = timezone.now()
         holders = _temp_password_holders(now)
+        tally = _active_children_tally()
         needs = {
             "access_requests": _access_requests(now),
             "new_accounts": _new_accounts(now),
-            "licence_checks": _licence_checks(now),
+            "psychologists_to_verify": _psychologists_to_verify(now),
             "lockouts": _lockouts(now),
             "temp_passwords": _temp_passwords(now, holders),
             "stuck_requests": _stuck_requests(now),
-            "no_social_worker": _no_social_worker(now),
-            "archived_holder": _archived_holder(now),
+            "no_social_worker": _no_social_worker(now, tally),
+            "archived_holder": _archived_holder(now, tally),
             "names_to_fix": _names_to_fix(now),
             "duplicates": _duplicates(now),
         }
@@ -1099,7 +1210,7 @@ class AdminOverviewView(APIView):
             ],
             "version": version,
             "people": _people(now, holders),
-            "workload": _workload(now),
+            "workload": _workload(now, tally),
             "security_log": log,
             "security_log_more": log_more,
         })

@@ -71,10 +71,10 @@ class OneAccountPerInboxTest(TestCase):
 
 
 class BackfillTest(TestCase):
-    """Migration 0020, run on rows that already exist."""
+    """Migration 0022, run on rows that already exist."""
 
     def setUp(self):
-        self.migration = importlib.import_module("accounts.migrations.0020_gmail_backfills")
+        self.migration = importlib.import_module("accounts.migrations.0022_gmail_backfills")
 
     def test_the_later_of_two_colliding_rows_is_left_without_a_key(self):
         first = User.objects.create_user(email="jdoe123@gmail.com", username="a", password="x12345678")
@@ -95,10 +95,10 @@ class BackfillTest(TestCase):
                                          role=psych_role)
         staff = User.objects.create_user(email="s@t.ph", username="s", password="x12345678",
                                          role=staff_role)
-        self.migration.check_existing_psychologists(apps, None)
+        self.migration.verify_existing_psychologists(apps, None)
         psych.refresh_from_db()
-        self.assertIsNotNone(psych.profile.license_checked_at)
-        self.assertIsNone(psych.profile.license_checked_by)
+        self.assertIsNotNone(psych.profile.verified_at)
+        self.assertIsNone(psych.profile.verified_by)
         self.assertFalse(hasattr(User.objects.get(pk=staff.pk), "profile"))
 
     def test_it_logs_nothing_for_a_clean_table(self):

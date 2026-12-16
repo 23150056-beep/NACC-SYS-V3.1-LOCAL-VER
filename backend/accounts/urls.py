@@ -1,6 +1,7 @@
 from django.urls import path, include
 from rest_framework.routers import DefaultRouter
 from accounts.admin_overview import AdminOverviewView
+from accounts.casework import CaseworkOverviewView, SocialWorkersView
 from accounts.code_views import (
     CodeRequestView, CodeVerifyView, SetupView, SignupConfirmView, SignupStartView,
 )
@@ -34,6 +35,11 @@ urlpatterns = [
     path("auth/google/config/", GoogleAuthConfigView.as_view(), name="google-config"),
     # The ISA's console: everything waiting on them, in one request.
     path("admin/overview/", AdminOverviewView.as_view(), name="admin-overview"),
+    # The casework desk (the ISA and the RACC Officer): the records queues and
+    # the workload, with nothing of IT's. And who may hold a record, for the
+    # pickers - the user directory (/users/) stays the ISA's.
+    path("casework/overview/", CaseworkOverviewView.as_view(), name="casework-overview"),
+    path("social-workers/", SocialWorkersView.as_view(), name="social-workers"),
     path("sms-test/", SmsConfigTestView.as_view(), name="sms-test"),
     path("email-test/", EmailConfigTestView.as_view(), name="email-test"),
     path("auth/refresh/", PasswordBoundTokenRefreshView.as_view(), name="token_refresh"),
@@ -45,7 +51,7 @@ urlpatterns = [
     # Which emails you get - one switch each. No id, same rule.
     path("auth/me/email-notifications/", MyEmailNotificationsView.as_view(),
          name="my-email-notifications"),
-    # The agency's name, address and head of office. Anyone reads, the ISA writes.
+    # The agency's name, address and contact details. Anyone reads, the ISA writes.
     path("agency-profile/", AgencyProfileView.as_view(), name="agency-profile"),
     path("auth/change-password/", ChangePasswordView.as_view(), name="change-password"),
     path("roles/", RoleListView.as_view(), name="role-list"),

@@ -17,11 +17,12 @@ fresh agreement texts that number once to say so
 noticed: the wrong handset gets a text that says "Not you?".
 
 `texts_allowed()` is the one test every custodian text goes through
-(accounts/sms_notifications.py). The ISA and social workers record all of this;
+(accounts/sms_notifications.py). The ISA, the RACC Officer and social workers record all of this;
 a psychologist cannot change it.
 """
 from django.utils import timezone
 
+from accounts import capabilities
 from accounts.models import Role
 from accounts.phone import InvalidPhilippineMobile, normalise_ph_mobile
 from children import intake
@@ -80,15 +81,18 @@ def apply(attrs, instance, user, role):
     before["custodian_contact"] = before["custodian_contact"] or ""
     before["custodian_sms_consent"] = bool(before["custodian_sms_consent"])
 
-    if role not in (Role.ADMINISTRATOR, Role.STAFF):
+    if role not in capabilities.KEEPS_RECORDS:
+        # Only the psychologist has the one exception below; any other role
+        # that gets here is refused outright.
         changed = [f for f in FIELDS if f in attrs and attrs[f] != before[f]]
-        if changed and _leaves_custodian_behind(attrs, instance) and not any(
-                attrs.get(f) for f in FIELDS):
+        if (role == Role.PSYCHOLOGIST and changed
+                and _leaves_custodian_behind(attrs, instance) and not any(
+                    attrs.get(f) for f in FIELDS)):
             attrs.update(custodian_name="", custodian_contact="", custodian_sms_consent=False,
                          custodian_sms_consent_at=None, custodian_sms_consent_by=None)
             return {}
         if changed:
-            return {changed[0]: "Only the social worker or the ISA records the custodian."}
+            return {changed[0]: "Only the social worker, the RACC Officer or the ISA records the custodian."}
         for f in FIELDS:
             attrs.pop(f, None)
         return {}

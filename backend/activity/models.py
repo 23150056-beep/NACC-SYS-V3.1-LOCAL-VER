@@ -7,8 +7,9 @@ class ActivityLog(models.Model):
     # A psychologist asked to take a child, and their answer
     # (children/assignment.py). Entity type "Assignment"; the id is the child's.
     REQUESTED, ACCEPTED, DECLINED, WITHDRAWN = "requested", "accepted", "declined", "withdrawn"
-    # A case study made final, and taken back to a draft (case_study/views.py).
-    # Entity type "CaseStudy"; the id is the child's.
+    # A case study made final, and taken back to a draft. The feature is gone
+    # (children 0035) but old log lines remain: entity type "CaseStudy", the
+    # id the child's.
     FINALIZED, REOPENED = "finalized", "reopened"
     # A duplicate record taken out by the ISA (children/duplicates.py). Entity
     # type "Child"; the label reads "C-0050 (duplicate of C-0049)", since the
@@ -75,9 +76,9 @@ class ActivityLog(models.Model):
     # would read the second sentence as a repeat of the first.
     KIND_MOVE_DETAIL, KIND_MOVE_COPY = "move_detail", "move_copy"
     # The Gmail sign-up and set-up lines, and the ISA ticking a psychologist's
-    # licence as checked (accounts/code_views.py, accounts/views.py). Picked out
+    # account as verified (accounts/code_views.py, accounts/views.py). Picked out
     # by kind, never by their words: the label carries a name the person chose.
-    KIND_SELF_SIGNUP, KIND_LICENSE_CHECK = "self_signup", "license_check"
+    KIND_SELF_SIGNUP, KIND_VERIFIED = "self_signup", "verified"
     kind = models.CharField(max_length=20, blank=True, default="", db_default="")
     created_at = models.DateTimeField(auto_now_add=True)
 

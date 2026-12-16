@@ -193,6 +193,12 @@ export default function Login() {
         const message = err.response.data?.detail || 'Too many failed login attempts. Try again later.';
         setError(message);
         failed(message);
+      } else if (err.response?.status === 401 && ['unknown_role', 'no_role'].includes(err.response.data?.code)
+                 && err.response.data?.detail) {
+        // Raised only AFTER the password was accepted (LoginSerializer.get_token),
+        // so its sentence tells nothing to someone who does not know the password.
+        setError(err.response.data.detail);
+        failed(err.response.data.detail);
       } else {
         setError('Invalid username or password.');
         failed('Sign-in failed. Check your credentials.');

@@ -78,37 +78,41 @@ class NewAccountsQueueTest(Base):
         self.assertIn("No new sign-ups", queue["hint"])
 
 
-class LicenceChecksQueueTest(Base):
-    def psych(self, email, number="PSY-1", checked=False, **extra):
+class VerifyQueueTest(Base):
+    def psych(self, email, verified=False, **extra):
         user = self.person(email, Role.PSYCHOLOGIST, **extra)
         UserProfile.objects.create(
-            user=user, license_number=number,
-            license_valid_until=timezone.localdate().replace(year=2999, month=3, day=14),
-            license_checked_at=timezone.now() if checked else None)
+            user=user, verified_at=timezone.now() if verified else None)
         return user
 
-    def test_only_unchecked_self_signed_up_active_psychologists(self):
+    def test_only_unverified_self_signed_up_active_psychologists(self):
         waiting = self.psych("waiting123@gmail.com", self_signup=True)
-        self.psych("checked1234@gmail.com", self_signup=True, checked=True)
+        self.psych("verified1234@gmail.com", self_signup=True, verified=True)
         self.psych("added12345@gmail.com")                       # not self sign-up
         self.person("staff12345@gmail.com", Role.STAFF, self_signup=True)
         self.psych("gone1234567@gmail.com", self_signup=True, status=User.ARCHIVED)
-        queue = self.queue("licence_checks")
+        queue = self.queue("psychologists_to_verify")
         self.assertEqual((queue["group"], queue["count"]), ("people", 1))
+        self.assertEqual(queue["hint"], "Not offered to social workers until verified")
         row = queue["items"][0]
-        self.assertEqual(row, {
-            "label": "waiting123@gmail.com", "sub": "PRC PSY-1 · valid until Mar 14, 2999",
-            "link": f"/users?edit={waiting.pk}", "id": waiting.pk,
-            "license_number": "PSY-1", "license_valid_until": "2999-03-14"})
+        self.assertEqual(row["label"], "waiting123@gmail.com")
+        self.assertEqual((row["link"], row["id"]), (f"/users?edit={waiting.pk}", waiting.pk))
+        self.assertNotIn("license_number", row)
 
-    def test_the_row_leaves_when_the_isa_checks_it(self):
+    def test_a_psychologist_with_no_profile_row_still_waits(self):
+        self.person("noprofile12@gmail.com", Role.PSYCHOLOGIST, self_signup=True)
+        self.assertEqual(self.queue("psychologists_to_verify")["count"], 1)
+
+    def test_the_row_leaves_when_the_isa_verifies_it(self):
         user = self.psych("waiting123@gmail.com", self_signup=True)
-        self.as_user(self.admin).post(f"/api/users/{user.pk}/check-license/")
-        self.assertEqual(self.queue("licence_checks")["count"], 0)
+        self.as_user(self.admin).post(f"/api/users/{user.pk}/verify/")
+        queue = self.queue("psychologists_to_verify")
+        self.assertEqual(queue["count"], 0)
+        self.assertEqual(queue["hint"], "Every psychologist is verified")
 
     def test_the_security_log_words_the_new_lines_by_their_kind(self):
         user = self.psych("waiting123@gmail.com", self_signup=True)
-        self.as_user(self.admin).post(f"/api/users/{user.pk}/check-license/")
+        self.as_user(self.admin).post(f"/api/users/{user.pk}/verify/")
         ActivityLog.objects.create(
             actor=None, actor_label="System", action=ActivityLog.UPDATED,
             category=ActivityLog.SECURITY, entity_type="User", entity_id=user.pk,
@@ -116,17 +120,17 @@ class LicenceChecksQueueTest(Base):
             kind=ActivityLog.KIND_SELF_SIGNUP)
         log = self.as_user(self.admin).get("/api/admin/overview/").data["security_log"]
         by_kind = {line["kind"]: line["text"] for line in log}
-        self.assertEqual(by_kind["license_check"], "Checked the licence of waiting123@gmail.com")
+        self.assertEqual(by_kind["verified"], "Verified the psychologist waiting123@gmail.com")
         self.assertEqual(by_kind["self_signup"], "waiting123@gmail.com - signed up")
 
-    def test_a_name_that_mimics_a_licence_line_is_not_one(self):
+    def test_a_name_that_mimics_a_verification_line_is_not_one(self):
         # Only the kind written by the code counts, never the words.
         ActivityLog.objects.create(
             actor=None, actor_label="System", action=ActivityLog.UPDATED,
             category=ActivityLog.USER, entity_type="User", entity_id=1,
-            entity_label="Evil - licence checked")
+            entity_label="Evil - verified")
         log = self.as_user(self.admin).get("/api/admin/overview/").data["security_log"]
-        self.assertNotIn("license_check", [line["kind"] for line in log])
+        self.assertNotIn("verified", [line["kind"] for line in log])
 
 
 class UsersDirectoryTest(Base):

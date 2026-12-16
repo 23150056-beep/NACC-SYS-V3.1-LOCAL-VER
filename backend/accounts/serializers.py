@@ -1,14 +1,15 @@
 from rest_framework import serializers
 from rest_framework_simplejwt.serializers import TokenObtainPairSerializer
 from django.contrib.auth import get_user_model
+from django.db.models import Q
 from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import ValidationError as DjangoValidationError
-from accounts import gmail, licence
+from accounts import capabilities, gmail, role_change, verification
+from accounts.lifecycle import EDIT_DOORS, USER_LIFECYCLE, is_active_for
 from accounts.models import AgencyProfile, Role, UserProfile
 from accounts.names import refuse_unreadable
-from accounts.scoping import role_of
 from activity.models import ActivityLog
-from accounts.token_claims import stamp
+from accounts.token_claims import refuse_unknown_role, stamp
 from activity.services import log_activity
 
 User = get_user_model()
@@ -27,13 +28,15 @@ class UserSerializer(serializers.ModelSerializer):
     # than the subject id itself: the directory needs to show *how* someone
     # gets in, and the raw identifier is of no use to any client.
     google_linked = serializers.SerializerMethodField()
-    # Whether the account has a password it can sign in with. A Gmail
-    # sign-up has none (it signs in by a mailed code), so the screen hides
-    # "Temporary password" for it.
+    # Whether there is a password to change. A Google-linked account can still
+    # hold one (it linked Google later, or the ISA reset it), and reactivating
+    # forces a change exactly where this is true, so the screen asks this
+    # rather than guessing from google_linked. A Gmail sign-up has none (it
+    # signs in by a mailed code), so the screen hides "Temporary password".
     has_password = serializers.SerializerMethodField()
-    # A psychologist who signed up on their own and whose licence the ISA has
-    # not ticked yet: not offered to social workers until then.
-    license_pending = serializers.SerializerMethodField()
+    # A psychologist who signed up on their own and whom the ISA has not
+    # verified yet: not offered to social workers until then.
+    verification_pending = serializers.SerializerMethodField()
     # What the person claimed about themselves at sign-up. Exposed so the
     # approval queue can pre-fill the administrator's choice — and named
     # `requested_` throughout so no client mistakes it for a granted role.
@@ -49,7 +52,7 @@ class UserSerializer(serializers.ModelSerializer):
             "role", "role_name",
             "requested_role", "requested_role_name",
             "fullname", "status", "must_change_password", "admin_takeover_pending",
-            "google_linked", "has_password", "license_pending", "self_signup",
+            "google_linked", "has_password", "verification_pending", "self_signup",
             "last_login", "created_at",
         ]
         read_only_fields = [
@@ -59,7 +62,7 @@ class UserSerializer(serializers.ModelSerializer):
             "phone", "phone_verified", "email_verified",
             "must_change_password", "admin_takeover_pending",
             "requested_role", "requested_role_name",
-            "google_linked", "has_password", "license_pending", "self_signup",
+            "google_linked", "has_password", "verification_pending", "self_signup",
             "last_login", "created_at",
         ]
 
@@ -69,8 +72,17 @@ class UserSerializer(serializers.ModelSerializer):
     def get_has_password(self, obj):
         return obj.has_usable_password()
 
-    def get_license_pending(self, obj):
-        return licence.licence_pending(obj)
+    def get_verification_pending(self, obj):
+        return verification.verification_pending(obj)
+
+
+# Columns an account edit leaves alone (is_active follows the status, which
+# the edit never writes either).
+_EDIT_NEVER_WRITES = (
+    "is_active", "password", "last_login", "date_joined", "is_staff",
+    "is_superuser", "must_change_password", "admin_takeover_pending",
+    "google_sub", "requested_role", "created_at", "phone", "phone_verified",
+)
 
 
 class UserWriteSerializer(serializers.ModelSerializer):
@@ -78,8 +90,10 @@ class UserWriteSerializer(serializers.ModelSerializer):
     another user's password. Creation issues a server-generated temporary
     password (see UserViewSet.create); later changes go through the
     reset-password action or the user's own change-password endpoint."""
-    # Email IS the username — the field is optional and derived from email.
-    username = serializers.CharField(required=False, allow_blank=True)
+    # Email IS the username, so it is never taken from the request: a client
+    # that chose its own could collide with another account's (a 500) or make
+    # the two differ, and sign-in looks accounts up by email.
+    username = serializers.CharField(read_only=True)
     role = serializers.PrimaryKeyRelatedField(
         queryset=Role.objects.all(), required=False, allow_null=True)
 
@@ -89,11 +103,38 @@ class UserWriteSerializer(serializers.ModelSerializer):
             "id", "email", "username", "first_name", "last_name",
             "middle_initial", "contact_details", "role", "status",
         ]
+        # The column's own unique validator answers an exact-case duplicate
+        # with the model's wording; validate_email is the one check, so the
+        # same fault reads the same whatever the letter case.
+        extra_kwargs = {"email": {"validators": []}}
 
     # Names are refused with a replacement character in them (accounts/names.py);
     # one the record already holds passes, so it can be edited around.
     def _name(self, field, value):
         return refuse_unreadable(value, getattr(self.instance, field, None))
+
+    def validate_email(self, value):
+        # One spelling per address: sign-in and every "is this address taken"
+        # check compare after lowercasing, and the column's own unique
+        # constraint is exact, so "Ana@x.ph" and "ana@x.ph" could both exist.
+        value = (value or "").strip().lower()
+        # Older rows could be given a username that is not their email; an
+        # address another row holds only as its username would pass the email
+        # check and then fail the username column's unique constraint (a 500).
+        taken = User.objects.filter(Q(email__iexact=value) | Q(username__iexact=value))
+        if self.instance is not None:
+            taken = taken.exclude(pk=self.instance.pk)
+        if taken.exists():
+            raise serializers.ValidationError("Another account already uses this address.")
+        # One account per inbox: j.doe@gmail.com and jdoe@gmail.com are the
+        # same mailbox, and the key they share is unique.
+        key = gmail.email_key(value)
+        same_inbox = User.objects.filter(email_key=key)
+        if self.instance is not None:
+            same_inbox = same_inbox.exclude(pk=self.instance.pk)
+        if key and same_inbox.exists():
+            raise serializers.ValidationError("Another account already uses this address.")
+        return value
 
     def validate_first_name(self, value):
         return self._name("first_name", value)
@@ -103,18 +144,6 @@ class UserWriteSerializer(serializers.ModelSerializer):
 
     def validate_middle_initial(self, value):
         return self._name("middle_initial", value)
-
-    def validate_email(self, value):
-        """One account per inbox: j.doe@gmail.com and jdoe@gmail.com are the
-        same mailbox, and the key they share is unique."""
-        key = gmail.email_key(value)
-        taken = User.objects.filter(email_key=key)
-        if self.instance is not None:
-            taken = taken.exclude(pk=self.instance.pk)
-        if key and taken.exists():
-            raise serializers.ValidationError(
-                "An account with this email address already exists.")
-        return value
 
     def validate(self, attrs):
         """An account may not be saved into the roleless state.
@@ -143,10 +172,7 @@ class UserWriteSerializer(serializers.ModelSerializer):
         if self.instance is not None and self.instance.status == User.PENDING:
             # A request is let in by approve/ and nowhere else: it asks for a
             # role, refuses an unconfirmed address and refuses Administrator.
-            # Flipping the status here would skip all three.
-            if attrs.get("status") == User.ACTIVE:
-                raise serializers.ValidationError(
-                    {"status": "Approve it from Access Requests."})
+            # The lifecycle check below refuses a status flip from here.
             # A Google request's address is the one Google verified, and
             # resend never serves it, so a corrected address could not be
             # confirmed again and the request could never be approved.
@@ -165,21 +191,20 @@ class UserWriteSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError(
                 {"status": "This person has not finished setting up yet. "
                            "They choose their role when they sign in."})
-        # `status` is writable here, so this endpoint is a second way to
-        # deactivate the last administrator — the one account the system
-        # cannot replace. Any move off ACTIVE counts: is_active follows
-        # status, so "pending" locks them out exactly as "archived" does.
+        # The last administrator is the one account the system cannot
+        # replace, so a status edit gets that explanation before the generic
+        # "use the real door" one. Any move off ACTIVE counts.
         if (self.instance is not None and attrs.get("status", User.ACTIVE) != User.ACTIVE
                 and self.instance.is_last_active_administrator()):
             raise serializers.ValidationError(
                 {"status": "This is the only administrator account. Create the "
                            "replacement administrator first — that hands over "
                            "properly — then deactivate this one."})
+        USER_LIFECYCLE.refuse_edit(self.instance, attrs, EDIT_DOORS)
         return attrs
 
     def create(self, validated_data):
-        if not validated_data.get("username"):
-            validated_data["username"] = validated_data.get("email")
+        validated_data["username"] = validated_data.get("email")
         user = User(**validated_data)
         # The view sets the real temp password right after; the unusable
         # placeholder guarantees no login window exists before it does.
@@ -188,7 +213,7 @@ class UserWriteSerializer(serializers.ModelSerializer):
         return user
 
     def validate_role(self, value):
-        """A role can be corrected, but not in the two directions that would
+        """Only a role row the code knows can be assigned; then: a role can be corrected, but not in the two directions that would
         break something the rest of the system depends on.
 
         Roles used to be frozen once assigned (adviser's rule). That left an
@@ -205,6 +230,8 @@ class UserWriteSerializer(serializers.ModelSerializer):
         * An Administrator's role cannot be changed away. It is the agency's
           recovery account, and there may be only one.
         """
+        if value is not None and value.role_name not in Role.NAMES:
+            raise serializers.ValidationError("Unknown role.")
         instance = self.instance
         if instance is None or instance.role_id == getattr(value, "id", None):
             return value
@@ -216,6 +243,12 @@ class UserWriteSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError(
                 "An Administrator's role cannot be changed. Create the "
                 "replacement administrator first.")
+        # Away from Staff only while no active record is held (role_change).
+        # Locks the account's row; UserViewSet.update keeps the transaction
+        # open through the save.
+        refusal = role_change.refusal_for(instance, value)
+        if refusal:
+            raise serializers.ValidationError(refusal)
         return value
 
     def update(self, instance, validated_data):
@@ -237,7 +270,11 @@ class UserWriteSerializer(serializers.ModelSerializer):
         # Keep username in sync with email (email is the username).
         if validated_data.get("email"):
             instance.username = validated_data["email"]
-        instance.save()
+        # The status column and is_active are never written by an edit: a form
+        # opened before a Deactivate would put the old values back. The rest
+        # of the credential and sign-in columns are not an edit's either.
+        instance.save(update_fields=USER_LIFECYCLE.edit_fields(
+            instance, also_skip=_EDIT_NEVER_WRITES))
 
         # Logged separately from the ordinary "updated" line, and naming both
         # roles: "who made her a psychologist, and when" is a question the
@@ -295,9 +332,12 @@ def _complete_admin_takeover(new_admin):
               .filter(role__role_name=Role.ADMINISTRATOR, status=User.ACTIVE)
               .exclude(pk=new_admin.pk))
     for old in others:
-        old.status = User.ARCHIVED
-        # is_active follows status automatically (User.save).
-        old.save(update_fields=["status", "updated_at"])
+        # A queryset update skips User.save, so is_active goes with the move.
+        # False means somebody archived this account first: nothing to log.
+        if not USER_LIFECYCLE.move(
+                old, User.ARCHIVED,
+                extra={"is_active": is_active_for(User.ARCHIVED)}):
+            continue
         log_activity(
             new_admin, ActivityLog.ARCHIVED, ActivityLog.USER,
             entity_type="User",
@@ -326,6 +366,8 @@ class LoginSerializer(TokenObtainPairSerializer):
 
     @classmethod
     def get_token(cls, user):
+        # No token is minted for a role the code does not know.
+        refuse_unknown_role(user)
         token = super().get_token(user)
         token["role"] = user.role.role_name if user.role else None
         # Both doors mint tokens through here, so binding the token to the
@@ -359,10 +401,10 @@ class SignupSerializer(serializers.Serializer):
     password = serializers.CharField(write_only=True)
     requested_role = serializers.CharField(required=False, allow_blank=True)
 
-    # The two roles a person may ask to be. Administrator is absent on
-    # purpose: that account is the agency's recovery path and is created only
-    # by another administrator, so a queue for it is not a queue but a target.
-    REQUESTABLE = (Role.PSYCHOLOGIST, Role.STAFF)
+    # The roles a person may ask to be are capabilities.CLAIMABLE_AT_SIGNUP.
+    # Administrator is absent on purpose: that account is the agency's
+    # recovery path and is created only by another administrator, so a queue
+    # for it is not a queue but a target.
 
     # One message for every refusal that involves an existing address —
     # taken, archived, or otherwise spoken for. Saying which would turn this
@@ -386,9 +428,9 @@ class SignupSerializer(serializers.Serializer):
     def validate_requested_role(self, value):
         if not value:
             return ""
-        if value not in self.REQUESTABLE:
+        if value not in capabilities.CLAIMABLE_AT_SIGNUP:
             raise serializers.ValidationError(
-                f"Choose one of: {', '.join(self.REQUESTABLE)}.")
+                f"Choose one of: {', '.join(capabilities.CLAIMABLE_AT_SIGNUP)}.")
         return value
 
     def validate_password(self, value):
@@ -431,57 +473,14 @@ _SOCIAL_HOSTS = {
 }
 
 
-LICENSE_FIELDS = ("license_number", "license_valid_until")
-
-
 class UserProfileSerializer(serializers.ModelSerializer):
     """A person's own optional details. Never anybody else's — the view binds
     this to request.user and takes no id."""
 
     class Meta:
         model = UserProfile
-        fields = ["facebook", "twitter", "instagram",
-                  "license_number", "license_valid_until", "updated_at"]
+        fields = ["facebook", "twitter", "instagram", "updated_at"]
         read_only_fields = ["updated_at"]
-
-    def _holds_a_license(self):
-        """Social workers and psychologists are licensed; an administrator is
-        the agency's IT support and has no PRC license to record."""
-        request = self.context.get("request")
-        return role_of(request) in (Role.STAFF, Role.PSYCHOLOGIST)
-
-    def to_representation(self, instance):
-        data = super().to_representation(instance)
-        # Not offered, rather than offered blank: a blank would read as a
-        # license somebody has yet to fill in.
-        if not self._holds_a_license():
-            for name in LICENSE_FIELDS:
-                data.pop(name, None)
-        return data
-
-    def validate(self, attrs):
-        if not self._holds_a_license():
-            sent = [name for name in LICENSE_FIELDS if name in attrs]
-            if sent:
-                raise serializers.ValidationError({
-                    sent[0]: "An administrator account has no PRC license to record. "
-                             "Only social workers and psychologists do."})
-        number = attrs.get("license_number")
-        if number and licence.held_by_another(number, self.instance.user):
-            raise serializers.ValidationError({"license_number": licence.ALREADY_HELD})
-        return attrs
-
-    def update(self, instance, validated_data):
-        # A checked licence is a check of THAT number. Changing or blanking it
-        # puts a self-signed-up psychologist back in the ISA's queue, or they
-        # would stay offerable with a number nobody looked at.
-        number = validated_data.get("license_number")
-        if (number is not None and number != instance.license_number
-                and instance.license_checked_at is not None
-                and instance.user.self_signup):
-            instance.license_checked_at = None
-            instance.license_checked_by = None
-        return super().update(instance, validated_data)
 
     def _normalise(self, field, value):
         raw = (value or "").strip()
@@ -532,12 +531,12 @@ class UserProfileSerializer(serializers.ModelSerializer):
 
 
 class AgencyProfileSerializer(serializers.ModelSerializer):
-    """The agency's name, address and head of office. Every field is optional
+    """The agency's name, address and contact details. Every field is optional
     and trimmed; the lengths are the model's, which the serializer enforces
     because a TextField's max_length is otherwise only a hint."""
 
     class Meta:
         model = AgencyProfile
         fields = ["agency_name", "office_address", "contact_details",
-                  "head_of_office_name", "head_of_office_title", "updated_at"]
+                  "updated_at"]
         read_only_fields = ["updated_at"]

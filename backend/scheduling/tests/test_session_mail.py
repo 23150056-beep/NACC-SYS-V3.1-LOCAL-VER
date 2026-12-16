@@ -89,6 +89,10 @@ class SessionMailBase(TestCase):
         self.admin = make("admin@t.ph", "Ada", "Admin", Role.ADMINISTRATOR)
         self.psy = make("psy@t.ph", "Marivic", "Bulan", Role.PSYCHOLOGIST)
         self.psy2 = make("psy2@t.ph", "Jose", "Rizal", Role.PSYCHOLOGIST)
+        # The RACC Officer holds nothing and gets no email of its own; its row
+        # is the migration's, so it is fetched, not created.
+        roles[Role.OFFICER] = Role.objects.get_or_create(role_name=Role.OFFICER)[0]
+        self.officer = make("officer@t.ph", "Corazon", "Dizon", Role.OFFICER)
         self.child = self._child(self.sw)
         for person in (self.psy, self.psy2):
             AvailabilityBlock.objects.create(
@@ -418,7 +422,8 @@ class MovedTest(SessionMailBase):
             self.cancel(self.sw, appointment)
         with self.outbox() as sent:
             res = self.change(self.admin, appointment, start=self.later())
-        self.assertEqual(200, res.status_code, res.data)
+        # A cancelled session cannot be moved at all now (appointment lifecycle).
+        self.assertEqual(400, res.status_code, res.data)
         self.assertEqual([], sent)
 
 

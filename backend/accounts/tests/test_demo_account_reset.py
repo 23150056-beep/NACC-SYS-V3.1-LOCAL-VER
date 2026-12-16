@@ -1,4 +1,4 @@
-"""accounts 0021: the one-shot demo clean-out runs only on the demo API."""
+"""accounts 0023: the one-shot demo clean-out runs only on the demo API."""
 import importlib
 import os
 from datetime import timedelta
@@ -14,7 +14,7 @@ from children.models import AssignmentRequest, Child
 from clinical.models import PreAssessment, RemarkNote
 from scheduling.models import Appointment, AvailabilityBlock
 
-migration = importlib.import_module("accounts.migrations.0021_demo_account_reset")
+migration = importlib.import_module("accounts.migrations.0023_demo_account_reset")
 DEMO = {"RENDER_SERVICE_NAME": "nacc-v3-demo-api"}
 
 
@@ -25,7 +25,7 @@ def run():
 class DemoAccountResetTests(TestCase):
     def setUp(self):
         roles = {r: Role.objects.get_or_create(role_name=r)[0]
-                 for r in (Role.STAFF, Role.PSYCHOLOGIST, Role.ADMINISTRATOR)}
+                 for r in (Role.STAFF, Role.PSYCHOLOGIST, Role.ADMINISTRATOR, Role.OFFICER)}
         make = User.objects.create_user
         self.isa = make(email="isa@t.ph", username="isa@t.ph", password="x12345678",
                         role=roles[Role.ADMINISTRATOR])
@@ -33,6 +33,8 @@ class DemoAccountResetTests(TestCase):
                        role=roles[Role.STAFF])
         self.psy = make(email="psy@t.ph", username="psy@t.ph", password="x12345678",
                         role=roles[Role.PSYCHOLOGIST])
+        self.officer = make(email="off@t.ph", username="off@t.ph", password="x12345678",
+                            role=roles[Role.OFFICER])
         self.pending = make(email="p@t.ph", username="p@t.ph", password="x12345678",
                             status=User.PENDING)
         self.setup = make(email="s@t.ph", username="s@t.ph", password="x12345678",
@@ -56,7 +58,7 @@ class DemoAccountResetTests(TestCase):
         return set(User.objects.values_list("email", flat=True))
 
     def assert_untouched(self):
-        self.assertEqual(User.objects.count(), 6)
+        self.assertEqual(User.objects.count(), 7)
         self.assertEqual(self.child.__class__.objects.get().social_worker, self.sw)
         self.assertFalse(ActivityLog.objects.filter(entity_label__startswith="Demo reset").exists())
 
@@ -85,14 +87,14 @@ class DemoAccountResetTests(TestCase):
         self.assertEqual(AssignmentRequest.objects.count(), 0)
         self.assertEqual(UserProfile.objects.filter(user=self.psy.pk).count(), 0)
         line = ActivityLog.objects.get(category="security", entity_label__startswith="Demo reset")
-        self.assertIn("removed 5 accounts", line.entity_label)
+        self.assertIn("removed 6 accounts", line.entity_label)
         self.assertIsNone(line.actor)
 
     def test_no_administrator_deletes_nothing(self):
         User.objects.filter(pk=self.isa.pk).update(role=None)
         with patch.dict(os.environ, DEMO):
             run()
-        self.assertEqual(User.objects.count(), 6)
+        self.assertEqual(User.objects.count(), 7)
 
     def test_second_run_is_harmless(self):
         with patch.dict(os.environ, DEMO):

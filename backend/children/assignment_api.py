@@ -18,7 +18,7 @@ from rest_framework.decorators import action
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
-from accounts import email_notifications
+from accounts import capabilities, email_notifications
 from accounts.display import display_name
 from accounts.models import Role
 from accounts.scoping import role_of, visible_pre_assessments
@@ -95,7 +95,7 @@ class AssignmentRequestViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin,
 
     - a psychologist, the ones addressed to them;
     - a social worker, the ones on their own records (accounts/scoping.py);
-    - the ISA, all of them.
+    - the ISA and the RACC Officer, all of them.
 
     Outside that a request 404s, the "hidden, not disclosed" convention.
     """
@@ -115,7 +115,9 @@ class AssignmentRequestViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin,
             qs = qs.filter(psychologist=self.request.user)
         elif role == Role.STAFF:
             qs = qs.filter(child__social_worker=self.request.user)
-        elif role != Role.ADMINISTRATOR:
+        elif role in capabilities.SEES_EVERY_RECORD:
+            pass
+        else:
             return qs.none()
         if self.action != "list":
             # The filters narrow the queue, never which request an answer
@@ -157,10 +159,10 @@ class AssignmentRequestViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin,
     @action(detail=True, methods=["post"])
     def withdraw(self, request, pk=None):
         req = self.get_object()
-        # The ISA, or the social worker whose record it is - get_object has
+        # The ISA, the RACC Officer, or the social worker whose record it is - get_object has
         # already narrowed a social worker to their own records.
-        if role_of(request) not in (Role.ADMINISTRATOR, Role.STAFF):
-            return Response({"detail": "Only the ISA or the record's social worker "
+        if role_of(request) not in capabilities.KEEPS_RECORDS:
+            return Response({"detail": "Only the RACC Officer, the ISA or the record's social worker "
                                        "can withdraw a request."},
                             status=status.HTTP_403_FORBIDDEN)
         try:

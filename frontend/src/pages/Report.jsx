@@ -10,11 +10,17 @@ import {
 import { useOpenFromLink } from '../utils/links';
 import ReportViewer from '../components/ReportViewer';
 import { reportTypeLabel } from '../config/caseData';
+import { KEEPS_RECORDS } from '../config/roles';
 import ReportCheckNote from '../components/ReportCheckNote';
 import UploadDrawer from '../components/UploadDrawer';
 import { hasCheckNote } from '../utils/reportCheck';
 import { loadAll } from '../utils/load';
+import { useChildren } from '../context/ChildrenContext';
 
+
+// Files and referrals carry created_at only, so "newest" is newest filed.
+const stamped = (e) => e.updated_at || e.created_at || e.date || '';
+const newestFirst = (a, b) => stamped(b).localeCompare(stamped(a)) || b.id - a.id;
 
 export default function Report() {
   const { user } = useAuth();
@@ -22,13 +28,14 @@ export default function Report() {
   const navigate = useNavigate();
   const role = user?.role_name || 'Staff';
   const isPsych = role === 'Psychologist';
-  const isStaffOrAdmin = ['Administrator', 'Staff'].includes(role);
+  const isStaffOrAdmin = KEEPS_RECORDS.includes(role);
   const [tab, setTab] = useState('results');
   const [entries, setEntries] = useState([]);
   const [files, setFiles] = useState([]);
   const [viewing, setViewing] = useState(null); // the report being read on screen
   const [caseReferrals, setCaseReferrals] = useState([]);
-  const [children, setChildren] = useState([]);
+  const { children: allChildren, revalidate: revalidateChildren } = useChildren();
+  const children = useMemo(() => allChildren.filter((c) => c.status === 'active'), [allChildren]);
   const [q, setQ] = useState('');
   const [upload, setUpload] = useState(null); // { kind: 'report' | 'case_referral', child }
   const [openChild, setOpenChild] = useState(null);
@@ -47,17 +54,19 @@ export default function Report() {
     () => api.get('/result-entries/').then((r) => setEntries(r.data)),
     () => api.get('/report-files/').then((r) => setFiles(r.data)),
     () => api.get('/case-referrals/').then((r) => setCaseReferrals(r.data)),
-    () => api.get('/children/').then((r) => setChildren(r.data.filter((c) => c.status === 'active'))),
-  ], 'Could not load the results. Check your connection and refresh.'), [toast]);
+    () => revalidateChildren(),
+  ], 'Could not load the results. Check your connection and refresh.'), [toast, revalidateChildren]);
   useEffect(() => { load(); }, [load]);
 
   const visibleEntries = useMemo(() => entries
     .filter((e) => (e.child_name || '').toLowerCase().includes(q.toLowerCase()))
     .sort((a, b) => (b.date || '').localeCompare(a.date || '')), [entries, q]);
   const visibleFiles = useMemo(() => files
-    .filter((f) => (f.child_name || '').toLowerCase().includes(q.toLowerCase())), [files, q]);
+    .filter((f) => (f.child_name || '').toLowerCase().includes(q.toLowerCase()))
+    .sort(newestFirst), [files, q]);
   const visibleCaseReferrals = useMemo(() => caseReferrals
-    .filter((f) => (f.child_name || '').toLowerCase().includes(q.toLowerCase())), [caseReferrals, q]);
+    .filter((f) => (f.child_name || '').toLowerCase().includes(q.toLowerCase()))
+    .sort(newestFirst), [caseReferrals, q]);
 
   const grouped = useMemo(() => {
     const map = new Map();
@@ -65,7 +74,14 @@ export default function Report() {
       if (!map.has(e.child)) map.set(e.child, { child: e.child, child_name: e.child_name, entries: [] });
       map.get(e.child).entries.push(e);
     }
-    return [...map.values()].sort((a, b) => (a.child_name || '').localeCompare(b.child_name || ''));
+    // Last in, first out: the child with the most recently filed or edited
+    // entry first. Entries carry created_at only (no updated_at), then date.
+    const stamp = (g) => g.entries.reduce((m, e) => {
+      const t = stamped(e);
+      return t > m ? t : m;
+    }, '');
+    return [...map.values()].sort((a, b) => stamp(b).localeCompare(stamp(a))
+      || (a.child_name || '').localeCompare(b.child_name || ''));
   }, [visibleEntries]);
 
   const download = async (f) => {

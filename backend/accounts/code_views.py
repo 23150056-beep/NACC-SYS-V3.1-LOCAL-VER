@@ -5,7 +5,7 @@ Five open endpoints, one idea: whoever can read the mail for an address may
 make an account for it and sign in to it. What stops that being a free-for-all
 is that the address must be a real Gmail one (the code goes to it), a person
 reaches nothing until they have chosen a role and filled in their details, and
-a psychologist is not offered cases until the ISA has checked the licence.
+a psychologist is not offered cases until the ISA has verified them.
 
 Every door answers the same whether or not an account exists: a start for a
 taken address, a request for an address with no account and a wrong code all
@@ -19,20 +19,18 @@ signed note that says "this person proved the address", good for finishing
 set-up and nothing else.
 """
 import logging
-from datetime import date, timedelta
 
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import update_last_login
 from django.core import signing
 from django.db import DatabaseError, IntegrityError, transaction
-from django.utils import timezone
 from rest_framework import generics, permissions, status
 from rest_framework.response import Response
 
-from accounts import email_codes, gmail, licence, signup_cleanup, signup_limit
+from accounts import capabilities, email_codes, gmail, signup_cleanup, signup_limit
 from accounts.lockout import client_ip, clear_failures, is_locked
 from accounts.lockout_log import locked_message, register_sign_in_failure
-from accounts.models import EmailCode, Role, UserProfile
+from accounts.models import EmailCode, Role
 from accounts.names import refuse_unreadable
 from accounts.phone import InvalidPhilippineMobile, normalise_ph_mobile
 from accounts.serializers import LoginSerializer, UserSerializer
@@ -57,7 +55,6 @@ TICKET_MAX_AGE = 30 * 60
 # The ISA keeps the password door, so a mail outage cannot lock out the one
 # person who would fix it.
 _CODE_STATUSES = (User.ACTIVE, User.SETUP)
-SETUP_ROLES = (Role.STAFF, Role.PSYCHOLOGIST)
 
 
 def _posted(request, name):
@@ -276,7 +273,10 @@ class SetupView(generics.GenericAPIView):
         errors, values = {}, {}
 
         role = data.get("role")
-        if role not in SETUP_ROLES:
+        # What a new person may choose for themselves is what anybody may claim:
+        # the Administrator and the RACC Officer are given by the ISA, never
+        # chosen here. Read at the moment of use, so a test can widen the list.
+        if role not in capabilities.CLAIMABLE_AT_SIGNUP:
             errors["role"] = "Choose Social Worker or Psychologist."
         values["role"] = role
 
@@ -312,27 +312,6 @@ class SetupView(generics.GenericAPIView):
         except InvalidPhilippineMobile as exc:
             errors["phone"] = str(exc)
 
-        number = data.get("license_number")
-        number = number.strip() if isinstance(number, str) else ""
-        until_raw = data.get("license_valid_until")
-        until = None
-        if isinstance(until_raw, str) and until_raw.strip():
-            try:
-                until = date.fromisoformat(until_raw.strip())
-            except ValueError:
-                errors["license_valid_until"] = "Enter the date as YYYY-MM-DD."
-        if len(number) > 50:
-            errors["license_number"] = "That licence number is too long."
-        if role == Role.PSYCHOLOGIST:
-            if not number:
-                errors.setdefault("license_number",
-                                  "Enter your PRC licence number.")
-            if until is None:
-                errors.setdefault("license_valid_until",
-                                  "Enter the date your licence is valid until.")
-            elif until < timezone.localdate():
-                errors["license_valid_until"] = "That licence has already expired."
-        values["license_number"], values["license_valid_until"] = number, until
         return values, errors
 
     def post(self, request):
@@ -342,9 +321,6 @@ class SetupView(generics.GenericAPIView):
             return Response({"detail": SETUP_EXPIRED},
                             status=status.HTTP_400_BAD_REQUEST)
         values, errors = self._clean(data)
-        if ("license_number" not in errors
-                and licence.held_by_another(values["license_number"], user)):
-            errors["license_number"] = licence.ALREADY_HELD
         if errors:
             return Response(errors, status=status.HTTP_400_BAD_REQUEST)
 
@@ -364,10 +340,6 @@ class SetupView(generics.GenericAPIView):
                 user.phone, user.phone_verified = values["phone"], False
             user.status = User.ACTIVE
             user.save()
-            profile, _ = UserProfile.objects.get_or_create(user=user)
-            profile.license_number = values["license_number"]
-            profile.license_valid_until = values["license_valid_until"]
-            profile.save()
 
         update_last_login(None, user)
         out = _session_for(user)

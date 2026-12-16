@@ -4,6 +4,7 @@ import StepIndicator from '../../components/auth/StepIndicator';
 import { finishSetup } from '../../api/auth';
 import { firstError } from '../../utils/errors';
 import { useConfirm } from '../../context/ConfirmContext';
+import { CLAIMABLE_AT_SIGNUP } from '../../config/roles';
 
 /* The one-time step for a new account, between the code and the app.
  *
@@ -12,19 +13,19 @@ import { useConfirm } from '../../context/ConfirmContext';
  * on purpose: "Social Worker" and "Psychologist", not the console's "SW
  * (Staff)". The server takes the stored names, "Staff" and "Psychologist".
  */
-const CHOICES = [
+const ALL_CHOICES = [
   { role: 'Staff', title: 'Social Worker', blurb: 'Child and guardian records, referrals and booking sessions.' },
   { role: 'Psychologist', title: 'Psychologist', blurb: 'Assessments, case notes and reports for the children assigned to you.' },
 ];
-
-const today = () => new Date().toISOString().slice(0, 10);
+// Only what anybody may claim: the Administrator and the RACC Officer are
+// given by the ISA, never chosen here.
+const CHOICES = ALL_CHOICES.filter((c) => CLAIMABLE_AT_SIGNUP.includes(c.role));
 
 export default function AccountSetup({ ticket, email, onDone, onExpired }) {
   const confirm = useConfirm();
   const [role, setRole] = useState(null);
   const [form, setForm] = useState({
     first_name: '', middle_name: '', last_name: '', phone: '',
-    license_number: '', license_valid_until: '',
   });
   const [errors, setErrors] = useState({});
   const [error, setError] = useState('');
@@ -43,11 +44,6 @@ export default function AccountSetup({ ticket, email, onDone, onExpired }) {
     if (!role) { setError('Choose whether you are a Social Worker or a Psychologist.'); return; }
     if (!form.first_name.trim()) local.first_name = 'Enter your first name.';
     if (!form.last_name.trim()) local.last_name = 'Enter your last name.';
-    if (isPsy && !form.license_number.trim()) local.license_number = 'Enter your PRC licence number.';
-    if (isPsy && !form.license_valid_until) local.license_valid_until = 'Enter the date it is valid until.';
-    else if (form.license_valid_until && form.license_valid_until < today()) {
-      local.license_valid_until = 'That date has already passed.';
-    }
     if (Object.keys(local).length) { setErrors(local); return; }
     const ok = await confirm({
       title: 'Finish setting up?',
@@ -143,21 +139,10 @@ export default function AccountSetup({ ticket, email, onDone, onExpired }) {
         <Input type="tel" value={form.phone} onChange={set('phone')} placeholder="09171234567"
                autoComplete="tel" leading={<Icon name="phone" size={16} />} />
       </FormField>
-      <div className="racco-auth-duo" style={{ gap: 12 }}>
-        <FormField label="PRC licence number" required={isPsy} error={errors.license_number}
-                   hint={isPsy ? undefined : 'Optional.'} style={{ minWidth: 0 }}>
-          <Input value={form.license_number} onChange={set('license_number')} />
-        </FormField>
-        <FormField label="Valid until" required={isPsy} error={errors.license_valid_until}
-                   hint={isPsy ? undefined : 'Optional.'} style={{ minWidth: 0 }}>
-          <Input type="date" value={form.license_valid_until} onChange={set('license_valid_until')}
-                 min={today()} />
-        </FormField>
-      </div>
       {isPsy && (
         <Alert tone="info" icon={<Icon name="shield-check" size={18} />}>
           You can sign in and work straight away. Social workers can send you cases
-          once the ISA has checked your licence.
+          once the ISA has verified your account.
         </Alert>
       )}
 

@@ -1,19 +1,27 @@
 from rest_framework import serializers
 from django.contrib.auth import get_user_model
 from django.utils import timezone
-from accounts import licence
+from accounts import verification
 from accounts.display import display_name
 from accounts.names import refuse_unreadable
+from accounts import capabilities
+from accounts.capabilities import may_hold_records
 from accounts.models import Role
 from accounts.phone import as_typed as phone_as_typed
 from children import assignment, custodian, duplicates, intake
+from config.lifecycle import EditKeepsStatus
+from children.lifecycle import CHILD_LIFECYCLE, DOORS as STATUS_DOORS
 from children.models import AssignmentRequest, Child
 
 User = get_user_model()
 
 
 
-class ChildSerializer(serializers.ModelSerializer):
+class ChildSerializer(EditKeepsStatus, serializers.ModelSerializer):
+    # case_status mirrors the status, so an edit leaves both alone.
+    lifecycle = CHILD_LIFECYCLE
+    edit_skip = ("case_status",)
+
     # Frontend uses `psychologist`; map it to the assigned_psychologist FK.
     psychologist = serializers.PrimaryKeyRelatedField(
         source="assigned_psychologist", queryset=User.objects.all(),
@@ -38,6 +46,8 @@ class ChildSerializer(serializers.ModelSerializer):
     # future edit before validate_case_category ever got a chance to apply
     # its change-only exemption.
     case_category = serializers.CharField(required=False, allow_blank=True)
+    # And for the Case Type, two of whose values were retired on 14 Nov 2026.
+    case_type = serializers.CharField(required=False, allow_blank=True)
     # The same, for the two lists that retired values on 24 Sep 2026 (birth
     # status "Child", adoption types "SIBRA" and "ICA Relative", offered again
     # since 7 Oct): a value a later change retires must keep its record valid.
@@ -130,15 +140,24 @@ class ChildSerializer(serializers.ModelSerializer):
         unchanged = self.instance is not None and value == self.instance.social_worker
         if unchanged:
             return value
-        if role != Role.ADMINISTRATOR:
+        if role not in capabilities.OVERSEES_CASEWORK:
             # A staff member's own new record is set in perform_create, which
             # overrides whatever arrives here; anything else is a transfer.
             if self.instance is None and role == Role.STAFF:
                 return value
+            # An explicit null on a new record is the same as leaving the key
+            # out: the record belongs to nobody. Naming a holder, and any
+            # change on an edit, stay with OVERSEES_CASEWORK.
+            if (self.instance is None and value is None
+                    and role in capabilities.KEEPS_RECORDS):
+                return value
             raise serializers.ValidationError(
-                "Only an administrator can move a record to another social worker.")
-        if value is not None and getattr(value.role, "role_name", None) != Role.STAFF:
+                "Only the RACC Officer or the ISA (Administrator) can move a record to another social worker.")
+        if value is not None and not may_hold_records(value):
             raise serializers.ValidationError("Choose a social worker (SW) account.")
+        if value is not None and value.status != User.ACTIVE:
+            raise serializers.ValidationError(
+                "That account is not active, so records cannot be moved to it.")
         return value
 
     def validate_custodian_contact(self, value):
@@ -171,15 +190,15 @@ class ChildSerializer(serializers.ModelSerializer):
                 return value
         if not assignment.is_active_psychologist(value):
             raise serializers.ValidationError("Choose an active psychologist.")
-        if not licence.is_offerable_psychologist(value):
-            raise serializers.ValidationError(licence.NOT_CHECKED)
+        if not verification.is_offerable_psychologist(value):
+            raise serializers.ValidationError(verification.NOT_VERIFIED)
         return value
 
     def _sees_requests(self):
         request = self.context.get("request")
         role = getattr(getattr(getattr(request, "user", None), "role", None),
                        "role_name", None) if request else None
-        return role in (Role.ADMINISTRATOR, Role.STAFF)
+        return role in capabilities.KEEPS_RECORDS
 
     @staticmethod
     def _requests(obj):
@@ -295,6 +314,15 @@ class ChildSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError(f'"{value}" is not a valid choice.')
         return value
 
+    def validate_case_type(self, value):
+        if self.instance is not None and value == self.instance.case_type:
+            return value
+        if value in intake.RETIRED_CASE_TYPES:
+            raise serializers.ValidationError(f"{value} is no longer offered as a case type.")
+        if value and value not in {c[0] for c in Child.CASE_TYPE_CHOICES}:
+            raise serializers.ValidationError(f'"{value}" is not a valid choice.')
+        return value
+
     def validate_birth_status(self, value):
         return self._current_or_unchanged("birth_status", value, Child.BIRTH_STATUS_CHOICES)
 
@@ -337,6 +365,9 @@ class ChildSerializer(serializers.ModelSerializer):
         request = self.context.get("request")
         role = getattr(getattr(getattr(request, "user", None), "role", None),
                        "role_name", None) if request else None
+        # No edit changes the status, whoever sends it; resending the value
+        # the record holds is fine (the form sends everything).
+        CHILD_LIFECYCLE.refuse_edit(self.instance, attrs, STATUS_DOORS)
         if self.instance:
             # The token belongs to the submission that made the record; no
             # edit moves or sets it.
@@ -358,9 +389,8 @@ class ChildSerializer(serializers.ModelSerializer):
                 if ("assigned_psychologist" in attrs
                         and attrs["assigned_psychologist"] != self.instance.assigned_psychologist):
                     raise serializers.ValidationError(
-                        {"psychologist": "Only administrators or staff can reassign a psychologist."})
+                        {"psychologist": "Only the record's social worker, the RACC Officer or the ISA (Administrator) can choose a psychologist."})
                 attrs.pop("assignee_sees_history", None)
-                attrs.pop("status", None)
         else:
             # Create: fullname is read-only and first_name/last_name are
             # blank=True on the model, so DRF won't require any of them on

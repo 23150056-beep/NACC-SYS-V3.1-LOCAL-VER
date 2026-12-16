@@ -3,12 +3,14 @@ import { Link } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { useConfirm } from '../context/ConfirmContext';
+import { useChildren } from '../context/ChildrenContext';
+import { SEES_EVERY_RECORD } from '../config/roles';
 import {
   Card, Button, Badge, Input, FormField, Avatar, RoleBadge, Icon,
   RoleAccessPanel, Skeleton, EmptyState, Note, Switch, PAGE, hoverLift,
 } from '../ui';
 import { eventText, eventDestination } from '../utils/activity';
-import { dayHasPassed, exactDate, shortDate, timeAgo } from '../utils/time';
+import { exactDate, shortDate, timeAgo } from '../utils/time';
 import api from '../api/client';
 import {
   getMyPhone, requestPhoneCode, confirmPhoneCode, removeMyPhone,
@@ -35,23 +37,13 @@ import { getMyEmailNotifications, saveMyEmailNotifications } from '../api/email'
  * all mean the same thing) and refuses another site or a link to a post, so
  * the messages below come from it rather than being guessed at here.
  *
- * The "PRC license" card is the other thing a person writes, and only for a
- * social worker or a psychologist: the Social Case Study Report's signature
- * block prints the number and when it is valid until. An administrator is IT
- * support and has no license, so the server neither offers nor accepts it.
- *
  * There is no home address field. The earlier prototype had one; nothing in
  * the system reads a staff member's home address, and collecting personal
  * data with no purpose is what RA 10173 asks agencies not to do.
  */
 
 const LINKS_EMPTY = { facebook: '', twitter: '', instagram: '' };
-// The PRC license is its own block with its own save, so the two never send
-// or wipe each other's fields. The date is '' on screen and null on the wire.
-const LICENSE_EMPTY = { license_number: '', license_valid_until: '' };
-const EMPTY = { ...LINKS_EMPTY, ...LICENSE_EMPTY };
-const LICENSE_KEYS = Object.keys(LICENSE_EMPTY);
-
+const EMPTY = LINKS_EMPTY;
 // Short enough not to truncate in a 300px field. The note under the form is
 // where "or just your username" is said, once, rather than three times.
 const FIELDS = [
@@ -90,12 +82,11 @@ export default function MyProfile() {
   const confirm = useConfirm();
   const role = user?.role_name;
   const isPsych = role === 'Psychologist';
-  // The ISA sees the personal column only. The right-hand column is built
-  // from /children/, /appointments/ and /activity/, which for an
-  // administrator are the whole agency's - security audit trail included -
-  // and would read as "yours" under these headings.
-  const isAdmin = role === 'Administrator';
-  const holdsLicense = role === 'Staff' || role === 'Psychologist';
+  // The ISA and the RACC Officer see the personal column only. The right-hand
+  // column is built from /children/, /appointments/ and /activity/, which for
+  // them are the whole agency's (the ISA's, security audit trail included) and
+  // would read as "yours" under these headings.
+  const seesAll = SEES_EVERY_RECORD.includes(role);
 
   const [form, setForm] = useState(EMPTY);
   const [saved, setSaved] = useState(null);   // null until the server answers
@@ -110,14 +101,19 @@ export default function MyProfile() {
   const [phoneCode, setPhoneCode] = useState('');
   const [phoneError, setPhoneError] = useState('');
   const [phoneBusy, setPhoneBusy] = useState(false);
-  const [children, setChildren] = useState(null);
+  const { children: allChildren, loaded: childrenLoaded, revalidate: revalidateChildren } = useChildren();
+  // null until the first answer, as before; the server's plain list leaves closed cases out.
+  const [childrenFailed, setChildrenFailed] = useState(false);
+  const children = useMemo(
+    () => (childrenLoaded ? allChildren.filter((c) => c.status !== 'inactive') : (childrenFailed ? [] : null)),
+    [childrenLoaded, childrenFailed, allChildren]);
   const [appointments, setAppointments] = useState(null);
   const [activity, setActivity] = useState(null);
 
   useEffect(() => {
     api.get('/auth/me/profile/')
       .then((r) => {
-        const next = { ...EMPTY, ...r.data, license_valid_until: r.data.license_valid_until || '' };
+        const next = { ...EMPTY, ...r.data };
         setForm(next);
         setSaved(next);
       })
@@ -132,27 +128,23 @@ export default function MyProfile() {
   }, []);
 
   useEffect(() => {
-    if (isAdmin) return;
+    if (seesAll) return;
     // Each fails independently: a psychologist with no caseload yet should
     // still get their activity, and vice versa.
-    api.get('/children/').then((r) => setChildren(r.data)).catch(() => setChildren([]));
+    revalidateChildren().catch(() => setChildrenFailed(true));
     api.get('/appointments/').then((r) => setAppointments(r.data)).catch(() => setAppointments([]));
     api.get('/activity/').then((r) => setActivity(r.data)).catch(() => setActivity([]));
-  }, [isAdmin]);
+  }, [seesAll, revalidateChildren]);
 
   const dirty = useMemo(
     () => !!saved && FIELDS.some(([k]) => (form[k] || '') !== (saved[k] || '')),
-    [form, saved]);
-  const licenseDirty = useMemo(
-    () => !!saved && LICENSE_KEYS.some((k) => (form[k] || '').trim() !== (saved[k] || '')),
     [form, saved]);
   const hasLinks = useMemo(
     () => !!saved && FIELDS.some(([k]) => (saved[k] || '').trim()), [saved]);
 
   const stats = useMemo(() => {
     if (children === null || appointments === null) return null;
-    const active = children.filter((c) => c.status !== 'archived'
-      && (c.case_status || 'active') !== 'inactive');
+    const active = children.filter((c) => c.status === 'active');
     const now = new Date();
     const weekEnd = new Date(now); weekEnd.setDate(now.getDate() + 7);
     const upcoming = appointments.filter((a) => {
@@ -168,8 +160,7 @@ export default function MyProfile() {
     setFieldErrors({});
     try {
       const { data } = await api.patch('/auth/me/profile/', payload);
-      // Take back only what was sent. The links and the license are saved
-      // separately, and the other block may be holding an edit not yet saved.
+      // Take back only what was sent.
       const taken = Object.fromEntries(Object.keys(payload).map((k) => [k, data[k] ?? '']));
       setForm((f) => ({ ...f, ...taken }));
       setSaved((s) => ({ ...s, ...taken }));
@@ -253,17 +244,6 @@ export default function MyProfile() {
     if (!(await confirm({ description: 'This saves the links on your profile.', confirmLabel: 'Yes, save the links' }))) return;
     write(Object.fromEntries(FIELDS.map(([k]) => [k, form[k]])), 'Links saved.');
   };
-  const saveLicense = async (e) => {
-    e.preventDefault();
-    if (!(await confirm({
-      description: 'This saves your PRC license number and when it is valid until. They are printed in the signature block of the reports you sign.',
-      confirmLabel: 'Yes, save my license',
-    }))) return;
-    write({
-      license_number: form.license_number.trim(),
-      license_valid_until: form.license_valid_until || null,
-    }, 'License saved.');
-  };
   const clear = async () => {
     if (!(await confirm({
       title: 'Remove all your links?', tone: 'warning', confirmLabel: 'Remove them',
@@ -321,7 +301,7 @@ export default function MyProfile() {
 
       {/* --------------------------- two columns -------------------------- */}
       <div className="racco-profile-grid"
-           style={isAdmin ? { gridTemplateColumns: 'minmax(0, 560px)' } : undefined}>
+           style={seesAll ? { gridTemplateColumns: 'minmax(0, 560px)' } : undefined}>
 
         {/* ----------------------------- left ----------------------------- */}
         <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
@@ -437,62 +417,11 @@ export default function MyProfile() {
             </div>
           </Card>
 
-          {/* Email notifications. The ISA is offered none (the server lists no
-              kinds for an administrator), so the card is not even mounted:
-              it would ask for nothing and leave a gap where it was. */}
-          {!isAdmin && <EmailNotificationsCard />}
-
-          {/* Printed in the signature block of the Social Case Study Report.
-              Not offered to the ISA: IT support holds no PRC license. */}
-          {holdsLicense && (
-            <Card padding="20px" eyebrow="For your reports" title="PRC license">
-              {saved === null ? (
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 16, marginTop: 10 }}>
-                  {[0, 1].map((i) => <Skeleton key={i} height={58} radius="var(--radius-md)" />)}
-                </div>
-              ) : (
-                <form onSubmit={saveLicense} style={{ display: 'flex', flexDirection: 'column', gap: 13, marginTop: 6 }}>
-                  <FormField label="License number" error={fieldErrors.license_number}>
-                    <Input
-                      value={form.license_number} maxLength={50} disabled={busy}
-                      invalid={!!fieldErrors.license_number}
-                      leading={<Icon name="badge-check" size={16} />}
-                      onChange={(e) => {
-                        setForm({ ...form, license_number: e.target.value });
-                        setFieldErrors((fe) => ({ ...fe, license_number: undefined }));
-                      }}
-                    />
-                  </FormField>
-                  <FormField label="Valid until" error={fieldErrors.license_valid_until}
-                             hint={form.license_valid_until
-                               ? `Printed as ${shortDate(form.license_valid_until)}.`
-                               : null}>
-                    <Input
-                      type="date" value={form.license_valid_until} disabled={busy}
-                      invalid={!!fieldErrors.license_valid_until}
-                      trailing={dayHasPassed(form.license_valid_until)
-                        ? <Badge tone="danger" size="sm">Expired</Badge> : null}
-                      onChange={(e) => {
-                        setForm({ ...form, license_valid_until: e.target.value });
-                        setFieldErrors((fe) => ({ ...fe, license_valid_until: undefined }));
-                      }}
-                    />
-                  </FormField>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 9, flexWrap: 'wrap' }}>
-                    <Button type="submit" variant="primary" size="sm" disabled={!licenseDirty || busy}
-                            iconLeft={<Icon name="save" size={15} />}>
-                      {busy ? 'Saving…' : licenseDirty ? 'Save' : 'Saved'}
-                    </Button>
-                  </div>
-                </form>
-              )}
-              <div style={{ fontSize: 12, lineHeight: 1.55, color: 'var(--text-faint)', marginTop: 13 }}>
-                Printed under your name on the Social Case Study Report. An
-                expired license can still be saved, but it will print with
-                that date.
-              </div>
-            </Card>
-          )}
+          {/* Email notifications. The two roles that see every record (the
+              ISA, the RACC Officer) are sent none, so the card is never
+              mounted for them: no request, no skeleton, no error. The
+              server's empty kinds list stays as the backstop. */}
+          {!seesAll && <EmailNotificationsCard />}
 
           {/* The one thing on this page a person writes. */}
           <Card padding="20px" eyebrow="Optional" title="Links">
@@ -539,7 +468,7 @@ export default function MyProfile() {
         </div>
 
         {/* ----------------------------- right ---------------------------- */}
-        {!isAdmin && (
+        {!seesAll && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 16, minWidth: 0 }}>
 
           <div>

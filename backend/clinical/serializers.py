@@ -80,6 +80,14 @@ class ConsentRecordSerializer(serializers.ModelSerializer):
         read_only_fields = ["recorded_by"]
         extra_kwargs = {"scan": {"write_only": True, "required": False}}
 
+    def validate(self, attrs):
+        # A completed pre-assessment was completed on a signed consent.
+        if (self.instance and "status" in attrs and attrs["status"] != "signed"
+                and self.instance.pre_assessments.filter(status="completed").exists()):
+            from clinical.lifecycle import CONSENT_STAYS_SIGNED
+            raise serializers.ValidationError({"status": CONSENT_STAYS_SIGNED})
+        return attrs
+
     def get_has_scan(self, obj):
         return bool(obj.scan)
 
@@ -125,14 +133,20 @@ class PreAssessmentSerializer(serializers.ModelSerializer):
     consent_status = serializers.CharField(source="consent.status", read_only=True, default=None)
     interview_respondent = serializers.CharField(
         source="interview.respondent", read_only=True, default=None)
+    step_times = serializers.SerializerMethodField()
 
     class Meta:
         model = PreAssessment
         fields = ["id", "child", "child_name", "psychologist", "psychologist_name",
                   "date", "status", "instruments", "instrument_titles",
                   "consent", "consent_status", "interview", "interview_respondent",
-                  "notes", "current_step", "completed_at", "created_at", "updated_at"]
+                  "notes", "current_step", "step_times", "completed_at", "created_at",
+                  "updated_at"]
         read_only_fields = ["psychologist", "status", "completed_at", "updated_at"]
+
+    def get_step_times(self, obj):
+        from clinical.step_times import entries
+        return entries(obj.step_times.all())
 
     def get_instrument_titles(self, obj):
         return [i.title for i in obj.instruments.all()]
@@ -146,10 +160,21 @@ class PreAssessmentSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError({"consent": "That consent belongs to a different child."})
         if interview and child and interview.child_id != child.id:
             raise serializers.ValidationError({"interview": "That interview belongs to a different child."})
-        if (self.instance and self.instance.status == "completed"
-                and "current_step" in attrs and attrs["current_step"] != self.instance.current_step):
-            raise serializers.ValidationError({
-                "current_step": "This pre-assessment is completed; its step no longer changes."})
+        if self.instance and self.instance.status == "completed":
+            if "current_step" in attrs and attrs["current_step"] != self.instance.current_step:
+                raise serializers.ValidationError({
+                    "current_step": "This pre-assessment is completed; its step no longer changes."})
+            # Notes and the like stay editable; the evidence it was completed
+            # with does not. Resending the same values is not a change.
+            from clinical.lifecycle import KEEPS_EVIDENCE
+            changes_consent = "consent" in attrs and (
+                getattr(attrs["consent"], "pk", None) != self.instance.consent_id)
+            changes_instruments = "instruments" in attrs and (
+                {i.pk for i in attrs["instruments"]}
+                != {i.pk for i in self.instance.instruments.all()})
+            if changes_consent or changes_instruments:
+                raise serializers.ValidationError(
+                    {"consent" if changes_consent else "instruments": KEEPS_EVIDENCE})
         return attrs
 
 
@@ -221,12 +246,12 @@ class PsychologicalReportSerializer(_DraftSummaryForWritersOnly, serializers.Mod
         """None for "every child"; else the ids this request may see. Worked
         out once per response, however many reports it lists."""
         if "_visible_child_ids" not in self.context:
-            from accounts.models import Role
+            from accounts import capabilities
             from accounts.scoping import role_of, visible_children
             request = self.context.get("request")
             if request is None:
                 ids = set()
-            elif role_of(request) == Role.ADMINISTRATOR:
+            elif role_of(request) in capabilities.SEES_EVERY_RECORD:
                 ids = None
             else:
                 # Psychologists and, since 24 Sep 2026, social workers see only

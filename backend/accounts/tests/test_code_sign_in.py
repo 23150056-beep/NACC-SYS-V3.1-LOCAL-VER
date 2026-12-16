@@ -42,8 +42,8 @@ class Base(TestCase):
         patcher = mock.patch(SEND, self.mail)
         patcher.start()
         self.addCleanup(patcher.stop)
-        self.roles = {r: Role.objects.create(role_name=r)
-                      for r in (Role.ADMINISTRATOR, Role.STAFF, Role.PSYCHOLOGIST)}
+        self.roles = {r: Role.objects.get_or_create(role_name=r)[0]
+                      for r in (Role.ADMINISTRATOR, Role.STAFF, Role.PSYCHOLOGIST, Role.OFFICER)}
         self.api = APIClient()
 
     def start(self, email=ADDRESS, **extra):
@@ -382,6 +382,23 @@ class CodeVerifyTest(Base):
                              format="json")
         self.assertEqual(refreshed.status_code, 200)
 
+    def test_every_role_but_the_administrator_signs_in_by_code(self):
+        # The RACC Officer included: the code door serves whoever the system
+        # admits (capabilities.EVERY_ROLE) except the ISA, who keeps the password.
+        from accounts import capabilities
+        for i, name in enumerate(r for r in capabilities.EVERY_ROLE
+                                 if r != Role.ADMINISTRATOR):
+            with self.subTest(role=name):
+                email = f"someone{i}{i}{i}{i}x@gmail.com"
+                self.person(email, name)
+                self.request_code(email)
+                res = self.verify(self.mail.last_code, email)
+                self.assertEqual(res.status_code, 200, res.data)
+                self.assertEqual(RefreshToken(res.data["refresh"])["role"], name)
+                api = APIClient()
+                api.credentials(HTTP_AUTHORIZATION=f"Bearer {res.data['access']}")
+                self.assertEqual(api.get("/api/auth/me/").status_code, 200)
+
     def test_it_stamps_last_login_and_writes_a_login_line(self):
         user = self.person("staff1234@gmail.com", Role.STAFF)
         self.request_code("staff1234@gmail.com")
@@ -524,8 +541,7 @@ class SetupTest(Base):
         self.sign_up()
         ticket = self.ticket_for()
         self.assertEqual(self.setup(ticket).status_code, 200)
-        again = self.setup(ticket, role=Role.PSYCHOLOGIST, license_number="1",
-                           license_valid_until="2999-01-01")
+        again = self.setup(ticket, role=Role.PSYCHOLOGIST)
         self.assertEqual((again.status_code, again.data["detail"]),
                          (400, code_views.SETUP_EXPIRED))
 
@@ -566,8 +582,7 @@ class SetupTest(Base):
     def test_an_active_accounts_ticket_cannot_be_used_to_change_its_role(self):
         user = self.person("staff1234@gmail.com", Role.STAFF)
         ticket = code_views._sign_ticket(user)
-        res = self.setup(ticket, role=Role.PSYCHOLOGIST, license_number="1",
-                         license_valid_until="2999-01-01")
+        res = self.setup(ticket, role=Role.PSYCHOLOGIST)
         self.assertEqual(res.status_code, 400)
         user.refresh_from_db()
         self.assertEqual(user.role.role_name, Role.STAFF)
@@ -598,56 +613,36 @@ class SetupTest(Base):
         self.assertIn("phone", res.data)
         self.assertEqual(self.setup(ticket, phone="").status_code, 200)
 
-    def test_a_psychologist_must_give_a_licence_and_a_date_not_in_the_past(self):
-        self.sign_up()
-        ticket = self.ticket_for()
-        base = {"role": Role.PSYCHOLOGIST}
-        res = self.setup(ticket, **base)
-        self.assertEqual({"license_number", "license_valid_until"} - set(res.data), set())
-        res = self.setup(ticket, license_number="PSY-1", license_valid_until="2000-01-01", **base)
-        self.assertIn("license_valid_until", res.data)
-        res = self.setup(ticket, license_number="PSY-1", license_valid_until="next year", **base)
-        self.assertIn("license_valid_until", res.data)
-        res = self.setup(ticket, license_number="x" * 51, license_valid_until="2999-01-01", **base)
-        self.assertIn("license_number", res.data)
-        self.assertEqual(User.objects.get(email=ADDRESS).status, User.SETUP)
-
-    def test_a_psychologist_is_stored_with_the_licence_and_is_not_yet_checked(self):
+    def test_no_licence_is_asked_for_and_none_is_stored(self):
         user = self.sign_up()
         res = self.setup(self.ticket_for(), role=Role.PSYCHOLOGIST,
                          license_number="PSY-123", license_valid_until="2999-12-31")
         self.assertEqual(res.status_code, 200, res.data)
         user.refresh_from_db()
-        profile = UserProfile.objects.get(user=user)
-        self.assertEqual((profile.license_number, str(profile.license_valid_until),
-                          profile.license_checked_at), ("PSY-123", "2999-12-31", None))
-        self.assertTrue(res.data["user"]["license_pending"])
-        self.assertFalse(res.data["user"]["has_password"])
+        self.assertFalse(hasattr(UserProfile, "license_number"))
+        self.assertFalse(UserProfile.objects.filter(user=user).exists())
 
-    def test_a_licence_already_on_another_account_is_refused(self):
-        other = self.person("psy.other@gmail.com", Role.PSYCHOLOGIST)
-        UserProfile.objects.update_or_create(user=other, defaults={"license_number": "01-23 45"})
-        self.sign_up()
-        ticket = self.ticket_for()
-        for typed in ("01-23 45", " 012345 ", "0123-45"):
-            res = self.setup(ticket, role=Role.PSYCHOLOGIST, license_number=typed,
-                             license_valid_until="2999-12-31")
-            self.assertEqual(res.status_code, 400, typed)
-            self.assertEqual(res.data["license_number"],
-                             "That PRC licence number is already on another account. "
-                             "Ask the ISA if this is wrong.")
-        self.assertEqual(User.objects.get(email=ADDRESS).status, User.SETUP)
-        res = self.setup(ticket, role=Role.PSYCHOLOGIST, license_number="0123456",
-                         license_valid_until="2999-12-31")
+    def test_a_psychologist_starts_unverified_and_a_social_worker_is_not_waiting(self):
+        user = self.sign_up()
+        res = self.setup(self.ticket_for(), role=Role.PSYCHOLOGIST)
         self.assertEqual(res.status_code, 200, res.data)
+        self.assertTrue(res.data["user"]["verification_pending"])
+        self.assertFalse(res.data["user"]["has_password"])
+        self.assertFalse(UserProfile.objects.filter(user=user, verified_at__isnull=False).exists())
 
-    def test_staff_may_give_a_licence_or_not(self):
+    def test_staff_is_never_waiting_for_verification(self):
+        self.sign_up()
+        res = self.setup(self.ticket_for())
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual(res.data["user"]["verification_pending"], False)
+
+    def test_the_officer_cannot_be_chosen_here(self):
         self.sign_up()
         ticket = self.ticket_for()
-        res = self.setup(ticket, license_number="SW-9", license_valid_until="2999-01-01")
-        self.assertEqual(res.status_code, 200)
-        self.assertEqual(res.data["user"]["license_pending"], False)
-        self.assertEqual(UserProfile.objects.get(user__email=ADDRESS).license_number, "SW-9")
+        res = self.setup(ticket, role=Role.OFFICER)
+        self.assertEqual(res.status_code, 400)
+        self.assertIn("role", res.data)
+        self.assertEqual(User.objects.get(email=ADDRESS).status, User.SETUP)
 
     def test_nothing_is_written_when_the_body_is_refused(self):
         self.sign_up()
