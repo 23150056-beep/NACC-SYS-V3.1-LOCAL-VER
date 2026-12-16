@@ -26,13 +26,14 @@ child, they get the ordinary single email and text instead.
 from collections import Counter
 
 from django.contrib.auth import get_user_model
-from django.db import OperationalError, transaction
+from django.db import IntegrityError, OperationalError, transaction
 
 from accounts import email_notifications, sms_notifications, verification
-from accounts.display import display_name
+from accounts.display import display_name, name_or_number
+from activity.models import ActivityLog
 from children import assignment
-from children.models import Child
-from children.transfer import (CHANGED_UNDERFOOT, MAX_RECORDS, NAMED_IN_A_SENTENCE,
+from children.models import AssignmentRequest, Child
+from children.transfer import (CHANGED_UNDERFOOT, LABEL_MAX, ACTOR_MAX, MAX_RECORDS, NAMED_IN_A_SENTENCE,
                                Refused, _lost_a_race, _named, _whole_number)
 from scheduling.visibility import case_ref
 
@@ -69,6 +70,12 @@ def parse(data):
     return from_id, to_id, ids, carry
 
 
+def _who(user):
+    """A person as the sentences an Officer may read name them: what was typed
+    into the account, never its email address."""
+    return name_or_number(user)
+
+
 def _held(row, source):
     return (row is not None and row["status"] == Child.ACTIVE
             and row["assigned_psychologist_id"] == source.pk)
@@ -81,10 +88,10 @@ def _why_not(row, target, holders):
         return "closed"
     held = row["assigned_psychologist_id"]
     if held == target.pk:
-        return f"already with {display_name(target)}"
+        return f"already with {_who(target)}"
     if held is None:
         return "has no psychologist"
-    return f"held by {display_name(holders.get(held))}"
+    return f"held by {_who(holders.get(held))}"
 
 
 def _stale(ids, rows, source, target):
@@ -100,9 +107,33 @@ def _stale(ids, rows, source, target):
     if len(problems) > NAMED_IN_A_SENTENCE:
         shown += f"; and {len(problems) - NAMED_IN_A_SENTENCE} more"
     return Refused({
-        "detail": f"These are not {display_name(source)}'s active children any more: {shown}. "
+        "detail": f"These are not {_who(source)}'s active children any more: {shown}. "
                   "Nobody was asked - check the list and try again.",
         "problems": problems}, status=409)
+
+
+def _target(to_id, lock=False):
+    """The psychologist to ask, or Refused. Locked inside the transaction, so a
+    change of their role or status waits for this move and is seen by it."""
+    if lock:
+        # Only this account's row: PostgreSQL will not lock a nullable join side.
+        list(User.objects.select_for_update(of=("self",)).filter(pk=to_id).values_list("pk"))
+    target = User.objects.select_related("role", "profile").filter(pk=to_id).first()
+    if target is None or not verification.is_offerable_psychologist(target):
+        if target is not None and target.is_active and target.self_signup:
+            raise Refused({"to_psychologist": verification.NOT_VERIFIED})
+        raise Refused({"to_psychologist": NOT_A_PSYCHOLOGIST})
+    return target
+
+
+def _summary(by, target, asked):
+    """The ONE feed sentence for the move, to the psychologist asked. The line
+    for each child is the audit trail's and the feeds leave it out."""
+    count = f"{asked} child{'ren' if asked != 1 else ''}"
+    return ActivityLog(
+        actor=by, recipient=target, actor_label=display_name(by, "System")[:ACTOR_MAX],
+        action=ActivityLog.TRANSFERRED, category=ActivityLog.RECORD, entity_type="Child",
+        entity_label=f"Asked {_who(target)} to take {count}"[:LABEL_MAX])
 
 
 def ask(by, from_id, to_id, ids, carry_history=True):
@@ -112,17 +143,14 @@ def ask(by, from_id, to_id, ids, carry_history=True):
     source = User.objects.select_related("role").filter(pk=from_id).first()
     if source is None:
         raise Refused({"from_psychologist": "Choose the psychologist the children are moving from."})
-    target = User.objects.select_related("role", "profile").filter(pk=to_id).first()
-    if target is None or not verification.is_offerable_psychologist(target):
-        if target is not None and target.is_active and target.self_signup:
-            raise Refused({"to_psychologist": verification.NOT_VERIFIED})
-        raise Refused({"to_psychologist": NOT_A_PSYCHOLOGIST})
-    if source.pk == target.pk:
+    _target(to_id)
+    if source.pk == int(to_id):
         raise Refused({"to_psychologist": "Choose a different psychologist to ask."})
 
     asked, waiting, last = 0, 0, None
     try:
         with transaction.atomic():
+            target = _target(to_id, lock=True)
             # Locked in id order, like a transfer, so two moves that overlap queue
             # up instead of each holding what the other wants.
             locked = list(Child.objects.select_for_update().filter(pk__in=ids).order_by("pk"))
@@ -132,15 +160,34 @@ def ask(by, from_id, to_id, ids, carry_history=True):
             stale = _stale(ids, rows, source, target)
             if stale:
                 raise stale
+            # Every open request in one read, so the loop asks the database
+            # nothing about them; the activity lines go in with one insert.
+            open_requests = {}
+            for req in AssignmentRequest.objects.filter(
+                    child_id__in=ids, status=AssignmentRequest.PENDING):
+                open_requests[req.child_id] = req
+            lines = []
             for child in locked:
-                open_request = assignment.pending_for(child)
-                if open_request is not None and open_request.psychologist_id == target.pk:
+                current = open_requests.get(child.pk)
+                if current is not None:
+                    current.child = child
+                if current is not None and current.psychologist_id == target.pk:
                     waiting += 1
                 else:
                     asked += 1
                     last = child
-                assignment.request_assignment(child, target, by=by,
-                                              carry_history=carry_history, quiet=True)
+                assignment.request_assignment(
+                    child, target, by=by, carry_history=carry_history, quiet=True,
+                    current=current, lines=lines, offerable_checked=True)
+            if asked:
+                lines.append(_summary(by, target, asked))
+            ActivityLog.objects.bulk_create(lines)
+    except assignment.AssignmentError as exc:
+        raise Refused({"to_psychologist": exc.message}) from exc
+    except IntegrityError as exc:
+        # The record form asked somebody else about one of these children at
+        # the same moment (one open request a child).
+        raise Refused({"detail": CHANGED_UNDERFOOT}, status=409) from exc
     except OperationalError as exc:
         if not _lost_a_race(exc):
             raise
@@ -155,4 +202,4 @@ def ask(by, from_id, to_id, ids, carry_history=True):
         email_notifications.cases_request_many(target, asked, by=by)
         sms_notifications.notify_many_assignments(target, asked)
     return {"asked": asked, "already_waiting": waiting,
-            "to": {"id": target.pk, "name": display_name(target)}}
+            "to": {"id": target.pk, "name": _who(target)}}

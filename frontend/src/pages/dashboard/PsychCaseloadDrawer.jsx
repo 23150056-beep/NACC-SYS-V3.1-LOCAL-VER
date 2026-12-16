@@ -296,6 +296,14 @@ export function usePsychCaseloadDone(onChanged) {
     const waiting = done.already_waiting > 0
       ? ` ${num(done.already_waiting)} ${plural(done.already_waiting, 'was', 'were')} already waiting for ${name}'s answer.`
       : '';
+    if (done.asked === 0) {
+      await notice({
+        title: 'Already asked',
+        description: `${done.already_waiting === 1 ? 'The child was' : `All ${num(done.already_waiting)} children were`} already waiting for ${name}'s answer. Nothing new was sent.`,
+        details: [['Asked', name], ['Already waiting', num(done.already_waiting)]],
+      });
+      return;
+    }
     await notice({
       title: 'Request sent',
       description: `Asked ${name} to take ${num(done.asked)} ${plural(done.asked, 'child', 'children')}. Each one joins their records when they accept it.${waiting}`,

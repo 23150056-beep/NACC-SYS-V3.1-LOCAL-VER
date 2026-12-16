@@ -5,14 +5,18 @@ It only ASKS: `assigned_psychologist` never changes here, and the new
 psychologist is emailed and texted once for the lot.
 """
 from datetime import date
+from types import SimpleNamespace
 from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
-from django.test import TestCase
+from django.db import connection
+from django.test import TestCase, override_settings
+from django.test.utils import CaptureQueriesContext
 from rest_framework.test import APIClient
 
 from accounts import sms_catalogue
-from accounts.models import Role
+from accounts.models import Role, SmsSend
+from activity.models import ActivityLog
 from children.caseload import MAX_RECORDS
 from children.models import AssignmentRequest, Child
 
@@ -190,8 +194,10 @@ class TellingThemOnceTest(CaseloadCase):
         with patch("children.caseload.email_notifications.cases_request_many") as many, \
              patch("children.caseload.email_notifications.case_request") as one, \
              patch("children.caseload.sms_notifications.notify_many_assignments") as sms_many, \
-             patch("children.caseload.sms_notifications.notify_new_assignment") as sms_one:
+             patch("children.caseload.sms_notifications.notify_new_assignment") as sms_one, \
+             patch("children.assignment.notify_new_assignment") as sms_per_child:
             r = self.post(kids, **kw)
+        self.assertFalse(sms_per_child.called)
         return r, many, one, sms_many, sms_one
 
     def test_many_children_one_email_and_one_text(self):
@@ -241,3 +247,129 @@ class TellingThemOnceTest(CaseloadCase):
         self.assertTrue(entry.template.startswith("NACC RACCO I:"))
         text = sms_catalogue.render("assignment_many", count="3")
         self.assertIn("3 cases", text)
+
+
+class _Inline:
+    """Stands in for threading.Thread inside accounts.sms only."""
+
+    def __init__(self, target=None, args=(), kwargs=None, **_):
+        self.target, self.args, self.kwargs = target, args, kwargs or {}
+
+    def start(self):
+        self.target(*self.args, **self.kwargs)
+
+
+class RealTextChainTest(CaseloadCase):
+    """Nothing in the text chain is patched: queue_sms -> send_sms -> SmsSend."""
+
+    def setUp(self):
+        super().setUp()
+        self.new.phone, self.new.phone_verified = "09171234567", True
+        self.new.save()
+        for patcher in (override_settings(SMS_PROVIDER="console"),
+                        patch("accounts.sms.threading", SimpleNamespace(Thread=_Inline)),
+                        patch("accounts.sms.connection.close")):
+            patcher.enable() if hasattr(patcher, "enable") else patcher.start()
+            self.addCleanup(patcher.disable if hasattr(patcher, "disable") else patcher.stop)
+        SmsSend.objects.all().delete()
+
+    def kinds(self):
+        return list(SmsSend.objects.order_by("pk").values_list("kind", flat=True))
+
+    def test_three_children_make_exactly_one_text_of_the_many_kind(self):
+        with self.captureOnCommitCallbacks(execute=True):
+            r = self.post(self.active())
+        self.assertEqual(200, r.status_code, r.data)
+        self.assertEqual(["assignment_many"], self.kinds())
+
+    def test_one_child_makes_the_ordinary_text(self):
+        with self.captureOnCommitCallbacks(execute=True):
+            self.post([self.ana])
+        self.assertEqual(["assignment"], self.kinds())
+
+
+class NamesTest(CaseloadCase):
+    def test_a_nameless_psychologist_never_shows_an_email_to_the_officer(self):
+        self.old.first_name = self.old.last_name = ""
+        self.old.save()
+        self.new.first_name = self.new.last_name = ""
+        self.new.save()
+        r = self.post([self.ana, self.eli], user=self.officer)
+        self.assertEqual(409, r.status_code)
+        self.assertNotIn("@t.ph", str(r.data))
+        self.assertIn("Unnamed account", str(r.data))
+        ok = self.post([self.ana], user=self.officer)
+        self.assertEqual(200, ok.status_code)
+        self.assertNotIn("@t.ph", str(ok.data))
+        self.assertIn("Unnamed account", ok.data["to"]["name"])
+
+
+class RaceTest(CaseloadCase):
+    def test_a_target_that_stops_being_offerable_is_a_400_not_a_500(self):
+        from children import caseload
+        real = caseload._target
+
+        def flip(to_id, lock=False):
+            if lock:
+                User.objects.filter(pk=to_id).update(status=User.ARCHIVED, is_active=False)
+            return real(to_id, lock)
+
+        with patch("children.caseload._target", flip):
+            r = self.post([self.ana])
+        self.assertEqual(400, r.status_code, r.data)
+        self.assertIn("to_psychologist", r.data)
+        self.assertFalse(AssignmentRequest.objects.exists())
+
+    def test_a_request_made_underneath_us_is_a_409_not_a_500(self):
+        from django.db import IntegrityError
+        with patch("children.assignment.AssignmentRequest.objects.create",
+                   side_effect=IntegrityError("unique")):
+            r = self.post([self.ana])
+        self.assertEqual(409, r.status_code, r.data)
+
+
+class FeedsTest(CaseloadCase):
+    def feed(self, user):
+        client = APIClient()
+        client.force_authenticate(user)
+        return client.get("/api/activity/").data
+
+    def rows(self, data):
+        return data["results"] if isinstance(data, dict) else data
+
+    def test_a_move_is_one_line_in_the_bells_and_every_child_in_the_trail(self):
+        self.post([self.ana], target=self.third)   # an open request to withdraw
+        before = {u: len(self.rows(self.feed(u))) for u in (self.new, self.admin, self.officer)}
+        self.post(self.active())
+        for user in (self.new, self.admin, self.officer):
+            after = self.rows(self.feed(user))
+            self.assertEqual(before[user] + 1, len(after), user.email)
+            self.assertIn("Asked Nina Bulan to take 3 children",
+                          [row["entity_label"] for row in after])
+        # Each child keeps its own line in the audit trail.
+        per_child = ActivityLog.objects.filter(kind=ActivityLog.KIND_MOVE_DETAIL)
+        self.assertEqual(5, per_child.count())   # the first ask, its withdrawal, three asked
+        client = APIClient()
+        client.force_authenticate(self.admin)
+        trail = client.get(f"/api/activity/trail/?child={self.ana.pk}").data["results"]
+        self.assertTrue(any(row["action"] == "requested" for row in trail))
+
+
+class QueryCountTest(CaseloadCase):
+    def count(self, n):
+        kids = [self.child(f"K{i}", self.other) for i in range(n)]
+        with CaptureQueriesContext(connection) as q:
+            r = self.post(kids, source=self.other)
+        self.assertEqual(200, r.status_code, r.data)
+        return len(q)
+
+    def test_the_cost_does_not_grow_with_the_children(self):
+        few = self.count(3)
+        # A different psychologist's caseload, so the first move does not make
+        # these children already waiting.
+        self.other = User.objects.create_user(
+            email="o2@t.ph", username="o2", password="x", first_name="O", last_name="Two",
+            role=self.new.role)
+        many = self.count(12)
+        # Each child costs the insert of its request and nothing else.
+        self.assertLessEqual(many - few, 12 - 3)
