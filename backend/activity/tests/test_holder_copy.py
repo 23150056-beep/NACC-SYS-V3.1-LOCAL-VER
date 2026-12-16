@@ -10,7 +10,11 @@ these tests pin who it is for and who it must stay out of.
 The fixture is session-mail's: `sw` holds the child, `psy` is assigned, there
 is an Officer, an ISA and another social worker.
 """
+from datetime import timedelta
+from unittest.mock import patch
+
 from django.core.files.uploadedfile import SimpleUploadedFile
+from django.utils import timezone
 
 from activity.models import ActivityLog
 from clinical.models import AgencyFormTemplate, CaseReferral, OpinionnaireInvite
@@ -152,3 +156,25 @@ class HolderCopyTest(mail.SessionMailBase):
         res = self._as(self.admin).get(f"/api/users/{self.officer.pk}/activity/")
         self.assertEqual(200, res.status_code, res.data)
         self.assertEqual(1, len([r for r in res.data if r["entity_type"] == "Appointment"]))
+
+    # -- the status door and the trail -----------------------------------
+
+    def test_the_social_workers_own_cancel_adds_no_copy(self):
+        res = self.book(self.officer)
+        appt = mail.Appointment.objects.get(pk=res.data["id"])
+        self.assertEqual(200, self.cancel(self.sw, appt).status_code)
+        self.assertEqual(1, self.copies().count())
+
+    def test_a_psychologist_recording_an_outcome_adds_no_copy(self):
+        res = self.book(self.officer)
+        appt = mail.Appointment.objects.get(pk=res.data["id"])
+        after = appt.start + timedelta(hours=2)
+        with patch("django.utils.timezone.now", return_value=after):
+            out = self._as(self.psy).post(f"/api/appointments/{appt.pk}/complete/")
+        self.assertEqual(200, out.status_code, out.data)
+        self.assertEqual(1, self.copies().count())
+
+    def test_the_social_workers_trail_shows_the_copy_once_and_the_other_workers_not_at_all(self):
+        self.book(self.officer)
+        self.assertEqual(1, len(self.of(self.sw, "Appointment", TRAIL)))
+        self.assertEqual([], self.of(self.other_sw, "Appointment", TRAIL))

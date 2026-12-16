@@ -76,6 +76,15 @@ export function eventText(e) {
   if (e.entity_type === 'CaseReferral' && e.action === 'created') {
     return `Filed a case referral for ${e.entity_label || 'a child'}`;
   }
+  // A session booked, moved, called off or given an outcome. The line does not
+  // say which of the last three (only "updated" is stored), so it says changed;
+  // the card it opens shows the session as it stands.
+  if (e.entity_type === 'Appointment' && e.action === 'created') {
+    return `Booked a session for ${e.entity_label || 'a child'}`;
+  }
+  if (e.entity_type === 'Appointment' && e.action === 'updated') {
+    return `Changed the session for ${e.entity_label || 'a child'}`;
+  }
   if (e.entity_type === 'OpinionnaireInvite' && e.action === 'created') {
     return `Started a survey for ${e.entity_label || 'a child'}`;
   }
