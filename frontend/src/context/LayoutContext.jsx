@@ -105,16 +105,6 @@ export function LayoutProvider({ children }) {
       // Column folds, keyed off the PANE and not the window.
       recordsCategoryCol: paneWidth >= 940,
       recordsPsychCol: paneWidth >= 780,
-      /* Progress Monitoring carries three more columns than Records, so it
-       * folds one step earlier at every stage — and these numbers are measured
-       * against the live vocabulary, not guessed. The first pass used the
-       * mockup's thresholds, whose strings were shorter than the real ones
-       * ("Pre-Assessment · Family Tracing & Reunification" is 47 characters),
-       * and the last two columns ran off the right edge at 1440. */
-      monitorPsychCol: paneWidth >= 1290,
-      monitorPaCol: paneWidth >= 1150,
-      monitorLastCol: paneWidth >= 1010,
-      monitorClassCol: paneWidth >= 890,
     };
   }, [width, screenId]);
 
@@ -131,6 +121,5 @@ export function useLayout() {
     brandTextOn: true, identityOn: true, utilityIconsOn: true,
     searchWidth: 416, searchHintOn: true, searchPanelWidth: 430, tabWidth: 86,
     recordsCategoryCol: true, recordsPsychCol: true,
-    monitorPsychCol: true, monitorPaCol: true, monitorLastCol: true, monitorClassCol: true,
   };
 }
