@@ -1581,6 +1581,21 @@ the owner picked the plan. Presentation only - no server rule changed.
   social worker), open times, and "Show all details" (closed each time it
   opens) holding every field it had before. Presentation only, nothing
   removed from what a role can do.
+- **Progress Monitoring and Results & Reports got the same treatment**
+  (owner, 16 Dec 2026, presentation only). Monitoring: four tiles (All
+  children, Session this week, Pre-assessment not finished, No update in 30
+  days; `pages/monitoring/MonitoringSummary.jsx`, the same `inTile` counts and
+  filters, `?view=<key>`, its own empty sentence per tile), four columns
+  (Child with case number, case type, psychologist and "updated ...";
+  Pre-assessment; Latest remark, two lines; Next session), cards under 640px,
+  the name a real button and the row no longer `role="button"`. The sort is
+  still "Recently updated" by `last_updated`, and the quiet tile and the
+  "updated" word read that same field; `last_activity` is no longer shown.
+  The `monitor*Col` layout keys are gone. Results & Reports: the tab strip is
+  three big tiles that are the tabs (`role="tablist"`, arrow keys), search
+  matches the child's name or case number, dates are written out, and Read /
+  Download are labelled buttons (icons alone under 640px). Styles in
+  `pages/monitoring.css` and `pages/report.css`.
 - **Next possible sessions offers only what books** (same day): `next-slots`
   is built on `booking.next_openings`, so on `errors_for`. It used to count
   capacity per window and offer the window's START, which clashed with a
@@ -1996,10 +2011,26 @@ never IT, never a psychologist.** Nothing was taken from the ISA.
   carries the lifecycle too, and the rule is met by that one push. The
   lifecycle brings no migration. That push is still the owner's call, and
   is verified on both demo services the way WP1 was.
+- **The social worker hears, in the bell only, when the Officer or the ISA
+  works on their record** (owner, 16 Dec 2026: both roles, bell only, no email
+  or text). Lines about a session (booked, moved, cancelled, an outcome), a
+  case referral filed or a survey started are about an Appointment,
+  CaseReferral or OpinionnaireInvite and addressed to the psychologist, so the
+  worker's bell never showed them. `activity.services.tell_record_holder`
+  writes a second line beside each, addressed to `child.social_worker`, with
+  `ActivityLog.kind` `holder_copy` (no choices, no migration): nothing when the
+  child has no social worker, when the actor is that worker, or when the
+  actor's role is outside `capabilities.OVERSEES_CASEWORK`. Lines about the
+  Child or an Assignment already reach the worker and must not call it, or
+  they show twice. The Administrator's and the Officer's feeds and trail, the
+  Users drawer and the console leave `holder_copy` out (the original is
+  already in their stream). `utils/activity.js` words it "Booked a session" /
+  "Changed the session" / "Filed a case referral" / "Started a survey"; a
+  cancel and an outcome read "Changed", because only `updated` is stored, and
+  telling them apart needs a new action (a choices-only migration).
+  `activity/tests/test_holder_copy.py`.
 - **Left open, on purpose**: the per-account email limits are
-  unchanged and are raised only if an Officer meets them; a referral filed or a
-  survey started by the Officer on another worker's record does not show in
-  that worker's bell, as with the ISA today; the audit trail's empty sentence
+  unchanged and are raised only if an Officer meets them; the audit trail's empty sentence
   promises "accounts and sign-ins" to social workers and psychologists, whose
   trail never shows them.
 
@@ -2094,6 +2125,35 @@ Rules in `children/assignment.py`; design in
   `/api/availability/openings/`, built on `booking.bookable_slots`, so every
   time offered books; "Schedule now" books on the psychologist's own calendar.
   Both go through `POST /appointments/` unchanged, referral gate included.
+- **A psychologist's whole caseload can be asked about at once** (owner,
+  16 Dec 2026; `children/caseload.py`, `POST /api/children/reassign-psychologist/`,
+  "Move a psychologist's children" on the console's footer and the casework
+  desk, `pages/dashboard/PsychCaseloadDrawer.jsx`). `OVERSEES_CASEWORK` only,
+  403 before the body is read, 401 anonymous. Body `{from_psychologist,
+  to_psychologist, children: [ids], carry_history?}` (default true, the
+  owner's choice; a bool or 400). Transfer's shape: every id must be an ACTIVE
+  child whose `assigned_psychologist` is the one they leave (any account
+  status), else 409 with `problems` and nobody is asked; a malformed list is
+  400 (empty, over 1,000, not whole numbers, an id twice); the rows and the
+  target account are locked, and a lost race is the same 409. The target must
+  pass `verification.is_offerable_psychologist` and differ. **It only asks**:
+  each child gets an ordinary pending request through
+  `assignment.request_assignment(..., quiet=True)`, so `assigned_psychologist`
+  moves only on acceptance and an open request to a third psychologist is
+  withdrawn. A child already waiting on the target is `already_waiting`.
+  Answer `{asked, already_waiting, to}`. **Told once, after the commit**:
+  `email_notifications.cases_request_many` (kind `case_request`, so the same
+  switch; a count, no case numbers) and one text, catalogue `assignment_many`
+  (`notify_many_assignments`, one an hour per number); exactly one newly asked
+  uses the ordinary single email and text, none asked sends nothing. With
+  `quiet` the per-child lines are `move_detail` (out of the feeds, in the
+  trail and `/activity?child=`), and ONE sentence ("Asked N. Bulan to take 3
+  children", action `transferred`, entity Child) goes to the target. People
+  are named with `name_or_number`, never an email. About one query per child.
+  The drawer's From list is built from `/children/` and marks anyone not in
+  `/psychologists/` "(inactive)" (an active but unverified one reads the same;
+  the child serializer carries no holder status).
+  `children/tests/test_psych_caseload.py`.
 - **Every step ends with an end dialog** (`useNotice()` in
   `context/ConfirmContext.jsx`, the confirm dialog without the way back) —
   the owner's "add end dialogue always". Confirm first, notice after.

@@ -30,7 +30,7 @@ export function inTile(key, r, now = new Date()) {
     case 'all': return true;
     case 'week': {
       const d = localDay(r.next_session);
-      return !!d && d >= today && d <= addDays(today, 7);
+      return !!d && d >= today && d < addDays(today, 7);
     }
     case 'pa': return r.pre_assessment_progress?.state !== 'completed';
     case 'quiet': {

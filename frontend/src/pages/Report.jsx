@@ -61,6 +61,8 @@ import { useChildren } from '../context/ChildrenContext';
 
 // Files and referrals carry created_at only, so "newest" is newest filed.
 const stamped = (e) => e.updated_at || e.created_at || e.date || '';
+// A child is found by name or by case number, composed and case-folded.
+const fold = (t) => String(t || '').normalize('NFC').toLowerCase().replace(/\s+/g, ' ').trim();
 const newestFirst = (a, b) => stamped(b).localeCompare(stamped(a)) || b.id - a.id;
 
 export default function Report() {
@@ -101,19 +103,20 @@ export default function Report() {
   ], 'Could not load the results. Check your connection and refresh.'), [toast, revalidateChildren]);
   useEffect(() => { load(); }, [load]);
 
-  // A child is found by name or by case number, composed and case-folded.
-  const fold = (t) => String(t || '').normalize('NFC').toLowerCase().replace(/\s+/g, ' ').trim();
   const wanted = fold(q);
-  const matches = (x) => !wanted || fold(x.child_name).includes(wanted) || fold(caseRef(x.child)).includes(wanted);
+  const matches = useCallback(
+    (x) => !wanted || fold(x.child_name).includes(wanted) || fold(caseRef(x.child)).includes(wanted),
+    [wanted],
+  );
   const visibleEntries = useMemo(() => entries
     .filter(matches)
-    .sort((a, b) => (b.date || '').localeCompare(a.date || '')), [entries, wanted]);
+    .sort((a, b) => (b.date || '').localeCompare(a.date || '')), [entries, matches]);
   const visibleFiles = useMemo(() => files
     .filter(matches)
-    .sort(newestFirst), [files, wanted]);
+    .sort(newestFirst), [files, matches]);
   const visibleCaseReferrals = useMemo(() => caseReferrals
     .filter(matches)
-    .sort(newestFirst), [caseReferrals, wanted]);
+    .sort(newestFirst), [caseReferrals, matches]);
 
   const grouped = useMemo(() => {
     const map = new Map();
