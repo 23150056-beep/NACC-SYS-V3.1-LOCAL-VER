@@ -4,5 +4,18 @@
     "CLAUDE_CODE_SUBAGENT_MODEL": "claude-sonnet-5-5"
   },
   "enableWorkflows": true,
-  "ultracode": true
+  "ultracode": true,
+  "hooks": {
+    "PostToolUse": [
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "{ cat; echo; } >> ~/claude-activity.log"
+          }
+        ]
+      }
+    ]
+  }
 }
