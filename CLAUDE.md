@@ -623,6 +623,7 @@ no password, no approval queue for new people.** The flow:
 - **A SETUP account must never read as staff.** It has no role, so every role
   filter drops it; `status=User.ACTIVE` filters drop it too. Check a new list of
   people the same way.
+- **Demo reset** (accounts 0021, owner 16 Dec 2026): ran once on `nacc-v3-demo-api` only (`RENDER_SERVICE_NAME` guard), removing every account but the ISA so the Gmail sign-up could be tested; children kept with no holder, records repointed to the ISA. A no-op everywhere else.
 
 ## Signing in
 
