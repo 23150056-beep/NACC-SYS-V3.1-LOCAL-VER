@@ -708,7 +708,10 @@ class UserViewSet(viewsets.ModelViewSet):
             # for each worker told (children/transfer.py): 25 lines of one
             # move would be the whole drawer, and its sentence twice. The
             # drawer keeps the sentence once; the rest is in the table.
-            .exclude(kind__in=[ActivityLog.KIND_MOVE_DETAIL, ActivityLog.KIND_MOVE_COPY])
+            # A copy written for a record's social worker repeats the line
+            # the actor's own entry already shows.
+            .exclude(kind__in=[ActivityLog.KIND_MOVE_DETAIL, ActivityLog.KIND_MOVE_COPY,
+                               ActivityLog.KIND_HOLDER_COPY])
             .order_by("-created_at")[:25])
         data = ActivityLogSerializer(entries, many=True).data
         for row, entry in zip(data, entries):

@@ -88,8 +88,12 @@ class ActivityLogViewSet(mixins.ListModelMixin, viewsets.GenericViewSet):
             # (newest five and a count) and the account's own drawer lists it.
             # The audit trail leaves it out as well: nothing it is sent says
             # what the line is but its words, and those are not read back.
+            #
+            # And the copy written for a record's social worker
+            # (KIND_HOLDER_COPY): the original is in this stream already.
             qs = qs.exclude(kind__in=[ActivityLog.KIND_MOVE_COPY,
-                                      ActivityLog.KIND_EMAIL_LIMIT])
+                                      ActivityLog.KIND_EMAIL_LIMIT,
+                                      ActivityLog.KIND_HOLDER_COPY])
         elif role in capabilities.SEES_EVERY_RECORD:
             # The RACC Officer (the Administrator is above): every line in the
             # RECORD category, any child, any entity type there. NEVER the USER
@@ -97,7 +101,8 @@ class ActivityLogViewSet(mixins.ListModelMixin, viewsets.GenericViewSet):
             # says: the category filter is applied after this scope, so it can
             # only narrow it. Same two exclusions as the Administrator's.
             qs = qs.filter(category=ActivityLog.RECORD).exclude(
-                kind__in=[ActivityLog.KIND_MOVE_COPY, ActivityLog.KIND_EMAIL_LIMIT])
+                kind__in=[ActivityLog.KIND_MOVE_COPY, ActivityLog.KIND_EMAIL_LIMIT,
+                          ActivityLog.KIND_HOLDER_COPY])
         else:
             # A role no branch above names sees nothing.
             qs = qs.none()

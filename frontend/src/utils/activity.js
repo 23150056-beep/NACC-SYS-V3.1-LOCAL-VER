@@ -70,6 +70,24 @@ export function eventText(e) {
   if (e.entity_type === 'Assignment') {
     return `${ASSIGNMENT_TEXT[e.action] || 'Assignment:'} ${e.entity_label || 'a child'}`;
   }
+  // A referral filed or a survey started on a record (backend
+  // activity/services.py tell_record_holder tells the record's social worker).
+  // The label is the child's name, as for an appointment.
+  if (e.entity_type === 'CaseReferral' && e.action === 'created') {
+    return `Filed a case referral for ${e.entity_label || 'a child'}`;
+  }
+  // A session booked, moved, called off or given an outcome. The line does not
+  // say which of the last three (only "updated" is stored), so it says changed;
+  // the card it opens shows the session as it stands.
+  if (e.entity_type === 'Appointment' && e.action === 'created') {
+    return `Booked a session for ${e.entity_label || 'a child'}`;
+  }
+  if (e.entity_type === 'Appointment' && e.action === 'updated') {
+    return `Changed the session for ${e.entity_label || 'a child'}`;
+  }
+  if (e.entity_type === 'OpinionnaireInvite' && e.action === 'created') {
+    return `Started a survey for ${e.entity_label || 'a child'}`;
+  }
   // A self sign-up's two lines carry their whole sentence ("ana@gmail.com - signed up",
   // "Ana Cruz - finished setting up as Staff"): "Added user" in front reads wrong.
   if (e.action === 'created' && e.category === 'security' && e.entity_type === 'User' && e.entity_label) return e.entity_label;
@@ -96,6 +114,9 @@ export function eventDestination(e, role) {
   if (type === 'casestudy') return e.entity_id ? `/report/child/${e.entity_id}` : '/children';
   if (type === 'guardian') return '/children';
   if (type === 'appointment') return e.entity_id ? `/schedule?appointment=${e.entity_id}` : '/schedule';
+  // These two lines carry the referral's or the survey's own id, not the
+  // child's, so the page that lists the records is the honest destination.
+  if (type === 'casereferral' || type === 'opinionnaireinvite') return '/children';
   if (type === 'availabilityblock') return '/schedule';
   if (['instrumentcatalog', 'instrument', 'agencyformtemplate', 'questionnaire'].includes(type)) return '/instruments';
   if (e.category === 'user' || e.category === 'security' || type === 'user') {

@@ -17,7 +17,7 @@ from accounts.sms_notifications import notify_custodian
 from accounts.models import Role
 from accounts.scoping import role_of as _role, scope_to_visible
 from activity.models import ActivityLog
-from activity.services import log_activity
+from activity.services import log_activity, tell_record_holder
 from children.models import Child
 from scheduling import booking
 from scheduling.lifecycle import APPOINTMENT_LIFECYCLE
@@ -609,6 +609,9 @@ class AppointmentViewSet(viewsets.ModelViewSet):
         log_activity(self.request.user, ActivityLog.CREATED, ActivityLog.RECORD,
                      entity_type="Appointment", entity_label=obj.child.fullname,
                      entity_id=obj.id, recipient=obj.psychologist)
+        tell_record_holder(self.request.user, ActivityLog.CREATED, child=obj.child,
+                           entity_type="Appointment", entity_label=obj.child.fullname,
+                           entity_id=obj.id)
         # The custodian brings the child, so they hear it is booked - when
         # they agreed to texts and the number was confirmed
         # (children/custodian.py). Queued for after the save commits.
@@ -678,6 +681,9 @@ class AppointmentViewSet(viewsets.ModelViewSet):
         log_activity(self.request.user, ActivityLog.UPDATED, ActivityLog.RECORD,
                      entity_type="Appointment", entity_label=obj.child.fullname,
                      entity_id=obj.id, recipient=obj.psychologist)
+        tell_record_holder(self.request.user, ActivityLog.UPDATED, child=obj.child,
+                           entity_type="Appointment", entity_label=obj.child.fullname,
+                           entity_id=obj.id)
         if (obj.start != was_at and obj.status == Appointment.SCHEDULED
                 and obj.start > timezone.now()):
             self.custodian_text = notify_custodian(obj, "moved")
@@ -745,6 +751,9 @@ class AppointmentViewSet(viewsets.ModelViewSet):
         log_activity(request.user, ActivityLog.UPDATED, ActivityLog.RECORD,
                      entity_type="Appointment", entity_label=obj.child.fullname,
                      entity_id=obj.id, recipient=obj.psychologist)
+        tell_record_holder(request.user, ActivityLog.UPDATED, child=obj.child,
+                           entity_type="Appointment", entity_label=obj.child.fullname,
+                           entity_id=obj.id)
         # The custodian hears of a session called off before it happens, and
         # of a no-show recorded the same day - "today's appointment" written
         # up a week late would be wrong, so a late one sends nothing.
