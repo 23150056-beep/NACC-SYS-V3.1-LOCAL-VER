@@ -19,6 +19,7 @@ import { ICONS, toPascal } from '../src/ui/icons.js'
 
 const SRC = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../src')
 const NOT_ICONS = new Set([
+  'view', // the Records page's ?view= tile filter in the address, not an icon
   'signal', // AbortController option name in a comment
   'share', // BroadcastChannel message type
   'menu', // ARIA role

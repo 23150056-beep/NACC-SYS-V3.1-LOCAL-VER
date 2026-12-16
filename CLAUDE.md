@@ -1566,6 +1566,21 @@ Owner's request: "improve the overall UI of the record module for friendly
 user purposes". Audited first, by screenshots of every role at 1440 and 390;
 the owner picked the plan. Presentation only - no server rule changed.
 
+- **Bigger and simpler** (owner, 16 Dec 2026; he chose all three from
+  mock-ups): summary tiles on top (`children/RecordsSummary.jsx`; keepers of
+  records: My children / Active records, Need something, Session this week, No
+  psychologist yet; a psychologist: My children, Session this week,
+  Pre-assessment not finished, No consent yet), counted from the rows already
+  loaded by the SAME `inTile` the filter uses, `aria-pressed`, `?view=<key>`,
+  Active only. The table is four columns at 14-15px: Child (name, then ref ·
+  age · case type, and the SW for the ISA/Officer), Psychologist, Next session
+  (day and time), Status (the first `needsAttention` item or "All set"; a
+  psychologist sees the pre-assessment word). Category and the pre-assessment
+  column left the list for the record window. The window is one column, 760px:
+  What to do next, four key facts (psychologist, next session, case referral,
+  social worker), open times, and "Show all details" (closed each time it
+  opens) holding every field it had before. Presentation only, nothing
+  removed from what a role can do.
 - **Next possible sessions offers only what books** (same day): `next-slots`
   is built on `booking.next_openings`, so on `errors_for`. It used to count
   capacity per window and offer the window's START, which clashed with a
