@@ -4,7 +4,6 @@ import api from '../../api/client';
 import { testEmailDelivery } from '../../api/email';
 import { checkSmsGateway } from '../../api/sms';
 import { useAuth } from '../../context/AuthContext';
-import { useCensus } from '../../context/CensusContext';
 import { useConfirm } from '../../context/ConfirmContext';
 import { useLayout } from '../../context/LayoutContext';
 import { Avatar, Icon, ROLE_META } from '../../ui';
@@ -71,7 +70,7 @@ function dayWord(iso) {
 // server's `group`: that puts "stuck requests" with the records, and the
 // picture the owner approved has it with the people, four tiles to a row.
 const GROUPS = [
-  { key: 'people', label: 'People waiting on you', urgent: true, keys: ['access_requests', 'new_accounts', 'psychologists_to_verify', 'lockouts', 'temp_passwords', 'stuck_requests'] },
+  { key: 'people', label: 'People waiting on you', urgent: true, keys: ['new_accounts', 'psychologists_to_verify', 'lockouts', 'temp_passwords', 'stuck_requests'] },
   { key: 'records', label: 'Records to tidy', urgent: false, keys: ['no_social_worker', 'archived_holder', 'names_to_fix', 'duplicates'] },
 ];
 
@@ -523,7 +522,6 @@ function SecurityLog({ events, more }) {
 
 export default function AdminConsole() {
   const { paneWidth } = useLayout();
-  const { pendingAccess } = useCensus();
   const { data, error, refused, busy, checkedAt, refresh, refreshAfterWrite } = useOverview({
     url: '/admin/overview/',
     denied: 'Only the ISA can open the admin console.',
@@ -545,7 +543,6 @@ export default function AdminConsole() {
   const cardWidth = sideBySide ? (paneWidth - 12) / 2 : paneWidth;
   const pair = { display: 'grid', gridTemplateColumns: sideBySide ? 'repeat(2, minmax(0, 1fr))' : 'minmax(0, 1fr)', gap: 12, alignItems: 'stretch' };
 
-  const accessCount = data?.needs.find((q) => q.key === 'access_requests')?.count ?? pendingAccess ?? 0;
   const noSocialWorker = data?.needs.find((q) => q.key === 'no_social_worker')?.count ?? 0;
   // The assistant's own row in System health: the footer's switch reads it.
   const assistant = data?.health.find((h) => h.key === 'assistant') || null;
@@ -557,7 +554,7 @@ export default function AdminConsole() {
         needs={data?.needs} groups={GROUPS} loadingText="Loading the admin console…"
         error={data ? '' : error} canRetry={!refused} busy={busy} onRetry={refresh}
         cols={tileCols} tight={tight} onChanged={refreshAfterWrite}
-        footer={<ConsoleActions accessCount={accessCount} narrow={paneWidth < 560} assistant={assistant} onChanged={refreshAfterWrite} />}
+        footer={<ConsoleActions narrow={paneWidth < 560} assistant={assistant} onChanged={refreshAfterWrite} />}
       />
       {data ? (
         <>

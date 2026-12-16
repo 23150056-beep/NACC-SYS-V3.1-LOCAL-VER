@@ -18,7 +18,6 @@ from rest_framework.test import APIClient
 
 from accounts.models import Role, User
 from children.models import Child
-from accounts.tests.legacy import request_access
 from children.tests.payloads import complete
 
 SURNAME = "PEÑAMORA"
@@ -26,7 +25,6 @@ GIVEN = "JOHN REYNOLD"
 BROKEN = "PE\ufffdAMORA"
 VERIFY = "accounts.google_auth.id_token.verify_oauth2_token"
 CLIENT_ID = "test-client-id.apps.googleusercontent.com"
-PASSWORD = "a-long-enough-passphrase-9"
 
 
 def latin1_form(**fields):
@@ -64,37 +62,21 @@ class AccentedNameTests(TestCase):
     # --- The doors that keep the letter ------------------------------------
 
     @override_settings(GOOGLE_OAUTH_CLIENT_ID=CLIENT_ID, GOOGLE_ALLOWED_DOMAINS=[])
-    def test_a_google_name_reaches_the_screen(self):
+    def test_the_google_door_creates_nothing_for_an_unknown_name(self):
         claims = {"iss": "https://accounts.google.com", "aud": CLIENT_ID, "sub": "g-1",
                   "email": "reynold@gmail.com", "email_verified": True,
                   "given_name": GIVEN, "family_name": SURNAME}
         with mock.patch(VERIFY, return_value=claims):
             res = APIClient().post("/api/auth/google/", {"credential": "tok"}, format="json")
-        self.assertEqual(403, res.status_code, res.data)        # a request, not an account
-        user = User.objects.get(email="reynold@gmail.com")
-        self.assertEqual((GIVEN, SURNAME), (user.first_name, user.last_name))
-        self.assertEqual(f"{GIVEN} {SURNAME}", user.fullname)
-        listing = self._as(self.admin).get("/api/users/?status=pending")
-        self._assert_kept(listing)
-        # Once approved, the name the signed-in person sees about themselves.
-        User.objects.filter(pk=user.pk).update(status=User.ACTIVE, is_active=True,
-                                               role=self.roles[Role.STAFF])
-        user.refresh_from_db()
-        me = self._as(user).get("/api/auth/me/")
-        self._assert_kept(me)
-        self.assertEqual(f"{GIVEN} {SURNAME}", me.data["fullname"])
-
-    def test_a_queued_request_keeps_the_letter(self):
-        user = request_access(first_name=GIVEN, last_name=SURNAME, email="reynold@gmail.com",
-                              password=PASSWORD)
-        self.assertEqual(SURNAME, User.objects.get(pk=user.pk).last_name)
+        self.assertEqual(403, res.status_code, res.data)        # no account, and none made
+        self.assertFalse(User.objects.filter(email="reynold@gmail.com").exists())
 
     def test_the_isa_creates_and_edits_a_user(self):
         res = self._as(self.admin).post("/api/users/", {
-            "email": "reynold@racco1.gov.ph", "first_name": GIVEN, "last_name": SURNAME,
+            "email": "reynold@gmail.com", "first_name": GIVEN, "last_name": SURNAME,
             "role": self.roles[Role.STAFF].id}, format="json")
         self.assertEqual(201, res.status_code, res.data)
-        user = User.objects.get(email="reynold@racco1.gov.ph")
+        user = User.objects.get(email="reynold@gmail.com")
         self.assertEqual(SURNAME, user.last_name)
         res = self._as(self.admin).patch(f"/api/users/{self.staff.pk}/",
                                          {"last_name": "NIÑO"}, format="json")

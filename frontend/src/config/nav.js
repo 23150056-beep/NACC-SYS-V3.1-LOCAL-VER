@@ -28,8 +28,8 @@ export const SCREENS = [
   { id: 'reports', to: '/reports', label: 'Results & Reports', icon: 'clipboard-check', roles: EVERY_ROLE },
 
   { id: 'summary', to: '/reports/summary', label: 'Agency Summary', icon: 'bar-chart-3', section: 'Governance', roles: KEEPS_RECORDS },
-  // Credential Handoffs and the access queue are tabs inside this screen.
-  { id: 'users', to: '/users', label: 'User Management', icon: 'user-cog', badge: 'pendingAccess', roles: ['Administrator'] },
+  // Invitations, verification and the overview strip live on this screen.
+  { id: 'users', to: '/users', label: 'User Management', icon: 'user-cog', roles: ['Administrator'] },
   { id: 'settings', to: '/settings', label: 'Settings', icon: 'settings', roles: ['Administrator'] },
 ];
 

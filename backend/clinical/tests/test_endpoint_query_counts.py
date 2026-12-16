@@ -150,21 +150,6 @@ class AvailabilityQueryCountTest(_World):
         self.assertEqual({row["booked_ahead"] for row in response.data}, {1})
 
 
-class PendingCountQueryTest(_World):
-    def test_the_badge_count_is_one_count_and_admin_only(self):
-        for i in range(4):
-            User.objects.create_user(email=f"w{i}@x.ph", username=f"w{i}@x.ph",
-                                     password="pw12345678", status=User.PENDING)
-        number, response = self.count(self.admin, "/api/users/pending-count/")
-        self.assertEqual(response.data, {"pending": 4})
-        self.assertLessEqual(number, 2)
-        for user in (self.staff, self.psy):
-            self.client.force_authenticate(user)
-            self.assertEqual(self.client.get("/api/users/pending-count/").status_code, 403)
-        self.client.force_authenticate(None)
-        self.assertEqual(self.client.get("/api/users/pending-count/").status_code, 401)
-
-
 class ChildListQueryCountTest(_World):
     """GET /api/children/: the most-fetched endpoint. One query for the rows
     and one per prefetched relation, however many children there are."""

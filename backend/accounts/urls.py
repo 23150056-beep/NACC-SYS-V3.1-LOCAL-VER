@@ -8,8 +8,7 @@ from accounts.code_views import (
 from accounts.token_auth import PasswordBoundTokenRefreshView
 from accounts.views import (
     LoginView, MeView, ChangePasswordView, UserViewSet, RoleListView, PsychologistListView,
-    GoogleLoginView, EmailConfigTestView, GoogleAuthConfigView, SignupView,
-    VerifySignupEmailView, ResendSignupEmailCodeView,
+    GoogleLoginView, EmailConfigTestView, GoogleAuthConfigView,
     MyProfileView, MyPhoneView, MyEmailNotificationsView, SmsConfigTestView,
     AgencyProfileView,
 )
@@ -19,11 +18,6 @@ router.register("users", UserViewSet, basename="user")
 
 urlpatterns = [
     path("auth/login/", LoginView.as_view(), name="login"),
-    path("auth/signup/", SignupView.as_view(), name="signup"),
-    path("auth/signup/verify-email/", VerifySignupEmailView.as_view(),
-         name="signup-verify-email"),
-    path("auth/signup/verify-email/resend/", ResendSignupEmailCodeView.as_view(),
-         name="signup-verify-email-resend"),
     # Gmail sign-up and emailed-code sign-in (accounts/code_views.py).
     path("auth/signup/start/", SignupStartView.as_view(), name="signup-start"),
     path("auth/signup/confirm/", SignupConfirmView.as_view(), name="signup-confirm"),

@@ -9,21 +9,20 @@ from rest_framework.response import Response
 from rest_framework_simplejwt.views import TokenObtainPairView
 from django.conf import settings
 from django.contrib.auth import get_user_model
-from django.db import DatabaseError, transaction
+from django.db import transaction
 from django.db.models import Count, Q
 from django.utils import timezone
 
 from accounts.google_auth import (
-    AccessRequestPending, SignupThrottled, link_google_account,
-    resolve_google_user, verify_google_credential,
+    NoAccountForGoogle, link_google_account, resolve_google_user,
+    verify_google_credential,
 )
 from accounts.display import display_name
-from accounts import email_notifications, email_verification, verification
+from accounts import email_notifications, verification
 from accounts.lockout import client_ip, clear_failures, is_locked
 from accounts.lockout_log import locked_message, register_sign_in_failure
 from accounts.lifecycle import LOST_RACE, USER_LIFECYCLE, is_active_for
 from accounts.models import AgencyProfile, EmailOptOut, Role, UserProfile
-from accounts import signup_limit
 from accounts.permissions import IsAdministrator, KeepsRecords
 from children.models import Child
 from accounts.serializers import (
@@ -34,7 +33,7 @@ from activity.models import ActivityLog
 from activity.serializers import ActivityLogSerializer
 from activity.services import log_activity
 from children.notifications import (
-    send_access_approved_notification, send_temporary_password_notification)
+    send_account_invitation, send_temporary_password_notification)
 from accounts.sms_notifications import (
     TooManyCodes, notify_temporary_password, start_phone_verification,
     confirm_phone_verification)
@@ -112,18 +111,11 @@ class GoogleLoginView(generics.GenericAPIView):
             claims = verify_google_credential(request.data.get("credential"))
             user = resolve_google_user(
                 claims, request.data.get("requested_role"), ip=client_ip(request))
-        except SignupThrottled as exc:
+        except NoAccountForGoogle as exc:
+            # 403, not 401: Google authenticated them fine, this system has no
+            # account for them. The login page sends them to sign up.
             return Response({"detail": exc.detail},
-                            status=status.HTTP_429_TOO_MANY_REQUESTS)
-        except AccessRequestPending as exc:
-            # 403, not 401: Google authenticated them fine — this system has
-            # simply not authorised them yet. The distinct status and `state`
-            # let the login page show a waiting screen instead of an error the
-            # person would retry forever.
-            return Response(
-                {"detail": exc.detail, "state": "pending_approval",
-                 "role_required": exc.role_required},
-                status=status.HTTP_403_FORBIDDEN)
+                            status=status.HTTP_403_FORBIDDEN)
         except AuthenticationFailed as exc:
             return Response({"detail": exc.detail},
                             status=status.HTTP_401_UNAUTHORIZED)
@@ -154,102 +146,6 @@ def _posted(request, name):
     list or a bare string has no .get(), and would otherwise be a 500."""
     data = request.data
     return data.get(name) if hasattr(data, "get") else None
-
-
-class VerifySignupEmailView(generics.GenericAPIView):
-    """Confirm a typed address by the code mailed to it.
-
-    Open, and it has to be: the applicant cannot sign in — a PENDING account is
-    refused by design — so there is no session to authenticate this against.
-    What protects it is that the code is six digits, short-lived, guess-limited
-    and burned on use.
-
-    Every failure reads the same from outside, for the reason the sign-up form
-    gives one refusal for every address already spoken for: a different answer
-    would turn this into a way to ask whether somebody works at the agency.
-    """
-
-    permission_classes = [permissions.AllowAny]
-    authentication_classes = []
-    serializer_class = None
-
-    def post(self, request):
-        ip = client_ip(request)
-        if signup_limit.confirm_is_throttled(ip):
-            # Over this address's allowance of wrong codes: the same refusal,
-            # without looking at the code.
-            return Response({"detail": email_verification.REFUSAL},
-                            status=status.HTTP_400_BAD_REQUEST)
-        try:
-            ok, message = email_verification.confirm(
-                _posted(request, "email"), _posted(request, "code"))
-        except DatabaseError:
-            # A locked or briefly unreachable database must not read
-            # differently from any other refusal - a 500 here would tell a
-            # stranger that the address has a request.
-            logger.exception("Could not check a sign-up email code")
-            ok, message = False, email_verification.REFUSAL
-        if not ok:
-            signup_limit.register_confirm_failure(ip)
-        return Response({"detail": message},
-                        status=status.HTTP_200_OK if ok
-                        else status.HTTP_400_BAD_REQUEST)
-
-
-class ResendSignupEmailCodeView(generics.GenericAPIView):
-    """Send a new confirmation code to a request that is still waiting for one.
-
-    The confirm screen tells an applicant to "Ask for a new one" when a code
-    is wrong or has expired, and with the guess limit shared by every worker a
-    third party can burn somebody's code on purpose - so without this door an
-    applicant is stuck for good: signing up again is refused, and approval
-    refuses an unconfirmed address.
-
-    Open, for the reason the confirm door is. It ALWAYS answers 202 with the
-    same sentence, whatever the address and whatever happened - no such
-    request, already confirmed, declined, a Google one, too soon, too often,
-    this IP over its allowance - because anything else would turn it into a
-    way to ask whether somebody has applied. What stops it being a way to mail
-    an address on a loop is the limit on each request (once a minute, five an
-    hour, in email_verification.start) and the per-IP one beside it.
-    """
-
-    permission_classes = [permissions.AllowAny]
-    authentication_classes = []
-    serializer_class = None
-
-    def post(self, request):
-        ip = client_ip(request)
-        if not signup_limit.resend_is_throttled(ip):
-            signup_limit.register_resend(ip)
-            try:
-                email_verification.resend(_posted(request, "email"))
-            except DatabaseError:
-                # Answered as ever: a 500 would give away that the address
-                # has a request waiting.
-                logger.exception("Could not send a sign-up email code")
-        return Response({"detail": email_verification.RESEND_REPLY},
-                        status=status.HTTP_202_ACCEPTED)
-
-
-class SignupView(generics.GenericAPIView):
-    """The old typed sign-up form, closed.
-
-    Sign-up is Gmail and a mailed code now (accounts/code_views.py). This answers
-    410 so a script cannot put a password-based request into the queue by hand.
-    Requests already in the queue are still confirmed and approved through the
-    two verify-email endpoints below.
-    """
-
-    permission_classes = [permissions.AllowAny]
-    authentication_classes = []
-    serializer_class = None
-
-    def post(self, request):
-        return Response(
-            {"detail": "This sign-up form is closed. Sign up with your Gmail "
-                       "address from the sign-up page."},
-            status=status.HTTP_410_GONE)
 
 
 class EmailConfigTestView(generics.GenericAPIView):
@@ -641,11 +537,22 @@ class UserViewSet(viewsets.ModelViewSet):
             entity_id=user.id, kind=kind)
 
     def create(self, request, *args, **kwargs):
-        """Create a user with a server-generated temporary password, returned
-        exactly once (same contract as reset_password). Any client-supplied
-        password is ignored by the serializer."""
+        """Invite someone, or add an Administrator.
+
+        Anyone but an Administrator is invited by Gmail address: the account is
+        created active with that role and no password, and they sign in with a
+        code mailed to the address (the first sign-in proves the inbox). The
+        response is the user plus `invitation_queued`.
+
+        An Administrator signs in with a password (the code door never serves
+        one), so that path still issues a server-generated temporary password,
+        returned exactly once with `email_queued` and `sms_queued`. Any
+        client-supplied password is ignored by the serializer."""
         serializer = self.get_serializer(data=request.data)
         serializer.is_valid(raise_exception=True)
+        role = serializer.validated_data["role"]
+        if role.role_name != Role.ADMINISTRATOR:
+            return self._invite(request, serializer, role)
         user = serializer.save()
         temp_password = _generate_temp_password()
         user.set_password(temp_password)
@@ -653,9 +560,8 @@ class UserViewSet(viewsets.ModelViewSet):
         update_fields = ["password", "must_change_password", "updated_at"]
         # Single-admin handover: a new Administrator created while another
         # admin is active takes over at first login (accounts/serializers.py).
-        if (user.role and user.role.role_name == Role.ADMINISTRATOR
-                and User.objects.filter(role__role_name=Role.ADMINISTRATOR,
-                                        status=User.ACTIVE).exclude(pk=user.pk).exists()):
+        if (User.objects.filter(role__role_name=Role.ADMINISTRATOR,
+                                status=User.ACTIVE).exclude(pk=user.pk).exists()):
             user.admin_takeover_pending = True
             update_fields.append("admin_takeover_pending")
         user.save(update_fields=update_fields)
@@ -667,6 +573,24 @@ class UserViewSet(viewsets.ModelViewSet):
         data["temp_password"] = temp_password
         data["email_queued"] = email_queued
         data["sms_queued"] = sms_queued
+        return Response(data, status=status.HTTP_201_CREATED)
+
+    def _invite(self, request, serializer, role):
+        with transaction.atomic():
+            user = serializer.save()
+            # The code sign-in proves the inbox, so nothing is claimed here.
+            user.must_change_password = False
+            user.save(update_fields=["must_change_password", "updated_at"])
+            if role.role_name == Role.PSYCHOLOGIST:
+                # The ISA vetted them by inviting them.
+                profile, _ = UserProfile.objects.get_or_create(user=user)
+                profile.verified_at = timezone.now()
+                profile.verified_by = request.user
+                profile.save(update_fields=["verified_at", "verified_by", "updated_at"])
+            self._log(user, ActivityLog.CREATED)
+            invitation_queued = send_account_invitation(user, role, request.user)
+        data = UserSerializer(user).data
+        data["invitation_queued"] = invitation_queued
         return Response(data, status=status.HTTP_201_CREATED)
 
     def update(self, request, *args, **kwargs):
@@ -693,20 +617,12 @@ class UserViewSet(viewsets.ModelViewSet):
     def archive(self, request, pk=None):
         self.get_object()  # permission and 404, as for every detail route
         with transaction.atomic():
-            # Locked and re-read like approve/decline: an archive racing an
-            # approval would otherwise overwrite it, leaving an archived
-            # account whose owner was told they were approved.
+            # Locked and re-read: two moves arriving together must not both
+            # win.
             user = User.objects.select_for_update().get(pk=pk)
             if user.status == User.ARCHIVED:
                 return Response({"detail": "This account is already deactivated."},
                                 status=status.HTTP_400_BAD_REQUEST)
-            if user.status == User.PENDING:
-                # A request is answered from Access Requests, where the decline
-                # is logged as one; archiving it here would skip that line.
-                return Response(
-                    {"detail": "This is an access request. Decline it from "
-                               "Access Requests."},
-                    status=status.HTTP_400_BAD_REQUEST)
             if user.is_last_active_administrator():
                 return Response(
                     {"detail": "This is the only administrator account. Create the "
@@ -750,15 +666,15 @@ class UserViewSet(viewsets.ModelViewSet):
                 {"detail": "A deactivated administrator cannot be reactivated. "
                            "Create a new administrator account instead."},
                 status=status.HTTP_400_BAD_REQUEST)
-        # A declined Google request is also an archived account, and it has no
+        # A declined old request is also an archived account, and it has no
         # role because it was never approved. Reactivating one would turn a
         # refused stranger into an active account — this route is the undo for
-        # a deactivated colleague, not a second chance at approval.
+        # a deactivated colleague, not a second chance.
         if user.role_id is None:
             return Response(
                 {"detail": "This account was never approved, so there is "
-                           "nothing to restore. Approve a new request from "
-                           "Access Requests instead."},
+                           "nothing to restore. They can sign up again with "
+                           "Gmail only if the address is not blocked."},
                 status=status.HTTP_400_BAD_REQUEST)
         # The status moves first; a lost race changes nothing else.
         with transaction.atomic():
@@ -800,118 +716,6 @@ class UserViewSet(viewsets.ModelViewSet):
             # account was archived" — same verb, opposite meaning.
             row["by_them"] = entry.actor_id == user.id
         return Response(data)
-
-    @action(detail=False, methods=["get"], url_path="pending-count")
-    def pending_count(self, request):
-        """How many accounts are waiting to be let in: one COUNT, for the badge
-        on every screen, so it does not download the whole directory. Counts
-        the same rows the directory's own "pending" filter does."""
-        return Response({"pending": User.objects.filter(status=User.PENDING).count()})
-
-    @action(detail=True, methods=["post"])
-    def approve(self, request, pk=None):
-        """Grant a pending sign-up its role and let it in.
-
-        Both doors land here: the Google flow in accounts.google_auth and the
-        password form at auth/signup/. Nothing below reads how they arrived,
-        because the decision is the same either way.
-
-        The role must be supplied explicitly. There is deliberately NO fallback
-        to `requested_role`: the applicant's claim is a hint for the dropdown,
-        and defaulting to it would quietly turn every request that omitted the
-        field into self-assignment — which is the exact thing this whole flow
-        exists to prevent.
-        """
-        self.get_object()  # permission and 404, as for every detail route
-        with transaction.atomic():
-            # Locked and re-read: an approve and a decline arriving together
-            # would each see PENDING and both win, leaving the account active
-            # with a log line saying it was declined (or the reverse).
-            user = User.objects.select_for_update().get(pk=pk)
-            if user.status != User.PENDING:
-                return Response({"detail": "This account is not awaiting approval."},
-                                status=status.HTTP_400_BAD_REQUEST)
-            # Approval does not mail a password, but it can mail the address (a
-            # Google applicant is told they may sign in), and the address then
-            # becomes an account. One nobody has proved belongs to the applicant
-            # may be a typo or someone else's, so the check bites here rather than
-            # merely showing beside the row. Google requests arrive verified:
-            # Google checked the address.
-            if not user.email_verified:
-                return Response(
-                    {"detail": "This applicant has not confirmed their email "
-                               "address yet, and approving would open an account on "
-                               "an address nobody has verified. Ask "
-                               "them to confirm their address from the sign-up "
-                               "page; they can ask for a new code there."},
-                    status=status.HTTP_400_BAD_REQUEST)
-
-            role_id = request.data.get("role")
-            if not role_id:
-                return Response({"role": "Choose the role this account should have."},
-                                status=status.HTTP_400_BAD_REQUEST)
-            role = Role.objects.filter(pk=role_id, role_name__in=Role.NAMES).first()
-            if role is None:
-                return Response({"role": "Unknown role."},
-                                status=status.HTTP_400_BAD_REQUEST)
-            # Approving cannot mint an administrator. That account is the agency's
-            # recovery path and carries the single-admin handover rule with it;
-            # reaching it through this door would route around both.
-            if role.role_name == Role.ADMINISTRATOR:
-                return Response(
-                    {"role": "An administrator cannot be created by approving a "
-                             "request. Add the account from User Management instead."},
-                    status=status.HTTP_400_BAD_REQUEST)
-
-            asked = user.requested_role.role_name if user.requested_role else "none stated"
-            if not USER_LIFECYCLE.move(
-                    user, User.ACTIVE, expected=User.PENDING,
-                    extra={"role": role, "is_active": is_active_for(User.ACTIVE)}):
-                return Response({"detail": LOST_RACE}, status=status.HTTP_409_CONFLICT)
-            # Both roles in the audit line: when someone asked for more than they
-            # were given, that should be legible a year later.
-            log_activity(
-                request.user, ActivityLog.UPDATED, ActivityLog.USER,
-                entity_type="User",
-                entity_label=(f"{user.fullname or user.email} — access approved as "
-                              f"{role.role_name} (asked for: {asked})"),
-                entity_id=user.id, kind=ActivityLog.KIND_APPROVAL)
-            # Only the Google door: a typed sign-up chose a password already.
-            email_queued = False
-            if user.google_sub:
-                email_queued = send_access_approved_notification(user, role)
-        data = dict(UserSerializer(user).data)
-        data["email_queued"] = email_queued
-        return Response(data, status=status.HTTP_200_OK)
-
-    @action(detail=True, methods=["post"])
-    def decline(self, request, pk=None):
-        """Refuse a pending sign-up.
-
-        Archives rather than deletes: an archived address cannot re-register
-        itself (accounts/google_auth.py), so a declined applicant cannot simply
-        sign in again for a fresh request and wait for a distracted approval.
-        Deleting the row would hand them exactly that loop.
-        """
-        self.get_object()  # permission and 404, as for every detail route
-        with transaction.atomic():
-            # See approve(): the answer is decided under the row lock.
-            user = User.objects.select_for_update().get(pk=pk)
-            if user.status != User.PENDING:
-                return Response({"detail": "This account is not awaiting approval."},
-                                status=status.HTTP_400_BAD_REQUEST)
-            asked = user.requested_role.role_name if user.requested_role else "none stated"
-            if not USER_LIFECYCLE.move(
-                    user, User.ARCHIVED, expected=User.PENDING,
-                    extra={"is_active": is_active_for(User.ARCHIVED)}):
-                return Response({"detail": LOST_RACE}, status=status.HTTP_409_CONFLICT)
-            log_activity(
-                request.user, ActivityLog.ARCHIVED, ActivityLog.USER,
-                entity_type="User",
-                entity_label=(f"{user.fullname or user.email} — access request "
-                              f"declined (asked for: {asked})"),
-                entity_id=user.id, kind=ActivityLog.KIND_DECLINE)
-        return Response({"status": user.status}, status=status.HTTP_200_OK)
 
     @action(detail=True, methods=["post"], url_path="verify")
     def verify(self, request, pk=None):

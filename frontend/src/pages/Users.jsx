@@ -3,20 +3,24 @@ import { useSearchParams } from 'react-router-dom';
 import api from '../api/client';
 import { useActivity } from '../context/ActivityContext';
 import {
-  Alert, Avatar, Button, ConfirmDialog, Drawer, EmptyState, FilterPills, FormField, hoverLift,
+  Alert, Avatar, Badge, Button, ConfirmDialog, Drawer, EmptyState, FormField, hoverLift,
   Icon, iconBtn, Input, Menu, Modal, PAGE, PageHeader, RoleAccessPanel, RoleBadge, Select,
-  ROLE_META, Skeleton, Tabs, TOOLBAR, roleLabel, roleOption,
+  ROLE_META, Skeleton, TOOLBAR, roleLabel, roleOption,
 } from '../ui';
 import { useToast } from '../context/ToastContext';
-import { useConfirm } from '../context/ConfirmContext';
-import CredentialHandoffs from './CredentialHandoffs';
-import AccessRequests from './AccessRequests';
+import { useConfirm, useNotice } from '../context/ConfirmContext';
+import { verifyPsychologist } from '../api/auth';
+import OverviewStrip from './users/OverviewStrip';
+import {
+  SIGN_IN_LABEL, SIGN_IN_RANK, inTile, isNewSignup, needsVerifying, signInOf,
+} from './users/accountTiles';
 import { exactDate, shortDate, timeAgo } from '../utils/time';
 import { useOpenFromLink } from '../utils/links';
 import { firstError } from '../utils/errors';
 
-// No password field: the server generates a temporary password on create and
-// returns it exactly once — admins never choose another user's password.
+// No password field. Everyone but an Administrator is invited by Gmail and
+// signs in with a mailed code; an Administrator gets a temporary password the
+// server generates and returns exactly once. Admins never choose one.
 const EMPTY = { email: '', first_name: '', last_name: '', middle_initial: '', contact_details: '', role: '' };
 const EDITABLE = ['first_name', 'middle_initial', 'last_name', 'email', 'contact_details', 'role'];
 
@@ -25,20 +29,20 @@ const EDITABLE = ['first_name', 'middle_initial', 'last_name', 'email', 'contact
  * one place those have to be read as a single state, so derive it here and let
  * every other part of the screen (column, filter, drawer) share the answer. */
 const LIFECYCLE = {
-  requested: { label: 'Awaiting approval', dot: 'var(--blue-500)', note: 'Asked for access and is waiting on an administrator. Holds no role and can reach nothing until approved. The “Signs in with” column says which door they came through.' },
-  setup: { label: 'Setting up', dot: 'var(--blue-300)', note: 'Signed up with Gmail but has not finished choosing a role and adding their details. Holds no role and can reach nothing yet.' },
-  active: { label: 'Active', dot: 'var(--success-500)', note: 'Has signed in and set their own password.' },
+  setup: { label: 'Setting up', dot: 'var(--blue-300)', note: 'Confirmed their Gmail address but has not finished choosing a role and adding their details. Holds no role and can reach nothing yet.' },
+  active: { label: 'Active', dot: 'var(--success-500)', note: 'Can sign in and reach what their role allows.' },
   pending: { label: 'Pending first sign-in', dot: 'var(--warning-500)', note: 'Holding a temporary password — they must set their own before they reach any case data.' },
   takeover: { label: 'Takeover pending', dot: 'var(--red-500)', note: 'At this administrator’s first sign-in, every other administrator account is deactivated.' },
   deactivated: { label: 'Deactivated', dot: 'var(--ink-400)', note: 'Cannot sign in. Everything they recorded is retained.' },
-  declined: { label: 'Request declined', dot: 'var(--ink-300)', note: 'An access request an administrator refused. The account was never approved, holds no role, and this address cannot ask again.' },
+  declined: { label: 'Request declined', dot: 'var(--ink-300)', note: 'An older access request that was refused. The account was never approved, holds no role, and this address cannot sign up again.' },
 };
 
 // Two things this ordering has to get right.
 //
-// `status` is checked before the flag-derived states: an account awaiting
-// approval carries neither flag, so falling through would render it as Active
-// — the one reading this screen must never give.
+// `status` is checked before the flag-derived states: an account that is not
+// active carries neither flag, so falling through would render it as Active
+// — the one reading this screen must never give. (Access requests are gone and
+// their accounts were deleted; a stray `pending` row reads as cannot-sign-in.)
 //
 // And archived covers two different people. A colleague who left has a role; a
 // refused sign-up never got one. Filing a declined stranger under
@@ -46,7 +50,7 @@ const LIFECYCLE = {
 // the refused ones outnumber the colleagues.
 const statusOf = (u) => (
   u.status === 'archived' ? (u.role ? 'deactivated' : 'declined')
-    : u.status === 'pending' ? 'requested'
+    : u.status === 'pending' ? 'deactivated'
       : u.status === 'setup' ? 'setup'
       : u.admin_takeover_pending ? 'takeover'
         : u.must_change_password ? 'pending'
@@ -58,9 +62,6 @@ const statusOf = (u) => (
 const roleLockOf = (u) => {
   if (!u?.id) return null;
   const state = statusOf(u);
-  if (state === 'requested') {
-    return 'This is still a request. Approve it under Access Requests — that is where the role is granted.';
-  }
   if (state === 'setup') {
     return 'They choose their own role when they finish setting up.';
   }
@@ -73,22 +74,14 @@ const roleLockOf = (u) => {
   return null;
 };
 
-// Filter buckets are mutually exclusive so the counts add up to the total —
-// nothing in this directory is hidden without a number next to it.
-const BUCKET_OF = {
-  requested: 'requested', setup: 'setup', active: 'active', pending: 'pending',
-  takeover: 'pending', deactivated: 'deactivated', declined: 'declined',
-};
-
-
 // Ordered by how much of the administrator's attention the state wants, not
 // alphabetically: sorting by Status should surface what needs a decision.
-const SORT_ORDER = { requested: 0, setup: 1, takeover: 2, pending: 3, active: 4, deactivated: 5, declined: 6 };
+const SORT_ORDER = { setup: 1, takeover: 2, pending: 3, active: 4, deactivated: 5, declined: 6 };
 const nameOf = (u) => (u.fullname || u.username || u.email || '');
 const compare = (a, b, key) => {
   if (key === 'role') return (a.role_name || '').localeCompare(b.role_name || '') || nameOf(a).localeCompare(nameOf(b));
   if (key === 'status') return SORT_ORDER[statusOf(a)] - SORT_ORDER[statusOf(b)] || nameOf(a).localeCompare(nameOf(b));
-  if (key === 'signin') return Number(!!a.google_linked) - Number(!!b.google_linked) || nameOf(a).localeCompare(nameOf(b));
+  if (key === 'signin') return SIGN_IN_RANK[signInOf(a)] - SIGN_IN_RANK[signInOf(b)] || nameOf(a).localeCompare(nameOf(b));
   if (key === 'last') return new Date(a.last_login).getTime() - new Date(b.last_login).getTime();
   return nameOf(a).localeCompare(nameOf(b));
 };
@@ -110,7 +103,7 @@ const COLUMNS = [
   { key: 'name', label: 'User', dir: 'asc' },
   { key: 'role', label: 'Role', dir: 'asc' },
   { key: 'status', label: 'Status', dir: 'asc' },
-  { key: 'signin', label: 'Sign-in', dir: 'desc' },
+  { key: 'signin', label: 'Signs in with', dir: 'desc' },
   { key: 'last', label: 'Last sign-in', dir: 'desc' },
 ];
 
@@ -127,11 +120,12 @@ function StatusCell({ state }) {
   );
 }
 
-function SignInCell({ google }) {
+function SignInCell({ user }) {
+  const how = signInOf(user);
   return (
     <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12.5, color: 'var(--text-muted)', whiteSpace: 'nowrap' }}>
-      <Icon name={google ? 'badge-check' : 'key-round'} size={14} style={{ color: google ? 'var(--blue-500)' : 'var(--text-faint)' }} />
-      {google ? 'Google' : 'Password'}
+      <Icon name={how === 'code' ? 'mail' : 'key-round'} size={14} style={{ color: how === 'code' ? 'var(--blue-500)' : 'var(--text-faint)' }} />
+      {SIGN_IN_LABEL[how]}
     </span>
   );
 }
@@ -197,16 +191,13 @@ function Fact({ label, children }) {
 }
 
 export default function Users() {
-  const [tab, setTab] = useState('users');
-  // "Review access" on the Dashboard means the queue, not the directory.
-  useOpenFromLink('tab', 'requests', () => setTab('requests'));
   const [users, setUsers] = useState([]);
   const [roles, setRoles] = useState([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
 
   const [q, setQ] = useState('');
-  const [bucket, setBucket] = useState('all');
+  const [tile, setTile] = useState(null);
   const [roleFilter, setRoleFilter] = useState('');
   const [sort, setSort] = useState({ key: 'name', dir: 'asc' });
 
@@ -237,6 +228,8 @@ export default function Users() {
   const { refresh: refreshActivity } = useActivity();
   const toast = useToast();
   const ask = useConfirm();
+  const notice = useNotice();
+  const [fieldError, setFieldError] = useState('');
   const [searchParams, setSearchParams] = useSearchParams();
 
   // include_archived: deactivated accounts belong in the directory. Hiding
@@ -261,7 +254,7 @@ export default function Users() {
 
   const openCreate = () => {
     shownId.current = null;
-    setError(''); setActivity(null); setPristine({ ...EMPTY }); setForm({ ...EMPTY });
+    setError(''); setFieldError(''); setActivity(null); setPristine({ ...EMPTY }); setForm({ ...EMPTY });
   };
 
   // The account the drawer is showing now. Replies are slow on the hosted
@@ -269,7 +262,7 @@ export default function Users() {
   // drawn under somebody else's name.
   const shownId = useRef(null);
   const openEdit = (u, { toRole = false } = {}) => {
-    setError('');
+    setError(''); setFieldError('');
     shownId.current = u.id;
     setPristine({ ...EMPTY, ...u });
     setForm({ ...EMPTY, ...u });
@@ -363,7 +356,7 @@ export default function Users() {
   }, [resetParam, editParam, loading, loadError, form, confirm, users]);
 
   const dirty = !!form && !!pristine && EDITABLE.some((k) => String(form[k] ?? '') !== String(pristine[k] ?? ''));
-  const closeForm = () => { setForm(null); setPristine(null); setError(''); setSeekRole(false); };
+  const closeForm = () => { setForm(null); setPristine(null); setError(''); setFieldError(''); setSeekRole(false); };
 
   const roleName = (id) => roles.find((r) => String(r.id) === String(id))?.role_name || null;
   const roleLock = form ? roleLockOf(form) : null;
@@ -416,10 +409,16 @@ export default function Users() {
     const ok = await ask(form.id ? {
       description: `This saves your changes to ${nameOf(form)}'s account.`,
       confirmLabel: 'Yes, save changes',
-    } : {
+    } : formRole === 'Administrator' ? {
       description: 'This creates the account and shows a temporary password once, to hand over. '
         + 'They choose their own password at first sign-in.',
       confirmLabel: 'Yes, create the account',
+      details: [['Name', [form.first_name, form.last_name].filter(Boolean).join(' ')],
+        ['Email', form.email], ['Role', roleLabel(roleName(form.role))]],
+    } : {
+      description: 'This creates the account and emails them an invitation. They sign in with '
+        + 'a code sent to this Gmail address; there is no password.',
+      confirmLabel: 'Yes, send the invitation',
       details: [['Name', [form.first_name, form.last_name].filter(Boolean).join(' ')],
         ['Email', form.email], ['Role', roleLabel(roleName(form.role))]],
     });
@@ -428,14 +427,15 @@ export default function Users() {
   };
 
   const submitForm = async () => {
-    setError('');
+    setError(''); setFieldError('');
     setSaving(true);
     try {
       const payload = { ...form };
       delete payload.role_name; delete payload.fullname;
       delete payload.must_change_password; delete payload.admin_takeover_pending;
       delete payload.google_linked; delete payload.has_password; delete payload.last_login; delete payload.created_at;
-      // Status moves only through Approve, Decline, Deactivate and Reactivate;
+      delete payload.verification_pending; delete payload.self_signup;
+      // Status moves only through Deactivate and Reactivate;
       // resending it from a stale drawer would try to revert a change made
       // elsewhere. The username is always the email.
       delete payload.status;
@@ -445,10 +445,26 @@ export default function Users() {
         toast.success(roleChange ? `${nameOf(form)}'s role is now ${roleLabel(roleChange.to)}` : 'User updated');
       } else {
         const { data } = await api.post('/users/', payload);
-        toast.success('User added');
-        // Same one-time display contract as reset: show the generated temp
-        // password now — the server can never show it again.
-        setResetResult({ user: data, temp_password: data.temp_password, email_queued: data.email_queued });
+        closeForm();
+        load();
+        refreshActivity();
+        if (data.temp_password) {
+          // An Administrator: same one-time display contract as reset. The
+          // server can never show the password again.
+          toast.success('Administrator added');
+          setResetResult({ user: data, temp_password: data.temp_password, email_queued: data.email_queued });
+        } else {
+          await notice(data.invitation_queued ? {
+            title: 'Invitation sent',
+            description: `${data.email} will get an email. They sign in with that Gmail address and a six-digit code we send them. There is no password.`,
+            details: [['Name', nameOf(data)], ['Role', roleLabel(data.role_name)]],
+          } : {
+            title: 'Account created',
+            description: `The email could not be sent. Tell ${nameOf(data)} to sign in at ${window.location.origin} with their Gmail address; we will email them a code.`,
+            details: [['Name', nameOf(data)], ['Role', roleLabel(data.role_name)]],
+          });
+        }
+        return;
       }
       closeForm();
       load();
@@ -456,6 +472,9 @@ export default function Users() {
     } catch (err) {
       const body = err.response?.data;
       const message = firstError(body, 'Could not save the user. Please try again.');
+      // The address is the field the server most often refuses; say so beside it.
+      const emailProblem = [].concat(body?.email || [])[0];
+      setFieldError(typeof emailProblem === 'string' ? emailProblem : '');
       setError(message);
       toast.error(message);
     } finally {
@@ -465,7 +484,7 @@ export default function Users() {
 
   const runConfirmed = async () => {
     const { kind, user: u } = confirm;
-    if (kind === 'discard') { const then = confirm.then; setConfirm(null); closeForm(); if (then) setTab(then); return; }
+    if (kind === 'discard') { setConfirm(null); closeForm(); return; }
     // The drawer's own save path — the dialog was the confirmation, not a
     // separate action, so errors still land in the drawer where the form is.
     // Awaited before closing so the dialog carries the saving state; submitForm
@@ -483,7 +502,7 @@ export default function Users() {
         // looking for a screen that cannot help them.
         toast.success(data?.must_change_password
           ? `${nameOf(u)} reactivated — they must set a new password at next sign-in`
-          : `${nameOf(u)} reactivated — they sign in with Google as before`);
+          : `${nameOf(u)} reactivated — they sign in with a code emailed to them, as before`);
       } else if (kind === 'reset') {
         const { data } = await api.post(`/users/${u.id}/reset-password/`);
         setResetResult({ user: u, temp_password: data.temp_password, email_queued: data.email_queued });
@@ -512,13 +531,27 @@ export default function Users() {
   // blue.
   const toneFor = (role) => (role === 'Psychologist' ? 'red' : ROLE_META[role]?.avatar || 'amber');
 
-  const counts = useMemo(() => {
-    const c = { all: users.length, requested: 0, setup: 0, active: 0, pending: 0, deactivated: 0, declined: 0 };
-    users.forEach((u) => { c[BUCKET_OF[statusOf(u)]] += 1; });
-    return c;
-  }, [users]);
-
-  const pendingHandoffs = users.filter((u) => u.must_change_password && u.status !== 'archived').length;
+  // Mark a psychologist as verified: asked first, because it opens their name
+  // to every social worker's case picker.
+  const markVerified = async (u) => {
+    const ok = await ask({
+      description: `This marks ${nameOf(u)} as verified. Social workers can then send them cases.`,
+      confirmLabel: 'Yes, mark as verified',
+    });
+    if (!ok) return;
+    setBusy(true);
+    try {
+      await verifyPsychologist(u.id);
+      toast.success(`${nameOf(u)} is verified`);
+      closeForm();
+      load();
+      refreshActivity();
+    } catch (err) {
+      toast.error(err.response?.data?.detail || 'That did not go through. Please try again.');
+    } finally {
+      setBusy(false);
+    }
+  };
 
   // Mirrors the server guard in UserViewSet.archive. Nothing in the product can
   // mint a replacement administrator — approving a request refuses the role,
@@ -536,7 +569,7 @@ export default function Users() {
   const visible = useMemo(() => {
     const needle = q.trim().toLowerCase();
     const rows = users.filter((u) => {
-      if (bucket !== 'all' && BUCKET_OF[statusOf(u)] !== bucket) return false;
+      if (tile && !inTile(tile, u)) return false;
       if (roleFilter && String(u.role) !== String(roleFilter)) return false;
       if (!needle) return true;
       return [u.fullname, u.username, u.email, u.contact_details, u.role_name]
@@ -544,10 +577,10 @@ export default function Users() {
     });
     const dir = sort.dir === 'asc' ? 1 : -1;
     return rows.sort((a, b) => pinnedLast(a, b, sort.key) || dir * compare(a, b, sort.key));
-  }, [users, q, bucket, roleFilter, sort]);
+  }, [users, q, tile, roleFilter, sort]);
 
-  const filtered = q.trim() || bucket !== 'all' || roleFilter;
-  const clearFilters = () => { setQ(''); setBucket('all'); setRoleFilter(''); };
+  const filtered = q.trim() || tile || roleFilter;
+  const clearFilters = () => { setQ(''); setTile(null); setRoleFilter(''); };
 
   const toggleSort = (col) => setSort((s) => (
     s.key === col.key ? { key: col.key, dir: s.dir === 'asc' ? 'desc' : 'asc' } : { key: col.key, dir: col.dir }));
@@ -562,15 +595,6 @@ export default function Users() {
       return [{ id: 'edit', label: 'View details', icon: 'eye', onSelect: () => openEdit(u) }];
     }
     const lock = roleLockOf(u);
-    // A pending request has no password to issue and nothing to deactivate:
-    // the decision belongs to the queue.
-    if (state === 'requested') {
-      return [
-        { id: 'edit', label: 'Edit details', icon: 'pencil', onSelect: () => openEdit(u) },
-        { separator: true },
-        { id: 'review', label: 'Approve or decline…', icon: 'user-check', onSelect: () => setTab('requests') },
-      ];
-    }
     return [
       { id: 'edit', label: 'Edit details', icon: 'pencil', onSelect: () => openEdit(u) },
       {
@@ -581,8 +605,11 @@ export default function Users() {
         hint: lock || undefined,
         onSelect: () => openEdit(u, { toRole: true }),
       },
-      // An account with no password (a Gmail sign-in) has nothing to reset.
-      ...(u.has_password === false ? [] : [{
+      ...(needsVerifying(u) ? [{
+        id: 'verify', label: 'Mark as verified', icon: 'badge-check', onSelect: () => markVerified(u),
+      }] : []),
+      // A code-only account has no password to issue.
+      ...(!u.has_password ? [] : [{
         id: 'reset',
         label: 'Issue temporary password',
         icon: 'key-round',
@@ -618,34 +645,17 @@ export default function Users() {
     <div ref={pageRef} style={{ ...PAGE, position: 'relative' }}>
       <PageHeader
         title="User Management"
-        subtitle="Accounts, roles and the access queue — the only access control this system has"
+        subtitle="Everyone who can sign in, what they can reach, and who is new."
       >
-        <Button variant="primary" onClick={openCreate} iconLeft={<Icon name="user-plus" size={18} />}>Create account</Button>
+        <Button variant="primary" onClick={openCreate} iconLeft={<Icon name="user-plus" size={18} />}>Invite someone</Button>
       </PageHeader>
 
-      {/* Tabs, filters and rows in one card: the queue, the directory and the
-          handoffs are three views of the same object, and three separate
-          slabs made them look like three unrelated screens. */}
+      {/* Tabs, filters and rows in one card: the queue and the directory are
+          two views of the same object, and separate slabs made them look like
+          unrelated screens. */}
       <div style={{ background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 'var(--radius-card)', boxShadow: 'var(--shadow-card)', overflow: 'hidden' }}>
-      <Tabs
-        tabs={[
-          { id: 'users', label: 'Directory', count: counts.all || undefined },
-          // Second, not last: someone is waiting on this one, and a queue an
-          // administrator has to go looking for is a queue that sits.
-          { id: 'requests', label: 'Access Requests', count: counts.requested || undefined },
-          { id: 'handoffs', label: 'Credential Handoffs', count: pendingHandoffs || undefined },
-        ]}
-        active={tab}
-        onChange={setTab}
-      />
+      <OverviewStrip users={users} value={tile} onChange={(k) => { setTile(k); setQ(''); setRoleFilter(''); }} loading={loading} />
 
-      {tab === 'requests' ? (
-        // Approving changes the directory underneath, so refresh it rather
-        // than leaving a stale row behind on the Users tab.
-        <AccessRequests onChange={load} />
-      ) : tab === 'handoffs' ? (
-        <CredentialHandoffs />
-      ) : (
         <>
           <div style={TOOLBAR}>
             <div style={{ width: 280, maxWidth: '100%' }}>
@@ -662,25 +672,9 @@ export default function Users() {
               />
             </div>
             <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-              <FilterPills
-                label="Filter users by account status"
-                value={bucket}
-                onChange={setBucket}
-                options={[
-                  { key: 'all', label: 'All', count: counts.all },
-                  // Only shown once someone is actually waiting — an empty
-                  // pill would imply a queue that does not exist yet.
-                  ...(counts.requested ? [{ key: 'requested', label: 'Awaiting approval', count: counts.requested, dot: LIFECYCLE.requested.dot }] : []),
-                  ...(counts.setup ? [{ key: 'setup', label: 'Setting up', count: counts.setup, dot: LIFECYCLE.setup.dot }] : []),
-                  { key: 'active', label: 'Active', count: counts.active, dot: LIFECYCLE.active.dot },
-                  { key: 'pending', label: 'Pending first sign-in', count: counts.pending, dot: LIFECYCLE.pending.dot },
-                  { key: 'deactivated', label: 'Deactivated', count: counts.deactivated, dot: LIFECYCLE.deactivated.dot },
-                  // Kept out of sight until there is one, then counted rather
-                  // than hidden — refused sign-ups accumulate and would
-                  // otherwise quietly pad the Deactivated tally.
-                  ...(counts.declined ? [{ key: 'declined', label: 'Declined requests', count: counts.declined, dot: LIFECYCLE.declined.dot }] : []),
-                ]}
-              />
+              {tile && (
+                <Button variant="ghost" size="sm" onClick={() => setTile(null)} iconLeft={<Icon name="x" size={14} />}>Show everyone</Button>
+              )}
               <div style={{ width: 178 }}>
                 <Select size="sm" value={roleFilter} onChange={(e) => setRoleFilter(e.target.value)} aria-label="Filter by role">
                   <option value="">All roles</option>
@@ -751,6 +745,8 @@ export default function Users() {
                     {!loading && visible.map((u) => {
                       const state = statusOf(u);
                       const off = state === 'deactivated';
+                      const fresh = isNewSignup(u);
+                      const verify = needsVerifying(u);
                       return (
                         <tr
                           key={u.id}
@@ -777,18 +773,34 @@ export default function Users() {
                                 </button>
                                 <div className="racco-mono" style={{ fontSize: 11.5, color: 'var(--text-muted)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{u.email}</div>
                               </div>
+                              {(fresh || verify) && (
+                                <span style={{ display: 'inline-flex', gap: 5, flex: 'none' }}>
+                                  {fresh && <Badge tone="brand" size="sm">New</Badge>}
+                                  {verify && <Badge tone="warning" size="sm">Needs verifying</Badge>}
+                                </span>
+                              )}
                             </div>
                           </td>
                           <td style={TD}>{u.role_name ? <RoleBadge role={u.role_name} size="sm" /> : <span style={{ color: 'var(--text-faint)' }}>—</span>}</td>
                           <td style={TD} title={LIFECYCLE[state].note}><StatusCell state={state} /></td>
-                          <td style={TD}><SignInCell google={u.google_linked} /></td>
+                          <td style={TD}><SignInCell user={u} /></td>
                           <td style={{ ...TD, whiteSpace: 'nowrap' }} title={exactDate(u.last_login)}>
                             {u.last_login
                               ? <span style={{ color: 'var(--text-body)' }}>{timeAgo(u.last_login)}</span>
                               : <span style={{ color: 'var(--text-faint)' }}>Never</span>}
                           </td>
                           <td data-actions-for={u.id} style={{ ...TD, textAlign: 'right' }} onClick={(e) => e.stopPropagation()}>
-                            <Menu label={`Actions for ${nameOf(u)}`} items={menuItems(u)} />
+                            <div style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+                              {fresh && !off && (
+                                <Button
+                                  variant="secondary" size="sm" disabled={isLastAdmin(u)}
+                                  aria-label={`Remove ${nameOf(u)}`}
+                                  title="A new sign-up that looks wrong? Deactivating removes their access at once."
+                                  onClick={() => setConfirm({ kind: 'archive', user: u })}
+                                >Remove</Button>
+                              )}
+                              <Menu label={`Actions for ${nameOf(u)}`} items={menuItems(u)} />
+                            </div>
                           </td>
                         </tr>
                       );
@@ -808,8 +820,8 @@ export default function Users() {
                             <EmptyState
                               icon={<Icon name="users" size={24} />}
                               title="No accounts yet"
-                              description="Add the agency's administrators, psychologists and staff. Each one gets a temporary password to hand over."
-                              action={<Button variant="primary" size="sm" onClick={openCreate} iconLeft={<Icon name="user-plus" size={15} />}>Add the first user</Button>}
+                              description="Invite the agency's psychologists and staff by their Gmail address. They sign in with a code we email them."
+                              action={<Button variant="primary" size="sm" onClick={openCreate} iconLeft={<Icon name="user-plus" size={15} />}>Invite someone</Button>}
                             />
                           )}
                         </td>
@@ -821,13 +833,12 @@ export default function Users() {
             )}
           </>
         </>
-      )}
       </div>
 
       {form && (
         <Drawer
           as="form" onSubmit={save} noValidate
-          title={form.id ? nameOf(form) : 'Add User'}
+          title={form.id ? nameOf(form) : 'Invite someone'}
           subtitle={form.id ? form.email : 'A new agency account'}
           avatar={form.id ? <Avatar name={nameOf(form)} tone={toneFor(form.role_name)} size="md" /> : null}
           dismissible={!dirty}
@@ -836,7 +847,7 @@ export default function Users() {
           footer={<>
             <Button type="button" variant="ghost" onClick={() => (dirty ? setConfirm({ kind: 'discard' }) : closeForm())}>Cancel</Button>
             <Button type="submit" variant="primary" disabled={saving} style={{ flex: 1 }} iconLeft={<Icon name={roleChange ? 'shield' : 'save'} size={16} />}>
-              {saving ? 'Saving…' : roleChange ? 'Review role change' : form.id ? 'Save changes' : 'Create user'}
+              {saving ? 'Saving…' : roleChange ? 'Review role change' : form.id ? 'Save changes' : formRole === 'Administrator' ? 'Create administrator' : 'Send invitation'}
             </Button>
           </>}
         >
@@ -848,12 +859,20 @@ export default function Users() {
             <div style={{ display: 'flex', flexDirection: 'column', gap: 10, padding: '14px 16px', background: 'var(--ink-50)', border: '1px solid var(--border)', borderRadius: 'var(--radius-md)' }}>
               <div className="racco-eyebrow" style={{ fontSize: 10 }}>Account</div>
               <Fact label="Status"><StatusCell state={statusOf(form)} /></Fact>
-              <Fact label="Signs in with"><SignInCell google={form.google_linked} /></Fact>
+              <Fact label="Signs in with"><SignInCell user={form} /></Fact>
               <Fact label="Last sign-in">{form.last_login ? exactDate(form.last_login) : <span style={{ color: 'var(--text-faint)', fontWeight: 500 }}>Never</span>}</Fact>
               <Fact label="Added">{form.created_at ? shortDate(form.created_at) : '—'}</Fact>
               <div style={{ fontSize: 12, color: 'var(--text-muted)', lineHeight: 1.5, borderTop: '1px solid var(--border)', paddingTop: 10 }}>
                 {LIFECYCLE[statusOf(form)].note}
               </div>
+              {needsVerifying(form) && (
+                <Alert tone="warning" icon={<Icon name="alert-triangle" size={18} />}>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 8, alignItems: 'flex-start' }}>
+                    <span>Not verified yet - social workers cannot send this psychologist cases.</span>
+                    <Button type="button" variant="secondary" size="sm" disabled={busy} iconLeft={<Icon name="badge-check" size={15} />} onClick={() => markVerified(form)}>Mark as verified</Button>
+                  </div>
+                </Alert>
+              )}
               {/* The same actions as the row menu, so opening an account to
                   check it does not mean closing it again to act on it. */}
               <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
@@ -868,18 +887,9 @@ export default function Users() {
                     title={form.role_name === 'Administrator' ? 'A deactivated administrator can only return as a brand-new account.' : undefined}
                     onClick={() => setConfirm({ kind: 'reactivate', user: form })}
                   >Reactivate</Button>
-                ) : statusOf(form) === 'requested' ? (
-                  <Button
-                    variant="secondary" size="sm" iconLeft={<Icon name="user-check" size={15} />}
-                    onClick={() => {
-                      // Unsaved edits are asked about, as every other way out is.
-                      if (dirty) { setConfirm({ kind: 'discard', then: 'requests' }); return; }
-                      closeForm(); setTab('requests');
-                    }}
-                  >Approve or decline…</Button>
                 ) : (
                   <>
-                    {form.has_password !== false && (
+                    {form.has_password && (
                       <Button variant="secondary" size="sm" iconLeft={<Icon name="key-round" size={15} />} onClick={() => setConfirm({ kind: 'reset', user: form })}>Temporary password</Button>
                     )}
                     <Button variant="ghost" size="sm" iconLeft={<Icon name="user-x" size={15} />} style={{ color: 'var(--red-600)' }} disabled={isLastAdmin(form)} title={isLastAdmin(form) ? LAST_ADMIN_HINT : undefined} onClick={() => setConfirm({ kind: 'archive', user: form })}>Deactivate</Button>
@@ -929,9 +939,25 @@ export default function Users() {
             </div>
           )}
 
-          {[['first_name', 'First name'], ['middle_initial', 'Middle initial'], ['last_name', 'Last name'], ['email', 'Email'], ['contact_details', 'Contact details']].map(([k, label]) => (
-            <FormField key={k} label={label} hint={k === 'email' ? 'Also their username. For anyone signing in with Google, it must be the Google address.' : undefined}>
-              <Input value={form[k] || ''} onChange={(e) => setForm({ ...form, [k]: e.target.value })} type={k === 'email' ? 'email' : 'text'} />
+          {(form.id
+            ? [['first_name', 'First name'], ['middle_initial', 'Middle initial'], ['last_name', 'Last name'], ['email', 'Email'], ['contact_details', 'Contact details']]
+            : [['email', 'Gmail address'], ['first_name', 'First name'], ['middle_initial', 'Middle initial (optional)'], ['last_name', 'Last name'], ['contact_details', 'Mobile number (optional)']]
+          ).map(([k, label]) => (
+            <FormField
+              key={k} label={label}
+              error={k === 'email' ? fieldError || null : null}
+              hint={k === 'email'
+                ? (form.id
+                  ? 'Also their username. They sign in with this address.'
+                  : formRole === 'Administrator'
+                    ? 'An administrator signs in with a password: you will get a temporary one to hand over.'
+                    : 'They sign in with this Gmail address and a code we email them. No password.')
+                : undefined}
+            >
+              <Input
+                value={form[k] || ''} type={k === 'email' ? 'email' : 'text'}
+                onChange={(e) => { if (k === 'email') setFieldError(''); setForm({ ...form, [k]: e.target.value }); }}
+              />
             </FormField>
           ))}
 
@@ -991,11 +1017,18 @@ export default function Users() {
               administrator can only return with a brand-new account.
             </Alert>
           )}
-          {!form.id && (
+          {!form.id && formRole === 'Administrator' && (
             <Alert tone="info" icon={<Icon name="key-round" size={18} />}>
               A temporary password is generated automatically when you save.
               It is shown once — hand it to the user, and they must set their
               own password at first login.
+            </Alert>
+          )}
+          {!form.id && formRole !== 'Administrator' && (
+            <Alert tone="info" icon={<Icon name="mail" size={18} />}>
+              We email them an invitation. The first time they sign in, a
+              six-digit code goes to the same address.
+              {formRole === 'Psychologist' && ' Inviting a psychologist also verifies them.'}
             </Alert>
           )}
         </Drawer>
@@ -1056,8 +1089,8 @@ export default function Users() {
           onClose={() => setConfirm(null)} onConfirm={runConfirmed} busy={busy}
           tone="brand" icon={<Icon name="user-check" size={19} />}
           title={`Reactivate ${nameOf(confirm.user)}?`}
-          description={confirm.user.has_password === false
-            ? 'They can sign in again with Google as before. They have no password to change.'
+          description={!confirm.user.has_password
+            ? 'They can sign in again with a code emailed to their address. They have no password to change.'
             : 'They can sign in again with their previous password, and will be required to set a new one before reaching any case data.'}
           confirmLabel="Reactivate" cancelLabel="Cancel"
         />

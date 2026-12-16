@@ -32,7 +32,6 @@ const Schedule = lazy(() => import('./pages/Schedule'));
 const Survey = lazy(() => import('./pages/Survey'));
 const AuditTrail = lazy(() => import('./pages/AuditTrail'));
 const Signup = lazy(() => import('./pages/Signup'));
-const ConfirmRequest = lazy(() => import('./pages/ConfirmRequest'));
 
 function RouteLoading() {
   return (
@@ -101,10 +100,8 @@ export default function App() {
           <Routes>
           <Route path="/login" element={<Login />} />
           {/* Open, like /login: someone without an account has to be able
-              to reach it. It creates a request, never access. */}
+              to reach it. It creates an account that still has to be set up. */}
           <Route path="/signup" element={<Signup />} />
-          {/* For requests made with the old form, which still need their code. */}
-          <Route path="/signup/confirm" element={<ConfirmRequest />} />
           {/* Public, token-gated child opinionnaire (opened via QR code). */}
           <Route path="/survey/:token" element={<Survey />} />
           <Route path="/" element={<ProtectedRoute><Shell><Dashboard /></Shell></ProtectedRoute>} />

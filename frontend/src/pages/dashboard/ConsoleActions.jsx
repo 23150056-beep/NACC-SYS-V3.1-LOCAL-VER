@@ -18,10 +18,10 @@ import { TransferDrawer, useTransferDone } from './TransferDrawer';
 /* The footer of the ISA's admin console: everything an administrator does
  * rather than reads, grouped under the queues it acts on.
  *
- *   Accounts  Review access · Add user · Reset a password · Transfer records
+ *   Accounts  Add user · Reset a password · Transfer records
  *   System    Send test text · Assistant on/off · Agency details · Settings
  *
- * Five of them go to another page (Review access, Add user, Agency details,
+ * Four of them go to another page (Add user, Agency details,
  * Settings, and Reset a password once it has been told whose), and three finish
  * the job here:
  *  - Reset a password picks WHOSE, then hands over to Users (/users?reset=<id>),
@@ -169,7 +169,7 @@ function ResetPicker({ onClose }) {
 
 /* ----------------------------------- footer ----------------------------------- */
 
-export default function ConsoleActions({ accessCount, narrow, assistant, onChanged }) {
+export default function ConsoleActions({ narrow, assistant, onChanged }) {
   const navigate = useNavigate();
   const confirm = useConfirm();
   const notice = useNotice();
@@ -262,11 +262,6 @@ export default function ConsoleActions({ accessCount, narrow, assistant, onChang
     {
       label: 'Accounts',
       items: [
-        // The count only when somebody is waiting: a permanent "(0)" is a number
-        // that cries wolf. The button stays, for the page it opens, and is
-        // outlined like its neighbours as in the approved picture - the count
-        // is what says somebody is waiting.
-        { key: 'access', label: accessCount > 0 ? `Review access (${accessCount})` : 'Review access', icon: 'user-check', run: () => navigate('/users?tab=requests') },
         { key: 'add', label: 'Add user', icon: 'user-plus', run: () => navigate('/users?new=1') },
         { key: 'reset', label: 'Reset a password', icon: 'key-round', run: () => setPanel('reset') },
         { key: 'transfer', label: 'Transfer records', icon: 'arrow-right-left', run: () => setPanel('transfer') },

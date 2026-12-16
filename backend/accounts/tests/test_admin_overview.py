@@ -36,7 +36,6 @@ from rest_framework.test import APIClient
 from accounts import admin_overview, email_notifications
 from accounts.lockout import ADDRESS_LOCK_LABEL, NOT_AN_EMAIL, readable_sign_in_name
 from accounts.models import Role, SmsSend, User
-from accounts.tests.legacy import request_access
 from activity.models import ActivityLog
 from activity.services import log_activity
 from assistant.models import AssistantJob, AssistantSetting
@@ -52,6 +51,27 @@ MANILA = ZoneInfo("Asia/Manila")
 # Wednesday 14 Oct 2026, 3:37 PM in Manila (07:37 UTC).
 NOW = datetime(2026, 10, 14, 15, 37, 12, tzinfo=MANILA)
 SHA = "486fa753e5836cf8b69b9df8d2cbe4b4676acab8"
+
+
+def request_access(first_name, last_name, email):
+    """The audit line an old typed access request left. The queue is gone, but
+    lines written while it existed are still read by the security log."""
+    log_activity(None, ActivityLog.CREATED, ActivityLog.SECURITY, entity_type="User",
+                 entity_label=f"{first_name} {last_name} \u2014 access request "
+                              f"(asked for: Staff)")
+
+
+def old_decision(actor, user, kind, role="Staff"):
+    """The audit line an old approval or decline left."""
+    name = user.fullname or user.email
+    if kind == ActivityLog.KIND_APPROVAL:
+        log_activity(actor, ActivityLog.UPDATED, ActivityLog.USER, entity_type="User",
+                     entity_label=f"{name} \u2014 access approved as {role} (asked for: {role})",
+                     entity_id=user.pk, kind=kind)
+    else:
+        log_activity(actor, ActivityLog.ARCHIVED, ActivityLog.USER, entity_type="User",
+                     entity_label=f"{name} \u2014 access request declined (asked for: {role})",
+                     entity_id=user.pk, kind=kind)
 
 
 def at(days=0, hours=0, minutes=0):
@@ -164,14 +184,14 @@ class ShapeTest(ConsoleCase):
              "security_log", "security_log_more"})
         self.assertEqual(self.overview()["security_log_more"], [])
 
-    def test_all_ten_queues_come_back_in_order_even_when_empty(self):
+    def test_all_nine_queues_come_back_in_order_even_when_empty(self):
         needs = self.overview()["needs"]
         self.assertEqual([n["key"] for n in needs],
-                         ["access_requests", "new_accounts", "psychologists_to_verify", "lockouts",
+                         ["new_accounts", "psychologists_to_verify", "lockouts",
                           "temp_passwords", "stuck_requests",
                           "no_social_worker", "archived_holder", "names_to_fix", "duplicates"])
         self.assertEqual([n["group"] for n in needs],
-                         ["people", "people", "people", "people", "people", "records",
+                         ["people", "people", "people", "people", "records",
                           "records", "records", "records", "records"])
         for n in needs:
             self.assertEqual(n["count"], 0, n["key"])
@@ -202,38 +222,6 @@ class ShapeTest(ConsoleCase):
 # ---------------------------------------------------------------------------
 # needs: the eight queues
 # ---------------------------------------------------------------------------
-
-
-class AccessRequestsTest(ConsoleCase):
-    def test_counts_pending_requests_and_names_the_oldest(self):
-        self.pending("tito@t.ph", "Tito", "Tan", Role.PSYCHOLOGIST, days=3, email_verified=False)
-        self.pending("gina@t.ph", "Gina", "Gomez", Role.STAFF, days=1, email_verified=True,
-                     google_sub="sub-1")
-        # Neither of these is waiting.
-        declined = self.person("no@t.ph", "No", "Thanks", None, status=User.ARCHIVED)
-        self.assertIsNone(declined.role)
-
-        queue = self.need("access_requests")
-        self.assertEqual(queue["count"], 2)
-        self.assertEqual(queue["hint"], "Oldest 3 days · 1 email unconfirmed")
-        self.assertEqual(queue["link"], "/users?tab=requests")
-
-    def test_the_longest_wait_is_first_and_each_row_says_how_it_arrived(self):
-        self.pending("tito@t.ph", "Tito", "Tan", Role.PSYCHOLOGIST, days=3, email_verified=False)
-        self.pending("gina@t.ph", "Gina", "Gomez", Role.STAFF, days=1, email_verified=True,
-                     google_sub="sub-1")
-        self.pending("nobody@t.ph", "Nia", "None", None, days=0, email_verified=True)
-        items = self.need("access_requests")["items"]
-        self.assertEqual([i["label"] for i in items], ["Tito Tan", "Gina Gomez", "Nia None"])
-        self.assertEqual(items[0]["sub"],
-                         "Asked for Psychologist · email not confirmed · 3 days ago")
-        self.assertEqual(items[1]["sub"], "Asked for Staff · Google sign-in · 1 day ago")
-        self.assertEqual(items[2]["sub"], "No role stated · email confirmed · today")
-        self.assertEqual({i["link"] for i in items}, {"/users?tab=requests"})
-
-    def test_an_empty_queue_says_so(self):
-        queue = self.need("access_requests")
-        self.assertEqual((queue["count"], queue["hint"]), (0, "No one is waiting for access"))
 
 
 class LockoutsTest(ConsoleCase):
@@ -423,7 +411,7 @@ class TempPasswordsTest(ConsoleCase):
     def test_created_reset_and_unrecorded_accounts_are_all_listed(self):
         created = self.client.post("/api/users/", {
             "email": "nina@t.ph", "first_name": "Nina", "last_name": "New",
-            "role": self.roles[Role.PSYCHOLOGIST].pk}, format="json")
+            "role": self.roles[Role.ADMINISTRATOR].pk}, format="json")
         self.assertEqual(created.status_code, 201, created.data)
         nina = User.objects.get(email="nina@t.ph")
         log = ActivityLog.objects.get(category=ActivityLog.USER, entity_id=nina.pk,
@@ -445,7 +433,7 @@ class TempPasswordsTest(ConsoleCase):
         self.assertEqual(queue["hint"], "Oldest issued 3 days ago")
         self.assertEqual([i["label"] for i in queue["items"]],
                          ["Nina New", "Editha Pascua", "Rosa Santos"])
-        self.assertEqual(queue["items"][0]["sub"], "Psychologist · issued 3 days ago")
+        self.assertEqual(queue["items"][0]["sub"], "Administrator · issued 3 days ago")
         self.assertEqual(queue["items"][1]["sub"], "Staff · issued today")
         self.assertEqual(queue["items"][2]["sub"], "Staff · issue date not recorded")
         self.assertEqual(queue["items"][0]["link"], f"/users?edit={nina.pk}")
@@ -1246,7 +1234,7 @@ class SecurityLogTest(ConsoleCase):
         turning into 'other'."""
         role = self.roles[Role.PSYCHOLOGIST]
         # created
-        self.client.post("/api/users/", {"email": "nina@t.ph", "first_name": "Nina",
+        self.client.post("/api/users/", {"email": "ninanew@gmail.com", "first_name": "Nina",
                                          "last_name": "New", "role": role.pk}, format="json")
         # role changed
         self.client.put(f"/api/users/{self.editha.pk}/", {
@@ -1259,9 +1247,8 @@ class SecurityLogTest(ConsoleCase):
         # access approved, access declined
         yes = self.pending("yes@t.ph", "Yes", "Please", Role.STAFF, email_verified=True)
         no = self.pending("no@t.ph", "No", "Thanks", Role.STAFF, email_verified=True)
-        self.client.post(f"/api/users/{yes.pk}/approve/",
-                         {"role": self.roles[Role.STAFF].pk}, format="json")
-        self.client.post(f"/api/users/{no.pk}/decline/")
+        old_decision(self.admin, yes, ActivityLog.KIND_APPROVAL)
+        old_decision(self.admin, no, ActivityLog.KIND_DECLINE)
         # reset, archived, reactivated
         self.client.post(f"/api/users/{self.reyes.pk}/reset-password/")
         self.client.post(f"/api/users/{self.reyes.pk}/archive/")
@@ -1364,8 +1351,9 @@ class SecurityLogTest(ConsoleCase):
         facts in the sentence come from the end of the label."""
         pending = self.pending("p@t.ph", "Pat", "Evil" + self.TAILS[3], Role.STAFF,
                                email_verified=True)
-        self.client.post(f"/api/users/{pending.pk}/approve/",
-                         {"role": self.roles[Role.STAFF].pk}, format="json")
+        User.objects.filter(pk=pending.pk).update(
+            status=User.ACTIVE, is_active=True, role=self.roles[Role.STAFF])
+        old_decision(self.admin, pending, ActivityLog.KIND_APPROVAL)
         pat = User.objects.get(pk=pending.pk)
         self.client.put(f"/api/users/{pat.pk}/", {
             "email": pat.email, "first_name": "Pat", "last_name": pat.last_name,
@@ -1462,8 +1450,7 @@ class SecurityLogTest(ConsoleCase):
         approval, reset and role change three days ago were not in the log, with
         nothing to say so."""
         yes = self.pending("yes@t.ph", "Yes", "Please", Role.STAFF, email_verified=True)
-        self.client.post(f"/api/users/{yes.pk}/approve/",
-                         {"role": self.roles[Role.STAFF].pk}, format="json")
+        old_decision(self.admin, yes, ActivityLog.KIND_APPROVAL)
         self.client.post(f"/api/users/{self.rosa.pk}/reset-password/")
         self.client.put(f"/api/users/{self.editha.pk}/", {
             "email": self.editha.email, "first_name": "Editha", "last_name": "Pascua",
@@ -1966,7 +1953,7 @@ class BoundedQueriesTest(ConsoleCase):
         self.assertEqual(self.need("stuck_requests", data)["count"], 50)
         # Every queue is long enough to be cut at ten, so nothing was skipped
         # for being empty in one run and not the other.
-        for key in ("access_requests", "lockouts", "temp_passwords", "stuck_requests",
+        for key in ("lockouts", "temp_passwords", "stuck_requests",
                     "no_social_worker", "archived_holder", "names_to_fix", "duplicates"):
             self.assertEqual(len(self.need(key, data)["items"]), 10, key)
         self.assertEqual(few, many, "the query count grew with the data")

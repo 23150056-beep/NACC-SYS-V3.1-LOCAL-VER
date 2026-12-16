@@ -272,9 +272,9 @@ class ItCarriesNothingOfIts(DeskCase):
         sentinel = {name: f"ZZIT-{name}-ZZ" for name in (
             "pending_name", "pending_email", "temp_name", "temp_email", "lockout_email",
             "log_label", "signin_name", "version", "job_text", "dormant")}
-        # An access request, with its name and its address.
-        self.pending(f"{sentinel['pending_email']}@t.ph", sentinel["pending_name"], "Applicant",
-                     asked=Role.STAFF)
+        # A new self sign-up, with its name and its address.
+        self.person(f"{sentinel['pending_email']}@t.ph", sentinel["pending_name"], "Applicant",
+                    Role.ADMINISTRATOR, self_signup=True)
         # An account on a temporary password, and one dormant.
         # (administrators: the people on the desk are social workers and
         # psychologists, and those names are the desk's own to show)
@@ -321,7 +321,8 @@ class ItCarriesNothingOfIts(DeskCase):
             self.assertNotIn(section, response.data)
 
     def test_a_search_of_the_whole_console_does_find_them_so_the_test_above_means_something(self):
-        self.pending("ZZIT-visible@t.ph", "ZZIT-Visible", "Applicant", asked=Role.STAFF)
+        self.person("ZZIT-visible@t.ph", "ZZIT-Visible", "Applicant", Role.ADMINISTRATOR,
+                    self_signup=True)
         self.assertIn("ZZIT-Visible", self.client.get(CONSOLE_URL).content.decode())
 
 
@@ -333,10 +334,9 @@ class EveryOtherIsaDoorStaysShutTest(DeskCase):
         child = self.child("Ana", "Cruz").pk
         doors = [
             ("get", "/api/admin/overview/"), ("get", "/api/users/"),
-            ("get", "/api/users/pending-count/"), ("get", f"/api/users/{target}/"),
+            ("get", f"/api/users/{target}/"),
             ("get", f"/api/users/{target}/activity/"), ("post", "/api/users/"),
             ("patch", f"/api/users/{target}/"), ("put", f"/api/users/{target}/"),
-            ("post", f"/api/users/{target}/approve/"), ("post", f"/api/users/{target}/decline/"),
             ("post", f"/api/users/{target}/archive/"),
             ("post", f"/api/users/{target}/reactivate/"),
             ("post", f"/api/users/{target}/reset-password/"),

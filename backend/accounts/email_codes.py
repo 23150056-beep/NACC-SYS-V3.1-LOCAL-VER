@@ -1,7 +1,6 @@
 """The six-digit code mailed to a Gmail address, to sign up or to sign in.
 
-Same shape as the older sign-up code (accounts/email_verification.py) and the
-phone code, for the same reason: a short life, a few guesses, held in a row and
+Same shape as the phone code, for the same reason: a short life, a few guesses, held in a row and
 not in the cache, because under gunicorn a code stored by the worker that sent
 it read as expired to the next. What differs:
 

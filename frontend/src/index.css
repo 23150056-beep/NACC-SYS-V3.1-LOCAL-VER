@@ -1065,7 +1065,7 @@ input::-ms-clear {
 
 /* Opposite of .racco-no-print: content meant ONLY for the printed page (e.g. a
    condensed summary standing in for a large interactive screen). Hidden on
-   screen, shown on print. Used by the Credential Handoffs print summary. */
+   screen, shown on print. Used by the psychological report print. */
 .racco-print-only {
   display: none;
 }

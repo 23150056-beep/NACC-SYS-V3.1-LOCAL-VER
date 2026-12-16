@@ -61,7 +61,7 @@ export function roleOption(name) {
  * docs/CLOUD-DEPLOYMENT.md; if that matrix moves, this has to move with it. */
 export const ROLE_ACCESS = {
   Administrator: [
-    'User accounts, roles and access requests',
+    'User accounts, roles and invitations',
     'Settings, AI switches and catalogue governance',
     'Every report in the agency',
   ],

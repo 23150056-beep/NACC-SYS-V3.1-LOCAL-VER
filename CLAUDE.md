@@ -378,7 +378,7 @@ and still counted as held.
   button that changes a status.
 - **The edit endpoint never changes a status.** `refuse_edit` accepts the
   same value (forms resend everything) and refuses a different one with 400
-  naming the real door ("Approve it from Access Requests.", "Close a case
+  naming the real door ("They finish setting up themselves, when they sign in.", "Close a case
   with Terminate, which records why."). An edit also saves only its own
   columns (`edit_fields`), so an edit in flight cannot write an old status
   back over a move that won. Users.jsx no longer sends `status`: a drawer
@@ -752,37 +752,53 @@ no password, no approval queue for new people.** The flow:
   one Gmail address share a lock only within a door. The sign-up and set-up lines carry
   `ActivityLog.kind` `self_signup` and are worded by kind, never by their words;
   they are a bulk kind in the ISA's security log (newest five, the rest counted).
-- **Old doors that stay**: the Google endpoints (live infrastructure, left
-  alone, the button is gone from the screens); the old typed form's endpoint
-  `auth/signup/` and its verify/resend pair, for the applicants already in the
-  queue (`auth/signup/` itself answers 410 now: no new typed request can be made,
-  and `accounts/tests/legacy.py` builds one through the serializer for tests); `AccessRequests.jsx`, where PENDING requests are finished
-  under the OLD rules, which are these:
+- **The access-request queue is gone** (owner, 16 Dec 2026; design
+  `docs/superpowers/specs/2026-12-16-user-management-revamp-design.md`).
+  **accounts 0024** deleted every PENDING account on every database, through
+  the historical models so each `on_delete` applied (an account that owned
+  something protected is skipped and printed, never a failed deploy), and wrote
+  one security line when it removed any. Declined (archived) addresses stay
+  archived and blocked. Removed: `approve/`, `decline/`, `users/pending-count/`,
+  `auth/signup/` and the verify-email pair, `SignupSerializer`,
+  `email_verification.py`, `send_access_approved_notification`, the console's
+  `access_requests` queue. The `EmailVerification` table stays, unused.
+  `User.PENDING` stays a choice for history and in the lifecycle table only as
+  PENDING -> ARCHIVED; an edit trying to approve one is 400 "Access requests are
+  gone; this account cannot be approved." Old audit lines (`approval`,
+  `decline`, `request`) are still read by the security log.
+  - **The Google door only signs in.** An address that matches no account (or
+    a leftover PENDING row) is 403 "No account uses this Google address. Sign
+    up with Gmail on the sign-up page."; nothing is created, and a claimed
+    `requested_role` is ignored. An ACTIVE account it matches still signs in as
+    before; archived, wrong-role and another-subject refusals stay the generic
+    401.
   - **`User.save()` derives `is_active` from `status`.** Never set `is_active`
-    directly, and never "fix" a stuck request by flipping it.
-  - **The stated role is a claim, never a grant.** `approve/` has no fallback to
-    `requested_role`; Administrator is refused at every layer.
-  - **One refusal message for every address already spoken for.**
-  - **Both old doors share one abuse budget** (`accounts/signup_limit.py`); the
-    ceiling on outstanding rows now counts PENDING and SETUP together.
-  - **Declining archives rather than deletes**, so a refused address cannot
-    loop.
-  - **A typed address is proved by a six-digit code** (`email_verification.py`,
-    `EmailVerification`, accounts 0012) - the legacy request's, not the new one.
-    One row per request, five guesses, fifteen minutes; an applicant can ask
-    for a new code (`signup/verify-email/resend/`, always 202, a minute apart,
-    five an hour). `/signup/confirm` is the way back to it.
-  - **Approving a Google request emails the person**
-    (`children.notifications.send_access_approved_notification`; the response
-    carries `email_queued`): approved, use "Sign in with Google" - no password,
-    no code, no link that signs anyone in. **The Google button is gone from the
-    screens, so an account approved from the old queue as a Google request
-    reaches the app by a mailed code instead** (its address is a Gmail one).
+    directly.
   - **The RACC Officer cannot be claimed, and only the ISA grants it**
     (`CLAIMABLE_AT_SIGNUP` is Psychologist and Staff, and the Gmail set-up step
-    reads the same list). The ISA gives it when approving a request, in Add
-    user, or by changing a role. A Staff account that holds active records
-    cannot change role (`accounts/role_change.py`).
+    reads the same list). The ISA gives it by inviting someone as Officer or by
+    changing a role. A Staff account that holds active records cannot change
+    role (`accounts/role_change.py`).
+  - **The outstanding-rows ceiling** (`signup_limit.queue_is_full`) counts SETUP
+    accounts only.
+- **Invite by Gmail** (`POST /api/users/`, `UserViewSet.create`, 16 Dec 2026).
+  Any role but Administrator: the address must be Gmail
+  (`gmail.normalise`, 400 `{"email": ["Use a Gmail address (name@gmail.com)."]}`
+  otherwise, checked in `UserWriteSerializer.validate`); the account is created
+  ACTIVE with that role, `set_unusable_password()`, `must_change_password`
+  False, `self_signup` False, `email_key` from `save()`; a second spelling of
+  an inbox is the usual "Another account already uses this address." 400. A
+  Psychologist is marked verified at once (`UserProfile.verified_at/_by`, the
+  ISA vetted them by inviting). The Officer can be invited. The person is
+  mailed `children.notifications.send_account_invitation` ("Your NACC SYS
+  account is ready", who invited them, the role, the site address, "Sign in
+  with this Gmail address; we will email you a six-digit code. There is no
+  password.", the safety line; the button is `/login?email=<address>` and signs
+  nobody in). Response: the user plus `invitation_queued`; no `temp_password`.
+  **An Administrator is unchanged**: temporary password, `must_change_password`,
+  `admin_takeover_pending` while another is active, `temp_password`,
+  `email_queued` and `sms_queued` in the response, any address - a code never
+  signs an Administrator in.
 - **Mail transport** (`children/notifications.py mail_transport`): Gmail's SMTP
   with an app password (`GMAIL_APP_PASSWORD`, `GMAIL_USER` defaulting to
   `BREVO_SENDER_EMAIL`, `smtp.gmail.com:587`, STARTTLS, `EMAIL_TIMEOUT` 15)
@@ -795,6 +811,35 @@ no password, no approval queue for new people.** The flow:
   people the same way.
 - **Demo reset** (accounts 0023, owner 16 Dec 2026): runs once on `nacc-v3-demo-api` only (`RENDER_SERVICE_NAME` guard), removing every account but the Administrator - staff, psychologists and the RACC Officer alike, whatever their status - so the Gmail sign-up can be tried with fresh addresses; children kept with no holder, records repointed to the ISA. Every relation to the user model is found from the historical models and depends on the latest migration of every app that has one (admin, activity, assistant, children, clinical, scheduling), so a migration added later to one of them must not be missed: check `User` relations when the migration graph changes. A no-op everywhere else.
 
+## User Management (revamped 16 Dec 2026)
+
+Owner's request; design `docs/superpowers/specs/2026-12-16-user-management-revamp-design.md`.
+The Credential Handoffs and Access Requests tabs are gone; `/users` is one
+screen with no tabs.
+
+- **Backend**: see "Getting an account" (the queue is gone, 0024, the Google
+  door only signs in, "Invite by Gmail"). `UserSerializer` already carries
+  `has_password`, `verification_pending`, `self_signup`, `last_login`,
+  `created_at` and `google_linked`; the strip and the "New" mark are counted in
+  the browser from `/users/`.
+- **Overview strip** at the top of the card: Active (with a by-role line),
+  Setting up, Needs verifying, New this week, Not signed in 30+ days (the
+  console's dormant rule) and Deactivated. Each is a button that sets the
+  filter (`aria-pressed`); a zero is shown quietly, never hidden.
+- **"Signs in with"**: Administrator, or any account with `has_password` ->
+  Password (a non-admin with one: "Code or password"); everyone else "Emailed
+  code".
+- **"New" mark** on a self sign-up of the last 14 days (the console's
+  `new_accounts` window), with a visible Remove that runs the Deactivate
+  confirmation.
+- **Verify in the Directory**: a psychologist with `verification_pending` shows
+  an amber line and "Mark as verified" in the drawer and the row menu
+  (`POST /users/<id>/verify/`, asked first, then reloaded).
+- **"Invite someone"** replaces Create account: Gmail address, names, role
+  (an Administrator shows the temporary-password modal as before; anyone else
+  an end dialog reading `invitation_queued`). `?new=1` opens it.
+- **Issue temporary password** stays, only where `has_password` is true.
+
 ## Signing in
 
 - **A new person signs in by a mailed code** (see "Getting an account"): email,
@@ -806,9 +851,7 @@ no password, no approval queue for new people.** The flow:
   every ACTIVE account but the Administrator's, the RACC Officer's included**
   (a code door that skipped a role in `EVERY_ROLE` would strand it now that the
   Google button is off the screens); `SIGNS_IN_WITH_GOOGLE` is still the list
-  for the old Google endpoints. The "Approval
-  requires `email_verified`" and "Approval is the only way in" bullets at the
-  end of this section describe the legacy request queue only.
+  for the old Google endpoints.
 - **Every token carries `pwd`**, Django's `get_session_auth_hash()`, checked on
   the access path and on refresh. Changing a password now ends the sessions
   that used the old one; without it a refresh token kept renewing for a day and
@@ -860,24 +903,14 @@ no password, no approval queue for new people.** The flow:
   `must_change_password`: the gate asks for the CURRENT password and
   `check_password()` is False for an unusable one, so it locks them out with no
   way back. `reactivate` guards this with `has_usable_password()`.
-- **Approval requires `email_verified`**, because approving opens an account on
-  that address (and, for Google, mails it), so an address nobody proved may be
-  a typo or someone else's. Google requests arrive verified; typed ones
-  confirm a six-digit code. Migration 0010 backfilled the Google accounts
-  already in the queue.
-- **Approval is the only way in** (4 Oct 2026, `UserWriteSerializer`): an edit
-  cannot change `status` at all - a different one is a 400 naming the right
-  door, the same one is accepted because the edit form resends it. The only
-  status doors are approve, decline, archive and reactivate; archive refuses a
-  pending request (decline it, so the audit line exists), and approve, decline
-  and archive lock the row and re-check its status, so two answers racing
-  cannot both win. Emails are stored lowercase and are unique
+- **An edit never changes a status** (4 Oct 2026, `UserWriteSerializer`): a
+  different one is a 400 naming the right door, the same one is accepted
+  because the edit form resends it. The only status doors are archive and
+  reactivate (and finishing set-up); archive locks the row and re-checks its
+  status, so two answers racing cannot both win, and it may deactivate a
+  leftover PENDING row. Emails are stored lowercase and are unique
   case-insensitively (also against another row's username); `username` is
-  never writable and always equals the email. An edit that changes a pending
-  typed request's address clears `email_verified`, so the new address must be
-  proved too. A pending Google request's address cannot be edited at all: it
-  is the Google account's, and with no code door it could never be proved
-  again. A Google sign-in clears `must_change_password` only when the account
+  never writable and always equals the email. A Google sign-in clears `must_change_password` only when the account
   has no usable password; the reactivate dialog reads `has_password`, not
   `google_linked`.
 
@@ -2356,8 +2389,8 @@ and census stay underneath, as they were.
   Test buttons and what the footer's actions do (below).
 - **Where each queue's number comes from.** Counts are exact; the rows under a
   tile are cut to ten, longest-waiting first (lockouts, newest first).
-  - *Access requests*: PENDING accounts. The hint says how long the oldest has
-    waited and how many typed email addresses are still unconfirmed.
+  - *Access requests* was removed on 16 Dec 2026 with the queue itself
+    (see "Getting an account").
   - *Sign-in lockouts*: the line `LoginView._register_failure` writes, last 24
     hours. The lock itself lives in the per-process cache and nothing durable
     says who is locked right now, so the log is the only record. It counts
@@ -2490,25 +2523,24 @@ and census stay underneath, as they were.
   screenful when it arrives. Tiles go four to a row from a 680 px pane and the
   card pairs side by side from 740 (a 1280 window has a 692 px pane, a 1366 one
   778; the owner's pictures are 1440 and 1100, which are unchanged). The
-  "Review access" button shows its count only when somebody is waiting.
+  console has no "Review access" button any more.
 - **The footer holds every admin action** (owner, 15 Oct 2026: it carried only
   three, and he named the rest; `pages/dashboard/ConsoleActions.jsx`). Accounts:
-  Review access (with its count only while somebody waits), Add user, Reset a
+  Add user, Reset a
   password, Transfer records. System: Send test text, Assistant: On/Off, Agency
   details, Settings. Outlined small buttons that wrap in whatever pane there is
   (checked at 1440, 1280, 1100, 820, 390 and 320; the group labels sit level
   with the FIRST row of their buttons, not centred on the group, so at 1280,
   where each group wraps onto a second line, "Accounts" and "System" stay with
-  the line they name), **all eight outlined** as in
-  the approved picture - Review access too, whose count is what says somebody
-  is waiting (it used to turn solid blue with one). Drawn once the overview has
+  the line they name), **all seven outlined** as in
+  the approved picture. Drawn once the overview has
   answered, and also when it FAILED - a console that failed to load is when Add
   user and Settings are still wanted - but not while the first answer is
   awaited: the placeholder tiles are shorter than the real ones (a real tile is
   96px with one-line text and 129px with the two-line label and hint that an
   all-clear agency or a phone gives), so a footer drawn at once slid tens of
   pixels down under the pointer as the tiles arrived, and a press aimed at one
-  button landed on another thing. Five go to another page (Review access, Add
+  button landed on another thing. Four go to another page (Add
   user, Agency details, Settings, and Reset a password once it has been told
   whose); Transfer records, Send test text and Assistant finish here. One that
   is working is `aria-disabled`, never `disabled`, for the Test buttons' reason.
@@ -3159,9 +3191,8 @@ What was cut, commit `c016312`:
 - **Queries cut, each pinned in `clinical/tests/test_endpoint_query_counts.py`**:
   availability 31 -> 2 (`BookedAhead`, one grouped query for the list), a
   child's page 22 -> 15 (one pre-assessment prefetch, sorted in Python), the
-  census 18-20 -> 13-16, the console 42 -> 40. The ISA's pending-access badge
-  reads `GET /api/users/pending-count/` (one COUNT, admin only) instead of the
-  whole `/users/` list.
+  census 18-20 -> 13-16, the console 42 -> 40. (The ISA's pending-access badge, which read `GET /api/users/pending-count/`,
+  went with the access-request queue on 16 Dec 2026.)
 - **Hashed assets are cached for a year** (`/assets/*`
   `public, max-age=31536000, immutable`; `/index.html` `no-cache`), set in the
   web service's Headers page; also in `render.yaml`, which the demo does not

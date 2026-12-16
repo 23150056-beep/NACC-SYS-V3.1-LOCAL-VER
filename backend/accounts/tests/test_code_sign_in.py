@@ -153,7 +153,7 @@ class SignupStartTest(Base):
         self.assertEqual(len(self.mail.sent), 2)
 
     def test_a_full_queue_stops_the_mail_and_counts_unfinished_sign_ups(self):
-        self.person("pending123@gmail.com", status=User.PENDING)
+        self.person("pending123@gmail.com", status=User.SETUP, self_signup=True)
         self.person("midway123@gmail.com", status=User.SETUP, self_signup=True)
         with override_settings(SIGNUP_MAX_PENDING=2):
             res = self.start("free12345@gmail.com")

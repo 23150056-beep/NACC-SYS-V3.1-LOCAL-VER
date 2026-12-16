@@ -248,9 +248,6 @@ export default function Login() {
       <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)' }}>
         <div style={{ gridArea: '1 / 1', visibility: busy ? 'hidden' : 'visible' }}>
           No account yet? <AuthLink to="/signup">Sign up with Gmail</AuthLink>
-          <div style={{ marginTop: 6 }}>
-            Already asked for access? <AuthLink to="/signup/confirm">Confirm your email</AuthLink>
-          </div>
         </div>
         <div role="status" aria-live="polite" style={{ gridArea: '1 / 1', alignSelf: 'start' }}>
           {busy && <SlowSignIn />}

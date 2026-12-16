@@ -90,30 +90,15 @@ class OnlyAKnownRoleCanBeAssigned(APITestCase):
         self.assertEqual(sorted(Role.NAMES), sorted(r["role_name"] for r in res.data))
         self.assertNotIn("Probe", [r["role_name"] for r in res.data])
 
-    def test_approval_grants_officer_and_refuses_a_stray_row_and_administrator(self):
-        user = self.pending()
-        res = self.client.post(f"/api/users/{user.pk}/approve/", {"role": self.probe.pk})
-        self.assertEqual(400, res.status_code)
-        user.refresh_from_db()
-        self.assertEqual(User.PENDING, user.status)
-        res = self.client.post(f"/api/users/{user.pk}/approve/",
-                               {"role": role(Role.ADMINISTRATOR).pk})
-        self.assertEqual(400, res.status_code)
-        with mock.patch("accounts.views.send_access_approved_notification", return_value=True):
-            res = self.client.post(f"/api/users/{user.pk}/approve/", {"role": role("Officer").pk})
-        self.assertEqual(200, res.status_code, res.data)
-        user.refresh_from_db()
-        self.assertEqual(("Officer", User.ACTIVE), (user.role.role_name, user.status))
-
     def test_add_user_takes_officer_and_refuses_a_stray_row(self):
-        body = {"email": "o@racco1.gov.ph", "first_name": "Olga", "last_name": "Reyes"}
+        body = {"email": "olgareyes@gmail.com", "first_name": "Olga", "last_name": "Reyes"}
         res = self.client.post("/api/users/", {**body, "role": self.probe.pk}, format="json")
         self.assertEqual(400, res.status_code)
         self.assertIn("role", res.data)
-        self.assertFalse(User.objects.filter(email="o@racco1.gov.ph").exists())
+        self.assertFalse(User.objects.filter(email="olgareyes@gmail.com").exists())
         res = self.client.post("/api/users/", {**body, "role": role("Officer").pk}, format="json")
         self.assertEqual(201, res.status_code, res.data)
-        self.assertEqual("Officer", User.objects.get(email="o@racco1.gov.ph").role.role_name)
+        self.assertEqual("Officer", User.objects.get(email="olgareyes@gmail.com").role.role_name)
 
     def test_editing_a_role_takes_officer_and_refuses_a_stray_row(self):
         psy = person("psy@t.ph", Role.PSYCHOLOGIST)
@@ -325,14 +310,15 @@ class AHolderWhoCannotHoldRecordsIsListedAndMovable(APITestCase):
         self.assertGreater(seen[0], baseline)
 
 
-class TheApprovalEmailNamesTheOfficer(TestCase):
+class TheInvitationEmailNamesTheOfficer(TestCase):
     @override_settings(SITE_URL="https://nacc.example.ph", BREVO_SENDER_NAME="NACC SYS",
                        BREVO_SENDER_EMAIL="sender@example.ph")
     def test_the_words(self):
         user = User.objects.create_user(email="ana@gmail.com", username="ana@gmail.com",
                                         first_name="Ana", last_name="Cruz", google_sub="sub-ana",
                                         email_verified=True)
-        payload = notifications.build_access_approved_payload(user, role("Officer"))
+        isa = person("isa@racco1.gov.ph", Role.ADMINISTRATOR)
+        payload = notifications.build_account_invitation_payload(user, role("Officer"), isa)
         phrase = "as a Social Welfare Officer IV/OIC (RACC Officer)."
         self.assertIn(phrase, payload["textContent"])
         self.assertIn("IV/OIC (RACC Officer)", payload["htmlContent"])
@@ -350,24 +336,6 @@ class NobodyCanClaimTheOfficer(APITestCase):
         self.assertNotIn("Officer", capabilities.CLAIMABLE_AT_SIGNUP)
         self.assertIn("Officer", capabilities.SIGNS_IN_WITH_GOOGLE)
 
-    def test_the_typed_form_refuses_officer_as_it_refuses_administrator(self):
-        # The typed form's door answers 410 now; the claim rule lives in the
-        # serializer that still builds the old queue's requests.
-        from accounts.serializers import SignupSerializer
-
-        def ask(asked, email):
-            serializer = SignupSerializer(data={
-                "first_name": "Maria", "last_name": "Santos", "email": email,
-                "password": "a-long-enough-passphrase-9", "requested_role": asked})
-            self.assertFalse(serializer.is_valid())
-            return serializer.errors
-        admin = ask(Role.ADMINISTRATOR, "a@gmail.com")
-        officer = ask("Officer", "o@gmail.com")
-        self.assertIn("requested_role", officer)
-        self.assertEqual(admin["requested_role"][0].replace("Administrator", "X"),
-                         officer["requested_role"][0].replace("Officer", "X"))
-        self.assertFalse(User.objects.filter(email="o@gmail.com").exists())
-
     @override_settings(GOOGLE_OAUTH_CLIENT_ID=GOOGLE_CLIENT_ID, GOOGLE_ALLOWED_DOMAINS=[])
     def test_the_google_door_refuses_officer_as_it_refuses_administrator(self):
         answers = {}
@@ -376,9 +344,7 @@ class NobodyCanClaimTheOfficer(APITestCase):
                 res = self.client.post("/api/auth/google/", {"credential": "tok",
                                                              "requested_role": asked}, format="json")
             answers[asked] = (res.status_code, res.json())
-            user = User.objects.get(email=email)
-            self.assertIsNone(user.requested_role)
-            self.assertIsNone(user.role)
+            self.assertFalse(User.objects.filter(email=email).exists())
         self.assertEqual(answers[Role.ADMINISTRATOR], answers["Officer"])
 
 

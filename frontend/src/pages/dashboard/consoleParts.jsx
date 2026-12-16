@@ -196,7 +196,6 @@ export function DeskHeader({ title, noun, icon, checkedAt, busy, failed, onRefre
 // What each queue is called and drawn as. Singular for one, plural otherwise;
 // the numbers, the hint under them and the rows all come from the server.
 export const QUEUES = {
-  access_requests: { icon: 'user-check', label: ['Access request', 'Access requests'], open: 'Open the queue' },
   lockouts: { icon: 'lock', label: ['Sign-in lockout', 'Sign-in lockouts'] },
   new_accounts: { icon: 'user-plus', label: ['New account', 'New accounts'] },
   psychologists_to_verify: { icon: 'badge-check', label: ['Psychologist to verify', 'Psychologists to verify'] },

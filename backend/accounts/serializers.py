@@ -4,7 +4,7 @@ from django.contrib.auth import get_user_model
 from django.db.models import Q
 from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import ValidationError as DjangoValidationError
-from accounts import capabilities, gmail, role_change, verification
+from accounts import gmail, role_change, verification
 from accounts.lifecycle import EDIT_DOORS, USER_LIFECYCLE, is_active_for
 from accounts.models import AgencyProfile, Role, UserProfile
 from accounts.names import refuse_unreadable
@@ -87,8 +87,9 @@ _EDIT_NEVER_WRITES = (
 
 class UserWriteSerializer(serializers.ModelSerializer):
     """Passwords are deliberately NOT accepted here — admins never choose
-    another user's password. Creation issues a server-generated temporary
-    password (see UserViewSet.create); later changes go through the
+    another user's password. Creating an account invites a Gmail address
+    (no password), or for an Administrator issues a server-generated
+    temporary one (see UserViewSet.create); later changes go through the
     reset-password action or the user's own change-password endpoint."""
     # Email IS the username, so it is never taken from the request: a client
     # that chose its own could collide with another account's (a 500) or make
@@ -148,8 +149,8 @@ class UserWriteSerializer(serializers.ModelSerializer):
     def validate(self, attrs):
         """An account may not be saved into the roleless state.
 
-        The column stays nullable because a pending Google sign-up genuinely has
-        no role until someone approves it. But a roleless *active* account has
+        The column stays nullable because an older request or a person still
+        setting up genuinely has no role. But a roleless *active* account has
         no defined access and is refused at authentication, so saving one would
         only produce a colleague who cannot sign in and no explanation why.
 
@@ -165,24 +166,16 @@ class UserWriteSerializer(serializers.ModelSerializer):
             if not attrs.get("role"):
                 raise serializers.ValidationError(
                     {"role": "Choose a role — an account without one cannot sign in."})
+            # Everyone but an Administrator signs in by a code mailed to a Gmail
+            # inbox, so the address has to be one. An Administrator signs in
+            # with a password and may use any address.
+            if (attrs["role"].role_name != Role.ADMINISTRATOR
+                    and gmail.normalise(attrs.get("email")) is None):
+                raise serializers.ValidationError({"email": gmail.NOT_GMAIL})
         elif "role" in attrs and not attrs["role"] and self.instance.role_id:
             raise serializers.ValidationError(
                 {"role": "Removing the role would lock this account out. "
                          "Deactivate the account instead."})
-        if self.instance is not None and self.instance.status == User.PENDING:
-            # A request is let in by approve/ and nowhere else: it asks for a
-            # role, refuses an unconfirmed address and refuses Administrator.
-            # The lifecycle check below refuses a status flip from here.
-            # A Google request's address is the one Google verified, and
-            # resend never serves it, so a corrected address could not be
-            # confirmed again and the request could never be approved.
-            new_email = attrs.get("email")
-            if (self.instance.google_sub and new_email
-                    and new_email.strip().lower()
-                    != (self.instance.email or "").strip().lower()):
-                raise serializers.ValidationError(
-                    {"email": "A Google request's address is the Google "
-                              "account's. Decline it and ask them to apply again."})
         if (self.instance is not None and self.instance.status == User.SETUP
                 and attrs.get("status") == User.ACTIVE
                 and not (attrs.get("role") or self.instance.role_id)):
@@ -206,8 +199,8 @@ class UserWriteSerializer(serializers.ModelSerializer):
     def create(self, validated_data):
         validated_data["username"] = validated_data.get("email")
         user = User(**validated_data)
-        # The view sets the real temp password right after; the unusable
-        # placeholder guarantees no login window exists before it does.
+        # The view sets what the account signs in with right after; the
+        # unusable placeholder guarantees no login window exists before it does.
         user.set_unusable_password()
         user.save()
         return user
@@ -254,19 +247,8 @@ class UserWriteSerializer(serializers.ModelSerializer):
     def update(self, instance, validated_data):
         previous_role = instance.role
         new_role = validated_data.get("role", previous_role)
-        # Correcting the address of a request still waiting for approval
-        # leaves nothing proved about the new one: the code was mailed to the
-        # old one, and approval emails a temporary password to whatever is
-        # here. Judged on the status it HAD, so an account that is already
-        # active is not touched. A change of letter case is not a new address.
-        new_email = validated_data.get("email")
-        address_changed = (
-            instance.status == User.PENDING and bool(new_email)
-            and new_email.strip().lower() != (instance.email or "").strip().lower())
         for attr, value in validated_data.items():
             setattr(instance, attr, value)
-        if address_changed:
-            instance.email_verified = False
         # Keep username in sync with email (email is the username).
         if validated_data.get("email"):
             instance.username = validated_data["email"]
@@ -384,82 +366,6 @@ class LoginSerializer(TokenObtainPairSerializer):
         data["user"] = UserSerializer(self.user).data
         log_activity(self.user, ActivityLog.LOGIN, ActivityLog.SECURITY)
         return data
-
-
-class SignupSerializer(serializers.Serializer):
-    """A request to be let in — never an account that is in.
-
-    Mirrors the Google sign-up path deliberately (see accounts.google_auth):
-    a new address becomes a PENDING row with no role and no access, and an
-    administrator decides. The stated role is a claim recorded on the request,
-    never a grant.
-    """
-
-    first_name = serializers.CharField(max_length=150)
-    last_name = serializers.CharField(max_length=150)
-    email = serializers.EmailField()
-    password = serializers.CharField(write_only=True)
-    requested_role = serializers.CharField(required=False, allow_blank=True)
-
-    # The roles a person may ask to be are capabilities.CLAIMABLE_AT_SIGNUP.
-    # Administrator is absent on purpose: that account is the agency's
-    # recovery path and is created only by another administrator, so a queue
-    # for it is not a queue but a target.
-
-    # One message for every refusal that involves an existing address —
-    # taken, archived, or otherwise spoken for. Saying which would turn this
-    # open form into a way to enumerate the agency's staff.
-    GENERIC = ("This address cannot be registered. If you already have an "
-               "account, sign in instead, or ask an administrator.")
-
-    def validate_first_name(self, value):
-        return refuse_unreadable(value)
-
-    def validate_last_name(self, value):
-        return refuse_unreadable(value)
-
-    def validate_email(self, value):
-        email = value.strip().lower()
-        if (User.objects.filter(email__iexact=email).exists()
-                or User.objects.filter(email_key=gmail.email_key(email)).exists()):
-            raise serializers.ValidationError(self.GENERIC)
-        return email
-
-    def validate_requested_role(self, value):
-        if not value:
-            return ""
-        if value not in capabilities.CLAIMABLE_AT_SIGNUP:
-            raise serializers.ValidationError(
-                f"Choose one of: {', '.join(capabilities.CLAIMABLE_AT_SIGNUP)}.")
-        return value
-
-    def validate_password(self, value):
-        # Django's own validators, and raised the same way the change-password
-        # serializer raises them, so the two rules cannot drift apart.
-        try:
-            validate_password(value)
-        except DjangoValidationError as exc:
-            raise serializers.ValidationError(list(exc.messages))
-        return value
-
-    def create(self, validated):
-        role_name = validated.get("requested_role") or ""
-        user = User(
-            email=validated["email"],
-            username=validated["email"],
-            first_name=validated["first_name"].strip(),
-            last_name=validated["last_name"].strip(),
-            status=User.PENDING,          # is_active follows this in save()
-            role=None,                    # granted by an administrator, never here
-        )
-        user.set_password(validated["password"])
-        user.save()
-        if role_name:
-            role = Role.objects.filter(role_name=role_name).first()
-            if role:
-                user.requested_role = role
-                user.save(update_fields=["requested_role", "updated_at"])
-        return user
 
 
 # What people actually type into a "your Facebook" box, in the order we see

@@ -28,7 +28,7 @@ from urllib.parse import quote
 
 from django.conf import settings
 from django.db import DatabaseError, connection
-from django.db.models import (Case, Count, Exists, F, Max, Min, OuterRef, Q, Subquery, Sum,
+from django.db.models import (Case, Count, Exists, F, Max, OuterRef, Q, Subquery, Sum,
                               Value, When, Window)
 from django.db.models.functions import Lower, RowNumber
 from django.utils import timezone
@@ -103,7 +103,7 @@ _EMAIL_LIMIT = Q(category=ActivityLog.SECURITY, kind=ActivityLog.KIND_EMAIL_LIMI
 # account is no longer pending, so nothing else bounds them but the IP limit.
 _SELF_SIGNUP = Q(category=ActivityLog.SECURITY, kind=ActivityLog.KIND_SELF_SIGNUP)
 
-NEED_KEYS = ("access_requests", "new_accounts", "psychologists_to_verify", "lockouts",
+NEED_KEYS = ("new_accounts", "psychologists_to_verify", "lockouts",
              "temp_passwords", "stuck_requests",
              "no_social_worker", "archived_holder", "names_to_fix", "duplicates")
 
@@ -211,39 +211,6 @@ def _queue(key, group, count, hint, link, items):
 
 
 # --- needs: who is waiting on the ISA --------------------------------------
-
-
-def _access_requests(now):
-    # The ten rows carry the whole queue's figures as window values, so the
-    # count, the oldest wait and the unconfirmed addresses cost no query of
-    # their own.
-    pending = User.objects.filter(status=User.PENDING)
-    shown = list(pending.select_related("requested_role")
-                 .annotate(w_n=Window(Count("id")), w_oldest=Window(Min("created_at")),
-                           w_unconfirmed=Window(Count("id", filter=Q(email_verified=False))))
-                 .order_by("created_at", "id")[:QUEUE_ITEMS])
-    stats = ({"n": shown[0].w_n, "oldest": shown[0].w_oldest,
-              "unconfirmed": shown[0].w_unconfirmed} if shown
-             else {"n": 0, "oldest": None, "unconfirmed": 0})
-    count = stats["n"]
-    if not count:
-        hint = "No one is waiting for access"
-    else:
-        hint = f"Oldest {_span(_days_since(stats['oldest'], now))}"
-        if stats["unconfirmed"]:
-            hint += f" · {_plural(stats['unconfirmed'], 'email', 'emails')} unconfirmed"
-    items = []
-    # Longest wait first: a request is a person who cannot work yet.
-    for user in shown:
-        asked = (f"Asked for {user.requested_role.role_name}"
-                 if user.requested_role else "No role stated")
-        if user.google_sub:
-            door = "Google sign-in"
-        else:
-            door = "email confirmed" if user.email_verified else "email not confirmed"
-        items.append(_item(_person(user), f"{asked} · {door} · {_ago(user.created_at, now)}",
-                           "/users?tab=requests"))
-    return _queue("access_requests", "people", count, hint, "/users?tab=requests", items)
 
 
 def _new_accounts(now):
@@ -1009,6 +976,11 @@ def _security_text(row):
     trusted when `kind` says they were written by the code that goes with it.
     """
     label = row.entity_label or ""
+    # The one-time clean-up of old access requests (accounts 0024) is the only
+    # writer of a removal with no actor, so its fixed sentence is shown as is.
+    if (row.action == ActivityLog.REMOVED and row.entity_type == "User"
+            and row.actor_id is None):
+        return "other", label
     if row.category == ActivityLog.SECURITY:
         if label == "Changed own password":
             return "password", label
@@ -1184,7 +1156,6 @@ class AdminOverviewView(APIView):
         holders = _temp_password_holders(now)
         tally = _active_children_tally()
         needs = {
-            "access_requests": _access_requests(now),
             "new_accounts": _new_accounts(now),
             "psychologists_to_verify": _psychologists_to_verify(now),
             "lockouts": _lockouts(now),

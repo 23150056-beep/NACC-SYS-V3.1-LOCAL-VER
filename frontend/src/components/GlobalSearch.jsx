@@ -57,7 +57,7 @@ const MAX_STAFF = 5;
 const MAX_RECENT = 5;
 const MAX_NEEDS = 5;
 
-function actionsFor(role, pendingAccess) {
+function actionsFor(role) {
   const list = role === 'Psychologist' ? [
     { key: 'a-pre', label: 'Start a pre-assessment', icon: 'clipboard-list', to: '/pre-assessment', keywords: 'begin new assess assessment' },
     { key: 'a-avail', label: 'Add my availability', icon: 'clock', to: '/schedule?availability=1', keywords: 'hours schedule time open' },
@@ -75,13 +75,6 @@ function actionsFor(role, pendingAccess) {
     keywords: 'chat question help bot ask assistant lookup',
     meta: 'Ctrl+/',
   });
-  if (role === 'Administrator') {
-    list.push({
-      key: 'a-access', label: 'Review access requests', icon: 'user-check', to: '/users?tab=requests',
-      keywords: 'approve sign-up signup pending accounts new users',
-      meta: pendingAccess > 0 ? `${pendingAccess} waiting` : null,
-    });
-  }
   return list.map((a) => ({ ...a, kind: 'action' }));
 }
 
@@ -137,7 +130,7 @@ export default function GlobalSearch({ open, onOpenChange }) {
   const layout = useLayout();
   const toast = useToast();
   const { openAssistant, enabled: assistantOn } = useAssistant();
-  const { pendingAccess, pendingAssignments, refreshPendingAccess, refreshPendingAssignments } = useCensus();
+  const { pendingAssignments, refreshPendingAssignments } = useCensus();
   const role = user?.role_name;
   const isAdmin = role === 'Administrator';
   // Writes a child's record (the ISA, the RACC Officer, a social worker): the
@@ -219,7 +212,6 @@ export default function GlobalSearch({ open, onOpenChange }) {
   useEffect(() => {
     if (!open) return undefined;
     let live = true;
-    refreshPendingAccess();
     refreshPendingAssignments();
     // Silence here is worse than elsewhere: search would simply find
     // nothing, which reads as "no such child" rather than "not loaded".
@@ -229,7 +221,7 @@ export default function GlobalSearch({ open, onOpenChange }) {
     ], 'Search could not load. Results will be incomplete until you refresh.')
       .then(() => { if (live) setAnswered(true); });
     return () => { live = false; };
-  }, [open, isAdmin, toast, refreshPendingAccess, refreshPendingAssignments, revalidateChildren]);
+  }, [open, isAdmin, toast, refreshPendingAssignments, revalidateChildren]);
 
   useEffect(() => { if (open) inputRef.current?.focus(); }, [open]);
 
@@ -245,8 +237,8 @@ export default function GlobalSearch({ open, onOpenChange }) {
 
   const term = q.trim();
   const actions = useMemo(
-    () => actionsFor(role, pendingAccess).filter((a) => assistantOn || !a.assistant),
-    [role, pendingAccess, assistantOn],
+    () => actionsFor(role).filter((a) => assistantOn || !a.assistant),
+    [role, assistantOn],
   );
   const screens = useMemo(() => screensFor(role).map((s) => ({
     kind: 'screen', key: `s-${s.id}`, label: s.label, icon: s.icon, to: s.to, keywords: 'go to open screen page',
@@ -300,7 +292,6 @@ export default function GlobalSearch({ open, onOpenChange }) {
           meta: 'Waiting for you to accept or decline',
         });
       }
-      if (isAdmin && pendingAccess > 0) needItems.unshift({ ...actions.find((a) => a.key === 'a-access'), key: 'n-access' });
       return [
         { label: 'Recent', items: recentItems },
         {
@@ -339,7 +330,7 @@ export default function GlobalSearch({ open, onOpenChange }) {
     }
     return found;
   }, [focus, term, children, staff, recent, role, user?.id, isAdmin, isPsych, actions, screens,
-    pendingAccess, pendingAssignments, childActions, loaded, assistantOn]);
+    pendingAssignments, childActions, loaded, assistantOn]);
 
   const flat = useMemo(() => groups.flatMap((g) => g.items), [groups]);
 

@@ -799,79 +799,24 @@ def _google_claims(email):
 
 
 @override_settings(GOOGLE_OAUTH_CLIENT_ID=GOOGLE_CLIENT_ID, GOOGLE_ALLOWED_DOMAINS=[])
-class AClaimReadsTheClaimList(APITestCase):
-    """What a stranger may ASK FOR (CLAIMABLE_AT_SIGNUP) and who may SIGN IN
-    with Google (SIGNS_IN_WITH_GOOGLE) hold the same roles today, and the plan
-    puts the Officer in the second only. Every door that records a claim must
-    therefore read the first. Each list is widened alone here, with a role row
-    the code does not know, so the tests can tell which list a door reads."""
+class TheGoogleDoorRecordsNoClaim(APITestCase):
+    """The Google door no longer creates requests, so a claimed role is never
+    stored, whichever list is widened: an unknown address is refused and no
+    row is made."""
 
     def setUp(self):
-        cache.clear()    # the sign-up counters live in the process cache
+        cache.clear()
         for name in (A, P, S, PROBE):
             Role.objects.get_or_create(role_name=name)
-        self.probe_role = Role.objects.get(role_name=PROBE)
 
-    def _widen(self, name):
-        p = patch.object(capabilities, name, getattr(capabilities, name) + (PROBE,))
-        p.start()
-        self.addCleanup(p.stop)
-
-    def _google(self, email, requested_role=None):
-        body = {"credential": "tok"}
-        if requested_role is not None:
-            body["requested_role"] = requested_role
-        with patch(VERIFY, return_value=_google_claims(email)):
-            return self.client.post("/api/auth/google/", body, format="json")
-
-    def _typed(self, email, requested_role):
-        # The typed form's door answers 410 now; the claim rule lives in the
-        # serializer that still builds the old queue's requests, so ask that.
-        from types import SimpleNamespace
-        from accounts.serializers import SignupSerializer
-        serializer = SignupSerializer(data={
-            "first_name": "Maria", "last_name": "Santos", "email": email,
-            "password": "a-long-enough-passphrase-9", "requested_role": requested_role})
-        if not serializer.is_valid():
-            return SimpleNamespace(status_code=400, data=serializer.errors)
-        serializer.save()
-        return SimpleNamespace(status_code=202, data={})
-
-    def _asked(self, email):
-        return User.objects.get(email=email).requested_role
-
-    def test_a_new_google_request_cannot_claim_a_role_that_only_signs_in(self):
-        self._widen("SIGNS_IN_WITH_GOOGLE")
-        res = self._google("new@gmail.com", PROBE)
+    def test_a_claim_creates_nothing_even_when_the_claim_list_is_widened(self):
+        for name in ("SIGNS_IN_WITH_GOOGLE", "CLAIMABLE_AT_SIGNUP"):
+            p = patch.object(capabilities, name, getattr(capabilities, name) + (PROBE,))
+            p.start()
+            self.addCleanup(p.stop)
+        with patch(VERIFY, return_value=_google_claims("new@gmail.com")):
+            res = self.client.post("/api/auth/google/",
+                                   {"credential": "tok", "requested_role": PROBE},
+                                   format="json")
         self.assertEqual(403, res.status_code)
-        self.assertTrue(res.data["role_required"])
-        self.assertIsNone(self._asked("new@gmail.com"))
-
-    def test_a_pending_google_users_later_claim_is_ignored(self):
-        self._widen("SIGNS_IN_WITH_GOOGLE")
-        self._google("later@gmail.com")              # a request with no role stated
-        res = self._google("later@gmail.com", PROBE)
-        self.assertEqual(403, res.status_code)
-        self.assertTrue(res.data["role_required"])
-        self.assertIsNone(self._asked("later@gmail.com"))
-
-    def test_the_control_widening_the_claim_list_records_the_google_claim(self):
-        self._widen("CLAIMABLE_AT_SIGNUP")
-        self._google("new@gmail.com", PROBE)
-        self.assertEqual(self.probe_role, self._asked("new@gmail.com"))
-        self._google("later@gmail.com")
-        self._google("later@gmail.com", PROBE)
-        self.assertEqual(self.probe_role, self._asked("later@gmail.com"))
-
-    def test_the_typed_form_refuses_a_role_that_only_signs_in(self):
-        self._widen("SIGNS_IN_WITH_GOOGLE")
-        res = self._typed("typed@gmail.com", PROBE)
-        self.assertEqual(400, res.status_code)
-        self.assertIn("requested_role", res.data)
-        self.assertFalse(User.objects.filter(email="typed@gmail.com").exists())
-
-    def test_the_control_widening_the_claim_list_records_the_typed_claim(self):
-        self._widen("CLAIMABLE_AT_SIGNUP")
-        res = self._typed("typed@gmail.com", PROBE)
-        self.assertEqual(202, res.status_code, res.data)
-        self.assertEqual(self.probe_role, self._asked("typed@gmail.com"))
+        self.assertFalse(User.objects.filter(email="new@gmail.com").exists())

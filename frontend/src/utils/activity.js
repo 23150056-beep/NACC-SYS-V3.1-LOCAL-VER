@@ -54,7 +54,10 @@ export function eventText(e) {
   if (e.action === 'login') return 'Signed in';
   // The record is gone, so the label is its case reference alone:
   // "C-0050 (duplicate of C-0049)".
-  if (e.action === 'removed') return `Removed duplicate record ${e.entity_label || ''}`.trim();
+  if (e.action === 'removed') {
+    if (e.entity_type === 'User') return e.entity_label || 'Removed accounts';
+    return `Removed duplicate record ${e.entity_label || ''}`.trim();
+  }
   // The label is the whole sentence: "Exported the Records list (CSV, 40 rows)".
   if (e.action === 'exported') return e.entity_label || 'Exported a list';
   // Likewise a transfer: "Moved 9 records from R. Santos to E. Pascua", the one

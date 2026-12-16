@@ -1019,16 +1019,6 @@
   "sw_other": "refused",
   "sw_own": "refused"
  },
- "GET api/users/pending-count/": {
-  "anonymous": "refused",
-  "isa": "past",
-  "norole": "refused",
-  "officer": "refused",
-  "probe": "refused",
-  "psy": "refused",
-  "sw_other": "refused",
-  "sw_own": "refused"
- },
  "PATCH api/agency-profile/": {
   "anonymous": "refused",
   "isa": "past",
@@ -1509,16 +1499,6 @@
   "sw_other": "invalid",
   "sw_own": "invalid"
  },
- "POST api/auth/signup/": {
-  "anonymous": "gone",
-  "isa": "gone",
-  "norole": "gone",
-  "officer": "gone",
-  "probe": "gone",
-  "psy": "gone",
-  "sw_other": "gone",
-  "sw_own": "gone"
- },
  "POST api/auth/signup/confirm/": {
   "anonymous": "invalid",
   "isa": "invalid",
@@ -1538,26 +1518,6 @@
   "psy": "invalid",
   "sw_other": "invalid",
   "sw_own": "invalid"
- },
- "POST api/auth/signup/verify-email/": {
-  "anonymous": "invalid",
-  "isa": "invalid",
-  "norole": "invalid",
-  "officer": "invalid",
-  "probe": "invalid",
-  "psy": "invalid",
-  "sw_other": "invalid",
-  "sw_own": "invalid"
- },
- "POST api/auth/signup/verify-email/resend/": {
-  "anonymous": "past",
-  "isa": "past",
-  "norole": "past",
-  "officer": "past",
-  "probe": "past",
-  "psy": "past",
-  "sw_other": "past",
-  "sw_own": "past"
  },
  "POST api/availability/": {
   "anonymous": "refused",
@@ -1899,27 +1859,7 @@
   "sw_other": "refused",
   "sw_own": "refused"
  },
- "POST api/users/<pk>/approve/": {
-  "anonymous": "refused",
-  "isa": "invalid",
-  "norole": "refused",
-  "officer": "refused",
-  "probe": "refused",
-  "psy": "refused",
-  "sw_other": "refused",
-  "sw_own": "refused"
- },
  "POST api/users/<pk>/archive/": {
-  "anonymous": "refused",
-  "isa": "past",
-  "norole": "refused",
-  "officer": "refused",
-  "probe": "refused",
-  "psy": "refused",
-  "sw_other": "refused",
-  "sw_own": "refused"
- },
- "POST api/users/<pk>/decline/": {
   "anonymous": "refused",
   "isa": "past",
   "norole": "refused",

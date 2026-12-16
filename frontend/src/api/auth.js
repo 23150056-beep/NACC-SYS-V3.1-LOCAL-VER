@@ -23,11 +23,3 @@ export const finishSetup = (body) =>
 
 export const verifyPsychologist = (userId) =>
   api.post(`/users/${userId}/verify/`).then((r) => r.data);
-
-/* Requests that were queued before sign-up moved to Gmail still need their
- * typed address proved, or the ISA cannot approve them (accounts/views.py). */
-export const confirmOldRequest = (email, code) =>
-  api.post('/auth/signup/verify-email/', { email, code }).then((r) => r.data);
-
-export const resendOldRequestCode = (email) =>
-  api.post('/auth/signup/verify-email/resend/', { email }).then((r) => r.data);

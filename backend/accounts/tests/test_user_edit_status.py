@@ -93,20 +93,21 @@ class UserEditRulesTest(APITestCase):
 
     def test_create_with_a_non_active_status_is_refused(self):
         r = self.client.post("/api/users/", {
-            "email": "n@x.ph", "first_name": "N", "last_name": "N",
+            "email": "newperson@gmail.com", "first_name": "N", "last_name": "N",
             "role": self.staff_role.id, "status": "archived"}, format="json")
         self.assertEqual(r.status_code, 400)
-        self.assertFalse(User.objects.filter(email="n@x.ph").exists())
+        self.assertIn("status", r.data)
+        self.assertFalse(User.objects.filter(email="newperson@gmail.com").exists())
 
     # --- email ----------------------------------------------------------
 
     def test_email_is_lowercased_on_create_and_update(self):
         r = self.client.post("/api/users/", {
-            "email": "  New.Person@Racco1.gov.ph ", "first_name": "N", "last_name": "P",
+            "email": "  New.Person@Gmail.com ", "first_name": "N", "last_name": "P",
             "role": self.staff_role.id}, format="json")
         self.assertEqual(r.status_code, 201, r.data)
         made = User.objects.get(pk=r.data["id"])
-        self.assertEqual(made.email, "new.person@racco1.gov.ph")
+        self.assertEqual(made.email, "new.person@gmail.com")
         self.assertEqual(made.username, made.email)
         self.assertEqual(self._patch(self.staff, {"email": "Staff.Two@X.PH"}).status_code, 200)
         self.staff.refresh_from_db()
@@ -116,7 +117,7 @@ class UserEditRulesTest(APITestCase):
     def test_case_insensitive_duplicate_refused_on_create_and_update(self):
         r = self.client.post("/api/users/", {
             "email": "STAFF@racco1.gov.ph", "first_name": "D", "last_name": "D",
-            "role": self.staff_role.id}, format="json")
+            "role": self.admin_role.id}, format="json")
         self.assertEqual(r.status_code, 400)
         self.assertIn("email", r.data)
         r = self._patch(self.staff, {"email": "Admin@Racco1.gov.ph"})
@@ -140,48 +141,13 @@ class UserEditRulesTest(APITestCase):
 
     def test_username_is_not_writable_and_follows_email(self):
         r = self.client.post("/api/users/", {
-            "email": "u@x.ph", "username": "admin@racco1.gov.ph", "first_name": "U",
+            "email": "usertest@gmail.com", "username": "admin@racco1.gov.ph", "first_name": "U",
             "last_name": "U", "role": self.staff_role.id}, format="json")
         self.assertEqual(r.status_code, 201, r.data)
-        self.assertEqual(User.objects.get(pk=r.data["id"]).username, "u@x.ph")
+        self.assertEqual(User.objects.get(pk=r.data["id"]).username, "usertest@gmail.com")
         self.assertEqual(self._patch(self.staff, {"username": "admin@racco1.gov.ph"}).status_code, 200)
         self.staff.refresh_from_db()
         self.assertEqual(self.staff.username, self.staff.email)
-
-
-class ApproveDeclineRaceTest(APITestCase):
-    def setUp(self):
-        admin_role = Role.objects.create(role_name=Role.ADMINISTRATOR)
-        self.staff_role = Role.objects.create(role_name=Role.STAFF)
-        self.admin = User.objects.create_user(
-            email="admin@racco1.gov.ph", username="admin@racco1.gov.ph",
-            password="admin1234", role=admin_role)
-        self.client.force_authenticate(self.admin)
-
-    def _pending(self):
-        return User.objects.create_user(
-            email="req@x.ph", username="req@x.ph", password="pw123456",
-            status=User.PENDING, email_verified=True)
-
-    def test_approve_then_decline_second_is_refused(self):
-        u = self._pending()
-        self.assertEqual(self.client.post(
-            f"/api/users/{u.pk}/approve/", {"role": self.staff_role.id}, format="json").status_code, 200)
-        r = self.client.post(f"/api/users/{u.pk}/decline/")
-        self.assertEqual(r.status_code, 400)
-        self.assertEqual(r.data["detail"], "This account is not awaiting approval.")
-        u.refresh_from_db()
-        self.assertEqual(u.status, User.ACTIVE)
-
-    def test_decline_then_approve_second_is_refused(self):
-        u = self._pending()
-        self.assertEqual(self.client.post(f"/api/users/{u.pk}/decline/").status_code, 200)
-        r = self.client.post(
-            f"/api/users/{u.pk}/approve/", {"role": self.staff_role.id}, format="json")
-        self.assertEqual(r.status_code, 400)
-        self.assertEqual(r.data["detail"], "This account is not awaiting approval.")
-        u.refresh_from_db()
-        self.assertEqual(u.status, User.ARCHIVED)
 
 
 class GoogleKeepsTempPasswordFlagTest(APITestCase):
@@ -217,15 +183,22 @@ class ArchiveAndAddressEdgesTest(APITestCase):
             password="admin1234", role=self.admin_role)
         self.client.force_authenticate(self.admin)
 
-    def test_archiving_a_pending_request_is_refused(self):
+    def test_a_leftover_pending_request_can_only_be_deactivated(self):
         pending = User.objects.create_user(
             email="p@x.ph", username="p@x.ph", password="pw123456",
             status=User.PENDING)
-        r = self.client.post(URL.format(pending.pk) + "archive/")
+        # No door approves it any more; an edit cannot either.
+        r = self._patch_user(pending, {"status": "active"})
         self.assertEqual(r.status_code, 400)
-        self.assertIn("Decline", r.data["detail"])
+        self.assertIn("cannot be approved", str(r.data["status"]))
+        r = self.client.post(URL.format(pending.pk) + "archive/")
+        self.assertEqual(r.status_code, 200)
         pending.refresh_from_db()
-        self.assertEqual(pending.status, User.PENDING)
+        self.assertEqual(pending.status, User.ARCHIVED)
+        self.assertFalse(pending.is_active)
+
+    def _patch_user(self, user, body):
+        return self.client.patch(URL.format(user.pk), body, format="json")
 
     def test_exact_case_duplicate_gets_the_agreed_sentence(self):
         User.objects.create_user(

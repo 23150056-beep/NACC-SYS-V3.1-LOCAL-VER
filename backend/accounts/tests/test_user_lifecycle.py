@@ -63,12 +63,12 @@ class UserLifecycleTest(APITestCase):
 
     def test_create_with_another_status_is_refused(self):
         resp = self.client.post("/api/users/", {
-            "email": "n@racco1.gov.ph", "username": "n", "first_name": "N",
+            "email": "newperson@gmail.com", "username": "n", "first_name": "N",
             "last_name": "N", "role": self.staff_role.id, "status": "archived"},
             format="json")
         self.assertEqual(resp.status_code, 400)
         self.assertIn("status", resp.data)
-        self.assertFalse(User.objects.filter(email="n@racco1.gov.ph").exists())
+        self.assertFalse(User.objects.filter(email="newperson@gmail.com").exists())
 
     def test_resending_the_same_status_is_accepted_and_writes_nothing(self):
         resp = self.client.patch(f"/api/users/{self.staff.id}/",
@@ -79,30 +79,20 @@ class UserLifecycleTest(APITestCase):
         self.assertEqual(self.staff.first_name, "Sam")
 
     def test_move_is_conditional_on_the_status_seen(self):
-        p = self._pending()
+        p = User.objects.create_user(
+            email="setup@gmail.com", username="setup@gmail.com", status=User.SETUP)
         self.assertTrue(USER_LIFECYCLE.move(p, User.ACTIVE, extra={"is_active": True}))
         stale = User.objects.get(pk=p.pk)
-        stale.status = User.PENDING  # what a second tab still believes
+        stale.status = User.SETUP  # what a second tab still believes
         self.assertFalse(USER_LIFECYCLE.move(stale, User.ARCHIVED, extra={"is_active": False}))
         p.refresh_from_db()
         self.assertEqual(p.status, User.ACTIVE)
         self.assertTrue(p.is_active)
 
-    def test_approve_answers_409_when_the_row_moved_underneath(self):
-        p = self._pending()
-        with patch("accounts.views.USER_LIFECYCLE.move", return_value=False):
-            resp = self.client.post(f"/api/users/{p.id}/approve/", {"role": self.staff_role.id},
-                                    format="json")
-        self.assertEqual(resp.status_code, 409)
-        p.refresh_from_db()
-        self.assertEqual(p.status, User.PENDING)
-        self.assertIsNone(p.role_id)
-
     def test_actions_still_move_and_keep_is_active_in_step(self):
-        p = self._pending()
-        self.assertEqual(self.client.post(f"/api/users/{p.id}/approve/",
-                                          {"role": self.staff_role.id}, format="json").status_code, 200)
-        p.refresh_from_db()
+        p = User.objects.create_user(
+            email="mover@racco1.gov.ph", username="mover", password="x12345678",
+            role=self.staff_role)
         self.assertTrue(p.is_active)
         self.assertEqual(self.client.post(f"/api/users/{p.id}/archive/").status_code, 200)
         p.refresh_from_db()
@@ -120,10 +110,12 @@ class UserLifecycleTest(APITestCase):
         # test_user_edit_status) wins over the lifecycle branch's "Google ends
         # the temporary password": an account holding a live temporary
         # password keeps it AND the forced change when it links Google.
-        resp = self.client.post("/api/users/", {
-            "email": "g@racco1.gov.ph", "username": "g", "first_name": "G",
-            "last_name": "G", "role": self.staff_role.id}, format="json")
-        self.assertEqual(resp.status_code, 201)
+        User.objects.create_user(
+            email="g@racco1.gov.ph", username="g", password="x12345678",
+            role=self.staff_role)
+        resp = self.client.post(f"/api/users/{User.objects.get(email='g@racco1.gov.ph').pk}"
+                                "/reset-password/")
+        self.assertEqual(resp.status_code, 200)
         temp = resp.data["temp_password"]
         self.client.credentials()
         ok = self.client.post("/api/auth/login/", {"email": "g@racco1.gov.ph", "password": temp})
@@ -135,14 +127,6 @@ class UserLifecycleTest(APITestCase):
         self.assertTrue(user.must_change_password)
         again = self.client.post("/api/auth/login/", {"email": "g@racco1.gov.ph", "password": temp})
         self.assertEqual(again.status_code, 200)
-
-    def test_decline_leaves_the_account_unable_to_sign_in(self):
-        p = self._pending()
-        resp = self.client.post(f"/api/users/{p.id}/decline/")
-        self.assertEqual(resp.status_code, 200, resp.data)
-        p.refresh_from_db()
-        self.assertEqual(p.status, User.ARCHIVED)
-        self.assertFalse(p.is_active)
 
     def test_an_edit_from_a_stale_form_does_not_undo_a_deactivation(self):
         stale = User.objects.get(pk=self.staff.pk)
