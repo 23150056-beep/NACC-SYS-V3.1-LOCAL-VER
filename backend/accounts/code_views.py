@@ -328,7 +328,11 @@ class SetupView(generics.GenericAPIView):
         with transaction.atomic():
             # Locked and read again: two submissions of one ticket, or a
             # submission racing the ISA archiving the account, finish once.
-            user = (User.objects.select_for_update().select_related("role")
+            # No select_related("role"): a SETUP account has no role, and
+            # PostgreSQL refuses FOR UPDATE on the nullable side of the outer
+            # join that would add (SQLite ignores the lock, so only a run on
+            # PostgreSQL shows it).
+            user = (User.objects.select_for_update()
                     .filter(pk=user.pk, status=User.SETUP).first())
             if user is None:
                 return Response({"detail": SETUP_EXPIRED},
