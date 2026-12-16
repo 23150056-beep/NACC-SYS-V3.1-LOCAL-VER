@@ -365,7 +365,9 @@ class EveryOtherIsaDoorStaysShutTest(DeskCase):
                 if cells["officer"] != "refused":
                     opened.append(route)
         # What the Officer was given in WP4 and nothing else: the casework desk,
-        # the list of social workers, Transfer and Remove duplicate.
+        # the list of social workers, Transfer and Remove duplicate - and, since
+        # 16 Dec 2026, moving a psychologist's children (asking, not assigning).
         self.assertEqual(["GET api/casework/overview/", "GET api/social-workers/",
                           "POST api/children/<pk>/remove-duplicate/",
+                          "POST api/children/reassign-psychologist/",
                           "POST api/children/transfer/"], sorted(opened))

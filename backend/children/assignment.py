@@ -49,10 +49,25 @@ def pending_for(child):
     return child.assignment_requests.filter(status=PENDING).first()
 
 
-def _log(actor, action, req, recipient):
-    log_activity(actor, action, ActivityLog.RECORD,
-                 entity_type="Assignment", entity_label=req.child.fullname,
-                 entity_id=req.child_id, recipient=recipient)
+def _log(actor, action, req, recipient, *, kind="", lines=None):
+    """Write the activity line, or, given a list, add it to the list for the
+    caller to insert in one go (a caseload move writes up to a thousand)."""
+    if lines is None:
+        log_activity(actor, action, ActivityLog.RECORD,
+                     entity_type="Assignment", entity_label=req.child.fullname,
+                     entity_id=req.child_id, recipient=recipient, kind=kind)
+        return
+    lines.append(ActivityLog(
+        actor=actor, recipient=recipient,
+        actor_label=display_name(actor, "System")[:_LABEL_MAX["actor_label"]],
+        action=action, category=ActivityLog.RECORD, entity_type="Assignment",
+        entity_label=(req.child.fullname or "")[:_LABEL_MAX["entity_label"]],
+        entity_id=req.child_id, kind=kind))
+
+
+_LABEL_MAX = {name: ActivityLog._meta.get_field(name).max_length
+              for name in ("actor_label", "entity_label")}
+_NOT_READ = object()
 
 
 def _record_holder(req):
@@ -61,7 +76,8 @@ def _record_holder(req):
     return req.child.social_worker or req.requested_by
 
 
-def request_assignment(child, psychologist, *, by, carry_history=None):
+def request_assignment(child, psychologist, *, by, carry_history=None, quiet=False,
+                       current=_NOT_READ, lines=None, offerable_checked=False):
     """Ask `psychologist` to take `child`, and tell them.
 
     Returns the open request, or None when there is nothing to ask: the
@@ -71,29 +87,45 @@ def request_assignment(child, psychologist, *, by, carry_history=None):
 
     `carry_history` None means "not said": a new request carries the history
     (the model's default), and an open one keeps the choice it was made with.
+
+    `quiet` leaves out this child's own email and text. Moving a whole caseload
+    (children/caseload.py) asks about many children at once and sends the
+    psychologist one email and one text for all of them; everything else here
+    - the activity line, withdrawing another open request - is unchanged,
+    except that a quiet line is written as `KIND_MOVE_DETAIL`: the audit trail
+    keeps it, the feeds leave it out (activity/views.py), so a caseload of a
+    thousand does not fill every bell.
+
+    A caller doing many at once also passes what it already read, so nothing is
+    read twice: `current` (the child's open request, or None), `lines` (a list
+    that collects the activity lines instead of inserting each) and
+    `offerable_checked` (the psychologist was just checked).
     """
     if psychologist.pk == child.assigned_psychologist_id:
         withdraw_pending(child, by=by)
         return None
-    current = pending_for(child)
+    if current is _NOT_READ:
+        current = pending_for(child)
+    kind = ActivityLog.KIND_MOVE_DETAIL if quiet else ""
     if current is not None and current.psychologist_id == psychologist.pk:
         if carry_history is not None and current.carry_history != carry_history:
             current.carry_history = carry_history
             current.save(update_fields=["carry_history"])
         return current
-    if not verification.is_offerable_psychologist(psychologist):
+    if not offerable_checked and not verification.is_offerable_psychologist(psychologist):
         raise AssignmentError(verification.NOT_VERIFIED, field="psychologist")
     if current is not None:
-        withdraw(current, by=by)
+        withdraw(current, by=by, kind=kind, lines=lines)
     req = AssignmentRequest.objects.create(
         child=child, psychologist=psychologist, requested_by=by,
-        previous_psychologist=child.assigned_psychologist,
+        previous_psychologist_id=child.assigned_psychologist_id,
         carry_history=True if carry_history is None else carry_history)
-    _log(by, ActivityLog.REQUESTED, req, psychologist)
+    _log(by, ActivityLog.REQUESTED, req, psychologist, kind=kind, lines=lines)
     # An email and a text, each saying there is a question to answer. Neither
     # carries the child's name.
-    email_notifications.case_request(child, psychologist, by=by)
-    notify_new_assignment(child, psychologist)
+    if not quiet:
+        email_notifications.case_request(child, psychologist, by=by)
+        notify_new_assignment(child, psychologist)
     return req
 
 
@@ -187,13 +219,13 @@ def decline(req, *, by, reason):
     return req
 
 
-def withdraw(req, *, by):
+def withdraw(req, *, by, kind="", lines=None):
     if not _settle(req, AssignmentRequest.WITHDRAWN, by):
         raise _already(req)
     req.refresh_from_db()
     # To the psychologist, so the request does not vanish from their panel
     # with nothing to say why.
-    _log(by, ActivityLog.WITHDRAWN, req, req.psychologist)
+    _log(by, ActivityLog.WITHDRAWN, req, req.psychologist, kind=kind, lines=lines)
     email_notifications.request_withdrawn(req.psychologist, req.child, by=by)
     return req
 

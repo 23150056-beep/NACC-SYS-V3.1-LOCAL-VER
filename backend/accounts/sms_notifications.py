@@ -109,6 +109,22 @@ def notify_new_assignment(child, psychologist=None):
     )
 
 
+def notify_many_assignments(psychologist, count):
+    """Tell the psychologist `count` cases are waiting for their answer, in one
+    text (children/caseload.py). The number, never a child or a case reference."""
+    if psychologist is None or count < 1:
+        return False
+    number = _deliverable(psychologist)
+    if not number:
+        return False
+    return queue_sms(
+        number,
+        sms_catalogue.render("assignment_many", count=f"{count:,}"),
+        "assignment_many",
+        subject=f"caseload:{psychologist.pk}",
+    )
+
+
 def notify_case_answer(req, kind, when=None):
     """Tell the social worker a psychologist answered a request (owner, 28 Oct
     2026): `kind` is "case_declined", "case_accepted" or "case_accepted_booked"
