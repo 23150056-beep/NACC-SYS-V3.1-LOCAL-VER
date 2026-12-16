@@ -106,6 +106,7 @@ def _send_smtp(payload, description):
     Returns True when Gmail accepted it, False otherwise; never raises, like
     the Brevo branch. The calendar invite stays `text/calendar` with its
     METHOD, or Gmail would show a file and not an invitation."""
+    connection = None
     try:
         sender = payload.get("sender") or {}
         name = sender.get("name") or settings.BREVO_SENDER_NAME
@@ -116,6 +117,7 @@ def _send_smtp(payload, description):
             from_email=formataddr((name, gmail_user())),
             to=_recipients(payload),
             connection=get_connection(fail_silently=False))
+        connection = message.connection
         if payload.get("htmlContent"):
             message.attach_alternative(payload["htmlContent"], "text/html")
         for item in payload.get("attachment") or []:
@@ -125,11 +127,21 @@ def _send_smtp(payload, description):
             part.set_param("method", found.group(1) if found else "REQUEST")
             part.add_header("Content-Disposition", "attachment", filename=item["name"])
             message.attach(part)
-        message.send()
-        return True
+        # Open and send apart from closing: once the server has accepted the
+        # message, a failure while the connection shuts is not a failed send,
+        # and reading it as one would mail the same message again by Brevo.
+        connection.open()
+        return connection.send_messages([message]) == 1
     except Exception:                                            # noqa: BLE001
         logger.exception("Gmail %s failed", description)
         return False
+    finally:
+        if connection is not None:
+            try:
+                connection.close()
+            except Exception:                                    # noqa: BLE001
+                logger.warning("Gmail %s: closing the connection failed",
+                               description, exc_info=True)
 
 
 def _post(payload, description):
@@ -137,9 +149,29 @@ def _post(payload, description):
     Brevo. `description` names which mail this is, and exists only for the
     log: more than one kind of message goes through here, and a failure that
     does not say which one leaves whoever is reading the logs looking at the
-    wrong feature."""
+    wrong feature.
+
+    When Gmail is the transport and fails, and a Brevo key is also set, the
+    same message goes through Brevo. Render's free web services block outbound
+    SMTP, so there Gmail can only fail; the fallback keeps sign-in codes
+    arriving. With no Brevo key Gmail's failure stands."""
     if mail_transport() == GMAIL:
-        return _send_smtp(payload, description)
+        if _send_smtp(payload, description):
+            return True
+        if not settings.BREVO_API_KEY:
+            return False
+        logger.warning("Gmail %s failed; sending through Brevo instead", description)
+        # Brevo only sends from an address verified in it, which Gmail's
+        # sender may not be.
+        sender = dict(payload.get("sender") or {})
+        sender["email"] = settings.BREVO_SENDER_EMAIL or sender.get("email")
+        return _send_brevo({**payload, "sender": sender}, description)
+    return _send_brevo(payload, description)
+
+
+def _send_brevo(payload, description):
+    """The Brevo half of `_post`: one HTTPS call, and one retry without the
+    attachment when Brevo rejects a message that carries one."""
     request = _build_request(payload)
     try:
         with urllib.request.urlopen(request, timeout=_TIMEOUT) as response:
@@ -161,8 +193,8 @@ def _post(payload, description):
             # the email itself: the calendar invite is the extra, the message
             # is the point. Once, and without the file.
             logger.warning("Brevo %s: sending again without the attachment", description)
-            return _post({k: v for k, v in payload.items() if k != "attachment"},
-                         description)
+            return _send_brevo({k: v for k, v in payload.items() if k != "attachment"},
+                               description)
         return False
     except urllib.error.URLError:
         logger.exception("Brevo %s failed: could not reach Brevo", description)
@@ -260,6 +292,15 @@ def send_test_email(recipient):
         if ok:
             return True, (f"Gmail accepted a test message from {sender} to "
                           f"{recipient}. Check that inbox, including spam.")
+        if settings.BREVO_API_KEY:
+            brevo_sender = settings.BREVO_SENDER_EMAIL or sender
+            if _send_brevo({**payload, "sender": {**payload["sender"],
+                                                  "email": brevo_sender}},
+                           "test email"):
+                return True, ("Gmail could not be reached; sent through Brevo "
+                              f"instead from {brevo_sender} to {recipient}. "
+                              "On Render's free plan Gmail cannot be used - "
+                              "remove GMAIL_APP_PASSWORD.")
         return False, ("Gmail refused the message. Check GMAIL_USER and "
                        "GMAIL_APP_PASSWORD (an app password, not the account "
                        "password; it needs 2-Step Verification on). The server "

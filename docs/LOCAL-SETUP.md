@@ -244,6 +244,11 @@ spaces Google prints in the password do not matter.
   ..." and its Test button mails you a message. A refusal there is nearly
   always the app password (typed the account's own password, or 2-Step
   Verification is off). The API window has Gmail's own words.
+- **Gmail sending works on the local copy and on a paid Render instance,
+  never on Render's free plan**, which blocks outbound SMTP: there Gmail only
+  times out. If `BREVO_API_KEY` is also set, a message Gmail fails to send goes
+  through Brevo instead (the ISA's Test button says so); on the free plan
+  remove `GMAIL_APP_PASSWORD` and use Brevo alone.
 - **Gmail limits what one account may send** (about 500 messages a day, fewer
   to a brand-new account). It is plenty for sign-in codes and case notices
   for one agency; it is not a mail service for more.

@@ -260,6 +260,16 @@ class CodeVerifyView(generics.GenericAPIView):
         return Response(data, status=status.HTTP_200_OK)
 
 
+def _tell_the_isa(user):
+    """Email the ISA that `user` finished setting up. A mail failure must never
+    fail set-up, whatever it is."""
+    try:
+        from accounts import email_notifications
+        email_notifications.new_signup(user, by=user)
+    except Exception:                                            # noqa: BLE001
+        logger.exception("Could not tell the ISA about a new account")
+
+
 class SetupView(generics.GenericAPIView):
     """Finish a new account: choose the role and give the details, and be let
     in. Takes the ticket the code sign-in handed out."""
@@ -348,6 +358,7 @@ class SetupView(generics.GenericAPIView):
 
         update_last_login(None, user)
         out = _session_for(user)
+        _tell_the_isa(user)
         log_activity(user, ActivityLog.CREATED, ActivityLog.SECURITY,
                      entity_type="User", entity_id=user.pk,
                      entity_label=(f"{user.fullname or user.email} - finished "

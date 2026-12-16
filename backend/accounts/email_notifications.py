@@ -99,14 +99,21 @@ KINDS = (
          "When someone else books, moves or cancels a session for a child in "
          "your records. A psychologist's first session, booked as they accept "
          "the case, comes in the acceptance email instead."),
+    Kind("psychologist_to_verify", Role.ADMINISTRATOR,
+         "A psychologist waits to be verified",
+         "When someone signs up as a psychologist. Social workers cannot send "
+         "them cases until you mark them verified in User Management."),
+    Kind("new_account", Role.ADMINISTRATOR, "Someone new signs up",
+         "When someone signs up with Gmail and finishes setting up as a social "
+         "worker, so you can remove the account if it looks wrong."),
 )
 KIND = {k.key: k for k in KINDS}
 
 
 def kinds_for(user):
     """The catalogue entries this person's role is sent, in the order the
-    profile card shows them. An administrator has none: the ISA's emails were
-    left out on purpose (design note, "Not done, suggested")."""
+    profile card shows them. The ISA has two, about new sign-ups; the RACC
+    Officer has none (design note, "Not done, suggested")."""
     role = getattr(getattr(user, "role", None), "role_name", None)
     return [k for k in KINDS if k.role == role]
 
@@ -1146,3 +1153,46 @@ def case_taken_over(child, previous, *, by):
            paragraphs=[f"{who} reopened case {ref}, a closed case in your records, "
                        "at intake. It is now in their records."],
            button=OPEN_NACC, by=by)
+
+
+# The ISA hears about each self sign-up that finishes setting up, so a stranger
+# who picked a role can be checked or removed without anyone watching the queue.
+_SIGNUP_ROLE_LABEL = {Role.PSYCHOLOGIST: "Psychologist", Role.STAFF: "SW (Staff)"}
+
+
+@_never_raises
+def new_signup(account, *, by=None):
+    """`account` just finished setting up (accounts/code_views.py SetupView).
+    Every active administrator who has not switched it off is told: a
+    psychologist waits to be verified, a social worker is simply new. The
+    button opens User Management on the tile that lists them and signs nobody
+    in. Never for an account the ISA invited, which does not come through
+    set-up."""
+    role = getattr(getattr(account, "role", None), "role_name", None)
+    if role == Role.PSYCHOLOGIST:
+        key, tile = "psychologist_to_verify", "verify"
+        subject = "A psychologist is waiting to be verified"
+        lead = ("Social workers cannot send them cases until you mark them "
+                "verified. Open User Management, choose Needs verifying, and "
+                "press Mark as verified if you know them.")
+    elif role == Role.STAFF:
+        key, tile = "new_account", "new"
+        who = entered_name(account, "a new colleague")
+        subject = f"Someone new signed up: {who}"
+        lead = ("They can use NACC SYS now. If you do not recognise them, open "
+                "User Management and press Remove beside their name - it "
+                "deactivates the account and keeps anything they recorded.")
+    else:
+        return
+    facts = [("Name", entered_name(account, "(no name given)")),
+             ("Gmail address", account.email),
+             ("Role", _SIGNUP_ROLE_LABEL[role]),
+             ("Signed up", when(timezone.now()))]
+    from accounts.models import User
+    admins = User.objects.filter(role__role_name=Role.ADMINISTRATOR,
+                                 status=User.ACTIVE).select_related("role")
+    for isa in admins:
+        notify(key, isa, subject=subject, heading=subject,
+               paragraphs=[lead], facts=facts,
+               button=("Open User Management", f"/users?tile={tile}"),
+               by=by or account)

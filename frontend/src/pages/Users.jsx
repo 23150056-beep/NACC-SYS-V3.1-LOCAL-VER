@@ -292,6 +292,19 @@ export default function Users() {
    * the address with them: two effects each rewriting the address from the one
    * they read would put back what the other removed. */
   useOpenFromLink('new', '1', () => openCreate(), !!form, ['edit', 'reset']);
+  /* `?tile=verify` and `?tile=new` come from the ISA's sign-up emails: the
+   * strip's own "Needs verifying" and "New this week" tiles, pressed. Used up
+   * like the others; any other value is cleared without a word. */
+  useOpenFromLink('tile', 'verify', () => { setTile('verify'); setQ(''); setRoleFilter(''); });
+  useOpenFromLink('tile', 'new', () => { setTile('new'); setQ(''); setRoleFilter(''); });
+  const tileParam = searchParams.get('tile');
+  useEffect(() => {
+    if (tileParam === null || tileParam === 'verify' || tileParam === 'new') return;
+    const next = new URLSearchParams(searchParams);
+    next.delete('tile');
+    setSearchParams(next, { replace: true });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tileParam]);
   const editParam = searchParams.get('edit');
   const handledEdit = useRef(null);
   useEffect(() => {

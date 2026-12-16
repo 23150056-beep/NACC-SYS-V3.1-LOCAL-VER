@@ -88,7 +88,7 @@ class GmailSmtpTest(TestCase):
         self.assertEqual(mail.outbox[0].body, "Hello")
 
     def test_a_refusal_returns_false_and_never_raises(self):
-        with mock.patch("django.core.mail.message.EmailMessage.send",
+        with mock.patch("django.core.mail.backends.locmem.EmailBackend.send_messages",
                         side_effect=OSError("smtp down")):
             self.assertFalse(notifications._post(payload(), "test"))
 
@@ -105,7 +105,7 @@ class GmailSmtpTest(TestCase):
         self.assertEqual(mail.outbox[0].to, ["isa@gmail.com"])
 
     def test_a_failed_test_email_points_at_the_app_password(self):
-        with mock.patch("django.core.mail.message.EmailMessage.send", side_effect=OSError):
+        with mock.patch("django.core.mail.backends.locmem.EmailBackend.send_messages", side_effect=OSError):
             ok, detail = notifications.send_test_email("isa@gmail.com")
         self.assertFalse(ok)
         self.assertIn("GMAIL_APP_PASSWORD", detail)
@@ -165,3 +165,77 @@ class LoginCodeMailTest(TestCase):
         self.assertTrue(notifications.send_login_code("a@gmail.com", "654321", "signin"))
         self.assertEqual(mail.outbox[0].subject, "Your NACC SYS code: 654321")
         self.assertEqual(mail.outbox[0].to, ["a@gmail.com"])
+
+
+BOTH = dict(GMAIL, BREVO_API_KEY="brevo-key", BREVO_SENDER_EMAIL="verified@brevo.example")
+
+
+class GmailFallsBackToBrevoTest(TestCase):
+    """Render's free plan blocks SMTP, so Gmail can only fail there; with a
+    Brevo key set the same message goes through Brevo (notifications._post)."""
+
+    def test_gmail_failing_with_brevo_set_sends_once_through_brevo(self):
+        with override_settings(**BOTH), \
+                mock.patch.object(notifications, "_send_smtp", return_value=False) as smtp, \
+                mock.patch.object(notifications, "_send_brevo", return_value=True) as brevo, \
+                self.assertLogs("children.notifications", "WARNING") as logged:
+            self.assertTrue(notifications._post(payload(), "sign-in code"))
+        smtp.assert_called_once()
+        brevo.assert_called_once()
+        sent = brevo.call_args.args[0]
+        self.assertEqual(sent["subject"], payload()["subject"])
+        self.assertEqual(sent["sender"]["email"], "verified@brevo.example")
+        self.assertIn("Gmail sign-in code failed; sending through Brevo instead",
+                      logged.output[0])
+
+    def test_a_failed_close_after_delivery_is_not_sent_again_by_brevo(self):
+        import socket
+        smtp = mock.MagicMock()
+        smtp.sendmail.return_value = {}
+        smtp.quit.side_effect = socket.timeout("closing")
+        with override_settings(**BOTH, EMAIL_BACKEND="django.core.mail.backends.smtp.EmailBackend"), \
+                mock.patch("smtplib.SMTP", return_value=smtp), \
+                mock.patch.object(notifications, "_send_brevo") as brevo:
+            self.assertTrue(notifications._post(payload(), "sign-in code"))
+        smtp.sendmail.assert_called_once()
+        brevo.assert_not_called()
+
+    def test_gmail_failing_with_no_brevo_key_is_false_and_brevo_is_not_called(self):
+        with override_settings(**GMAIL), \
+                mock.patch.object(notifications, "_send_smtp", return_value=False), \
+                mock.patch.object(notifications, "_send_brevo") as brevo:
+            self.assertFalse(notifications._post(payload(), "t"))
+        brevo.assert_not_called()
+
+    def test_gmail_succeeding_never_calls_brevo(self):
+        with override_settings(**BOTH), \
+                mock.patch.object(notifications, "_send_smtp", return_value=True), \
+                mock.patch.object(notifications, "_send_brevo") as brevo:
+            self.assertTrue(notifications._post(payload(), "t"))
+        brevo.assert_not_called()
+
+    def test_the_fallback_reaches_the_brevo_endpoint_with_the_message(self):
+        with override_settings(**BOTH), \
+                mock.patch.object(notifications, "_send_smtp", return_value=False), \
+                mock.patch("urllib.request.urlopen") as opened:
+            opened.return_value.__enter__.return_value.status = 201
+            self.assertTrue(notifications._post(payload(), "t"))
+        opened.assert_called_once()
+
+    def test_a_test_email_that_gmail_fails_but_brevo_sends_says_so(self):
+        with override_settings(**BOTH), \
+                mock.patch.object(notifications, "_send_smtp", return_value=False), \
+                mock.patch.object(notifications, "_send_brevo", return_value=True):
+            ok, detail = notifications.send_test_email("isa@gmail.com")
+        self.assertTrue(ok)
+        self.assertIn("Gmail could not be reached; sent through Brevo instead", detail)
+        self.assertIn("remove GMAIL_APP_PASSWORD", detail)
+
+    def test_a_test_email_that_both_fail_keeps_the_gmail_advice(self):
+        with override_settings(**BOTH), \
+                mock.patch.object(notifications, "_send_smtp", return_value=False), \
+                mock.patch.object(notifications, "_send_brevo", return_value=False):
+            ok, detail = notifications.send_test_email("isa@gmail.com")
+        self.assertFalse(ok)
+        self.assertIn("GMAIL_APP_PASSWORD", detail)
+        self.assertNotIn("sent through Brevo", detail)

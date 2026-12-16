@@ -806,6 +806,13 @@ no password, no approval queue for new people.** The flow:
   converts Brevo's payload; the calendar invite keeps `text/calendar` with its
   METHOD. Empty under `manage.py test`. The console's email row and the
   Settings test say which transport. docs/LOCAL-SETUP.md has the steps.
+  Gmail sending works on the local copy and on a paid Render instance, never
+  on Render's free plan, which blocks outbound SMTP (since 26 Sep 2025); when
+  Gmail fails and `BREVO_API_KEY` is set, `_post` logs a warning and sends the
+  same message through Brevo (`_send_brevo`, from `BREVO_SENDER_EMAIL`), and
+  the Test button says "Gmail could not be reached; sent through Brevo
+  instead". With no Brevo key Gmail's failure stands. Design:
+  `docs/superpowers/specs/2026-12-16-isa-alerts-and-mail-fallback-design.md`.
 - **A SETUP account must never read as staff.** It has no role, so every role
   filter drops it; `status=User.ACTIVE` filters drop it too. Check a new list of
   people the same way.
@@ -2716,8 +2723,13 @@ the psychologist asked to take a child. Design and what was settled in review:
   `case_request`, `request_withdrawn`, `my_calendar`; SW `case_accepted`,
   `case_declined`, `records_transferred` (Transfer records only, from the
   console or the casework desk, not a single Social Worker pick),
-  `case_taken_over`, `child_sessions`. The ISA and the RACC Officer get none
-  yet; the design note lists the suggested ones. **A key is never
+  `case_taken_over`, `child_sessions`; ISA `psychologist_to_verify` and
+  `new_account` (16 Dec 2026, fired from `SetupView` through
+  `email_notifications.new_signup` when a self sign-up finishes set-up, to
+  every active Administrator who has not switched it off; the button opens
+  `/users?tile=verify` or `?tile=new`, which Users.jsx turns into the strip's
+  tile; an invited account never sends one). The RACC Officer gets none yet;
+  the design note lists the suggested ones. **A key is never
   renamed**: opt-outs are stored by key, and the test pins the list.
 - **Fired from the domain functions, never from `log_activity`.** The bell
   addresses lines to the psychologist even for their own actions and every
