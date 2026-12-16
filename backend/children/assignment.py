@@ -61,7 +61,7 @@ def _record_holder(req):
     return req.child.social_worker or req.requested_by
 
 
-def request_assignment(child, psychologist, *, by, carry_history=None):
+def request_assignment(child, psychologist, *, by, carry_history=None, quiet=False):
     """Ask `psychologist` to take `child`, and tell them.
 
     Returns the open request, or None when there is nothing to ask: the
@@ -71,6 +71,11 @@ def request_assignment(child, psychologist, *, by, carry_history=None):
 
     `carry_history` None means "not said": a new request carries the history
     (the model's default), and an open one keeps the choice it was made with.
+
+    `quiet` leaves out this child's own email and text. Moving a whole caseload
+    (children/caseload.py) asks about many children at once and sends the
+    psychologist one email and one text for all of them; everything else here
+    - the activity line, withdrawing another open request - is unchanged.
     """
     if psychologist.pk == child.assigned_psychologist_id:
         withdraw_pending(child, by=by)
@@ -92,8 +97,9 @@ def request_assignment(child, psychologist, *, by, carry_history=None):
     _log(by, ActivityLog.REQUESTED, req, psychologist)
     # An email and a text, each saying there is a question to answer. Neither
     # carries the child's name.
-    email_notifications.case_request(child, psychologist, by=by)
-    notify_new_assignment(child, psychologist)
+    if not quiet:
+        email_notifications.case_request(child, psychologist, by=by)
+        notify_new_assignment(child, psychologist)
     return req
 
 

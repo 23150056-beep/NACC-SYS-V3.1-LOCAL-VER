@@ -1609,6 +1609,16 @@
   "sw_other": "invalid",
   "sw_own": "invalid"
  },
+ "POST api/children/reassign-psychologist/": {
+  "anonymous": "refused",
+  "isa": "invalid",
+  "norole": "refused",
+  "officer": "invalid",
+  "probe": "refused",
+  "psy": "refused",
+  "sw_other": "refused",
+  "sw_own": "refused"
+ },
  "POST api/children/transfer/": {
   "anonymous": "refused",
   "isa": "invalid",

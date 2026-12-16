@@ -5,6 +5,7 @@ import {
   CardSkeleton, DeskHeader, NeedsYouNow, Workload, useOverview,
 } from './consoleParts';
 import { TransferDrawer, useTransferDone } from './TransferDrawer';
+import { PsychCaseloadDrawer, usePsychCaseloadDone } from './PsychCaseloadDrawer';
 
 /* The RACC Officer's casework desk, at the top of their Dashboard (and the
  * part of the ISA's console that is about records, drawn alone).
@@ -36,9 +37,15 @@ const GROUPS = [
 ];
 
 // The one thing the Officer does here rather than reads: move records from one
-// social worker to another. The drawer is the ISA's too (TransferDrawer.jsx).
+// social worker to another, or ask a psychologist to take another's children. The drawer is the ISA's too (TransferDrawer.jsx).
 function DeskActions({ narrow, onChanged }) {
   const [open, setOpen] = useState(false);
+  const [caseload, setCaseload] = useState(false);
+  const caseloadDone = usePsychCaseloadDone(onChanged);
+  const asked = async (done) => {
+    setCaseload(false);
+    await caseloadDone(done);
+  };
   const transferDone = useTransferDone(onChanged);
   const moved = async (done, fromName) => {
     setOpen(false);
@@ -52,9 +59,13 @@ function DeskActions({ narrow, onChanged }) {
           <Button size="sm" variant="secondary" iconLeft={<Icon name="arrow-right-left" size={15} />} onClick={() => setOpen(true)}>
             Transfer records
           </Button>
+          <Button size="sm" variant="secondary" iconLeft={<Icon name="users" size={15} />} onClick={() => setCaseload(true)}>
+            Move a psychologist&apos;s children
+          </Button>
         </div>
       </div>
       {open && <TransferDrawer onClose={() => setOpen(false)} onMoved={moved} />}
+      {caseload && <PsychCaseloadDrawer onClose={() => setCaseload(false)} onAsked={asked} />}
     </>
   );
 }

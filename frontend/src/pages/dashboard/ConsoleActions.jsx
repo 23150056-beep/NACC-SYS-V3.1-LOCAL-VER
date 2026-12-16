@@ -14,11 +14,12 @@ import { smsTestConfirm } from '../../utils/smsTestConfirm';
 import { useSingleFlight } from '../../utils/singleFlight';
 import { plural } from './consoleParts';
 import { TransferDrawer, useTransferDone } from './TransferDrawer';
+import { PsychCaseloadDrawer, usePsychCaseloadDone } from './PsychCaseloadDrawer';
 
 /* The footer of the ISA's admin console: everything an administrator does
  * rather than reads, grouped under the queues it acts on.
  *
- *   Accounts  Add user · Reset a password · Transfer records
+ *   Accounts  Add user · Reset a password · Transfer records · Move a psychologist's children
  *   System    Send test text · Assistant on/off · Agency details · Settings
  *
  * Four of them go to another page (Add user, Agency details,
@@ -258,6 +259,12 @@ export default function ConsoleActions({ narrow, assistant, onChanged }) {
     await transferDone(done, fromName);
   };
 
+  const caseloadDone = usePsychCaseloadDone(onChanged);
+  const asked = async (done) => {
+    setPanel(null);
+    await caseloadDone(done);
+  };
+
   const groups = [
     {
       label: 'Accounts',
@@ -265,6 +272,7 @@ export default function ConsoleActions({ narrow, assistant, onChanged }) {
         { key: 'add', label: 'Add user', icon: 'user-plus', run: () => navigate('/users?new=1') },
         { key: 'reset', label: 'Reset a password', icon: 'key-round', run: () => setPanel('reset') },
         { key: 'transfer', label: 'Transfer records', icon: 'arrow-right-left', run: () => setPanel('transfer') },
+        { key: 'caseload', label: "Move a psychologist's children", icon: 'users', run: () => setPanel('caseload') },
       ],
     },
     {
@@ -318,6 +326,7 @@ export default function ConsoleActions({ narrow, assistant, onChanged }) {
       </div>
       {panel === 'reset' && <ResetPicker onClose={() => setPanel(null)} />}
       {panel === 'transfer' && <TransferDrawer onClose={() => setPanel(null)} onMoved={moved} />}
+      {panel === 'caseload' && <PsychCaseloadDrawer onClose={() => setPanel(null)} onAsked={asked} />}
     </>
   );
 }

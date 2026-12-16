@@ -798,6 +798,33 @@ def case_request(child, psychologist, *, by):
 
 
 @_never_raises
+def cases_request_many(psychologist, count, *, by):
+    """A psychologist is asked to take several cases at once (children/caseload.py,
+    the ISA or the RACC Officer moving a caseload). One email for all of them,
+    under the same switch as `case_request` ("case_request"): the count and who
+    asked, never a case reference list and never a child."""
+    if psychologist is None or psychologist.pk == by.pk or count < 1:
+        return
+    who = entered_name(by, "A colleague")
+    role = _ASKER_ROLE.get(getattr(getattr(by, "role", None), "role_name", None))
+    asker = f"{who}, {role}," if role else who
+    name = entered_name(psychologist)
+    subject = f"{count:,} cases are waiting for your answer"
+    notify("case_request", psychologist, subject=subject, heading=subject,
+           preview=f"{count:,} cases are waiting for you to accept or decline.",
+           chip="Action needed",
+           greeting=f"Hello {name}," if name else None,
+           paragraphs=[f"{asker} asked you to take {count:,} cases. Each one joins "
+                       "your records only once you accept it."],
+           facts=[("Cases", f"{count:,}"), ("Asked by", who), ("Asked on", when(timezone.now()))],
+           steps=["Open NACC SYS and sign in.",
+                  'Find the cases under "Waiting for your answer" at the top of your '
+                  "Dashboard.",
+                  "Accept each one, or decline it with a reason for the social worker."],
+           button=("Review the requests", "/"), by=by)
+
+
+@_never_raises
 def request_withdrawn(psychologist, child_or_ref, *, by):
     """The question put to a psychologist has gone: withdrawn, or taken out with
     a duplicate record. `child_or_ref` is a Child or a case reference already

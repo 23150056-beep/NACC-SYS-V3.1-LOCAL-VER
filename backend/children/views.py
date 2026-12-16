@@ -16,7 +16,7 @@ from accounts.permissions import ChildRecordAccess
 from accounts.scoping import role_of, scope_to_visible, visible_pre_assessments
 from activity.models import ActivityLog
 from activity.services import log_activity
-from children import assignment, custodian, duplicates, termination, transfer
+from children import assignment, caseload, custodian, duplicates, termination, transfer
 from children.lifecycle import CHILD_LIFECYCLE, LOST_RACE
 from children.models import AssignmentRequest, Child, TerminationRecord
 from children.serializers import ChildSerializer
@@ -57,7 +57,8 @@ class ChildViewSet(viewsets.ModelViewSet):
         # psychologist), enforced in the action body - RecordsAccess would
         # block psychologists.
         if self.action in ("terminate", "presence", "reopen",
-                           "closure_reasons", "remove_duplicate", "exported", "transfer_records"):
+                           "closure_reasons", "remove_duplicate", "exported", "transfer_records",
+                           "reassign_psychologist"):
             return [IsAuthenticated()]
         return super().get_permissions()
 
@@ -427,6 +428,29 @@ class ChildViewSet(viewsets.ModelViewSet):
         try:
             done = transfer.move(request.user, *transfer.parse(request.data))
         except transfer.Refused as refusal:
+            return Response(refusal.body, status=refusal.status)
+        return Response(done)
+
+    @action(detail=False, methods=["post"], url_path="reassign-psychologist")
+    def reassign_psychologist(self, request):
+        """The ISA or the RACC Officer asks one psychologist to take another's
+        children, many at a time (children/caseload.py has the rules).
+
+        Body: from_psychologist, to_psychologist (account ids), children (the
+        ids, 1 to 1,000) and carry_history (optional, default true). It only
+        ASKS: each child joins the new psychologist's records when they accept.
+        400 for a malformed request or a psychologist who cannot be asked, 409
+        - with the case numbers - when a child on the list is no longer the
+        first psychologist's active child; nobody is asked then. 200 gives how
+        many were asked, how many were already waiting and the psychologist.
+
+        The role is checked before the body is read."""
+        if role_of(request) not in capabilities.OVERSEES_CASEWORK:
+            return Response({"detail": "Only the RACC Officer or the ISA (Administrator) can move a psychologist's children."},
+                            status=status.HTTP_403_FORBIDDEN)
+        try:
+            done = caseload.ask(request.user, *caseload.parse(request.data))
+        except caseload.Refused as refusal:
             return Response(refusal.body, status=refusal.status)
         return Response(done)
 

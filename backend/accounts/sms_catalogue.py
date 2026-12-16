@@ -110,6 +110,15 @@ ENTRIES = {e.key: e for e in [
         NORMAL, STAFF,
         samples={"case_ref": "C-99999"},
         rules=[Rule(1, 3600, BY_NUMBER_SUBJECT)]),
+    # Several cases asked of one psychologist at once (a whole caseload moved by
+    # the ISA or the RACC Officer): one text for the lot, never a text a child.
+    Entry(
+        "assignment_many",
+        "NACC RACCO I: {count} cases are waiting for you to accept or decline. "
+        "Sign in to answer.",
+        NORMAL, STAFF,
+        samples={"count": "1,000"},
+        rules=[Rule(1, 3600, BY_NUMBER)]),
     # The psychologist's answer, told to the social worker whose record it is
     # (owner, 28 Oct 2026). No child, no psychologist, no reason: a text sits on
     # a lock screen, and the reason is read on the record behind the sign-in.
