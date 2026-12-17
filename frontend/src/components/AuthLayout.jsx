@@ -1,13 +1,11 @@
 import { useEffect } from 'react';
 import { Link } from 'react-router-dom';
 
-/* The shell both Login and Signup sit in.
+/* The shell the Login page sits in (/signup now redirects to /login).
  *
- * Extracted rather than duplicated: the two pages are reached one after the
- * other, so any drift between them — a different card width, a heavier
- * shadow, the seal a few pixels off — reads as the second page belonging to a
- * different system. Sharing the frame means only the form differs, which is
- * the only thing that should.
+ * Kept apart from the form so the frame stays one thing: a different card
+ * width, a heavier shadow or the seal a few pixels off reads as a page
+ * belonging to a different system, and only the form should change.
  *
  * Sizing is deliberately NOT inline. Everything vertical scales with the
  * viewport height and the card is capped at the window (see .racco-auth-* in

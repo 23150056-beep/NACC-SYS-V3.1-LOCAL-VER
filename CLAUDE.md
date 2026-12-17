@@ -671,10 +671,30 @@ Rebuilt 16 Dec 2026 (owner's request; design
 no password, no approval queue for new people.** The flow:
 
 ```
-/signup  email -> code -> "Account created. Sign in to finish setting up."
-/login   email -> code -> (new account) pick role + details -> in
-                       -> (set-up account) straight in
+/login   email -> code -> (no account yet) pick role + details -> in
+                       -> (set-up account) pick role + details -> in
+                       -> (active account) straight in
+/signup  redirects to /login, keeping ?email=
 ```
+
+- **One door since 17 Dec 2026** (owner; design
+  `docs/superpowers/specs/2026-12-17-one-door-sign-in-design.md`). People
+  typed a new address into the sign-in form, were mailed nothing (no account)
+  and read it as a broken email. Now `code/request/` mails a SIGNIN code to a
+  mailable account and a SIGNUP code to a Gmail address no row uses (unless
+  `queue_is_full`); any existing row it cannot serve (administrator,
+  archived, pending) and a non-Gmail address with no account get nothing.
+  Every branch answers the same 202 sentence, and each "not mailed" branch
+  writes one INFO line saying why. `code/verify/` checks a SIGNUP code only
+  when no row at all uses the key, and creates the SETUP account through
+  `_create_setup_account` (shared with `signup/confirm/`), answering
+  `setup_required` with no token. The request door charges `register_resend`,
+  not `register_attempt`. `signup/start/` and `signup/confirm/` stay for
+  compatibility; the route table did not change. The screen: "Sign in or
+  create your account", "Email me a code", "We emailed a 6-digit code to
+  <address>" with Change, a "Didn't get it?" list, and the ISA's quiet
+  "Administrator? Sign in with password". `Signup.jsx` is gone.
+  `accounts/tests/test_one_door.py`.
 
 - **One account per inbox** (`accounts/gmail.py`, `User.email_key`, unique).
   `j.doe@gmail.com`, `jdoe@gmail.com`, `jdoe+x@googlemail.com` are one account:

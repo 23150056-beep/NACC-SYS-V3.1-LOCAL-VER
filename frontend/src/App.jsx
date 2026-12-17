@@ -31,7 +31,6 @@ const PreAssessment = lazy(() => import('./pages/PreAssessment'));
 const Schedule = lazy(() => import('./pages/Schedule'));
 const Survey = lazy(() => import('./pages/Survey'));
 const AuditTrail = lazy(() => import('./pages/AuditTrail'));
-const Signup = lazy(() => import('./pages/Signup'));
 
 function RouteLoading() {
   return (
@@ -82,6 +81,12 @@ function Shell({ children }) {
   );
 }
 
+function SignupRedirect() {
+  const { search } = useLocation();
+  const email = new URLSearchParams(search).get('email');
+  return <Navigate to={email ? `/login?email=${encodeURIComponent(email)}` : '/login'} replace />;
+}
+
 export default function App() {
   return (
     <AuthProvider>
@@ -99,9 +104,9 @@ export default function App() {
           <Suspense fallback={<RouteLoading />}>
           <Routes>
           <Route path="/login" element={<Login />} />
-          {/* Open, like /login: someone without an account has to be able
-              to reach it. It creates an account that still has to be set up. */}
-          <Route path="/signup" element={<Signup />} />
+          {/* One door: old sign-up links and bookmarks land on /login,
+              keeping ?email= so the address is not retyped. */}
+          <Route path="/signup" element={<SignupRedirect />} />
           {/* Public, token-gated child opinionnaire (opened via QR code). */}
           <Route path="/survey/:token" element={<Survey />} />
           <Route path="/" element={<ProtectedRoute><Shell><Dashboard /></Shell></ProtectedRoute>} />

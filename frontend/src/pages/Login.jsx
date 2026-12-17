@@ -6,7 +6,7 @@ import { firstError } from '../utils/errors';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { Button, FormField, Input, PasswordInput, Alert, Icon } from '../ui';
-import AuthLayout, { AuthLink } from '../components/AuthLayout';
+import AuthLayout from '../components/AuthLayout';
 import PasswordChangeGate from '../components/PasswordChangeGate';
 import CodeEntry from '../components/auth/CodeEntry';
 import StepIndicator from '../components/auth/StepIndicator';
@@ -130,7 +130,7 @@ export default function Login() {
     try {
       const data = await requestSignInCode(email.trim());
       // The answer is the same for every address, so it is shown as given.
-      setNote(data?.detail || 'If that address has an account, a sign-in code is on its way to it.');
+      setNote(data?.detail || 'If this address can use NACC SYS, a code is on its way. Check your inbox (and Spam).');
       setCode('');
       startWait();
       setView('code');
@@ -224,7 +224,7 @@ export default function Login() {
   }
 
   const heading = {
-    email: 'Log in to your account',
+    email: 'Sign in or create your account',
     code: 'Enter your code',
     setup: 'Set up your account',
     password: 'Sign in with a password',
@@ -232,7 +232,7 @@ export default function Login() {
   }[view];
 
   const subheading = {
-    email: 'We will email a 6-digit code to your Gmail.',
+    email: 'We will email a 6-digit code to your Gmail. No password needed.',
     code: 'Check your Gmail inbox (and Spam).',
     setup: 'Choose your role and add your details. You only do this once.',
     help: 'Password resets are handled by your administrator.',
@@ -247,7 +247,7 @@ export default function Login() {
     ? (
       <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)' }}>
         <div style={{ gridArea: '1 / 1', visibility: busy ? 'hidden' : 'visible' }}>
-          No account yet? <AuthLink to="/signup">Sign up with Gmail</AuthLink>
+          New to NACC SYS? Use the same button - you set up your account after the code.
         </div>
         <div role="status" aria-live="polite" style={{ gridArea: '1 / 1', alignSelf: 'start' }}>
           {busy && <SlowSignIn />}
@@ -256,12 +256,6 @@ export default function Login() {
     )
     : (
       <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 8 }}>
-        {view === 'code' && (
-          <div>
-            No code? A new address has to sign up first.{' '}
-            <AuthLink to="/signup">Sign up with Gmail</AuthLink>
-          </div>
-        )}
         <button type="button"
                 onClick={() => { setTicket(null); setCode(''); setError(''); setView('email'); }}
                 style={linkButtonStyle}>
@@ -285,21 +279,22 @@ export default function Login() {
           {errorBox}
           <form onSubmit={submitEmail} className="racco-auth-stack"
                 style={{ display: 'flex', flexDirection: 'column' }}>
-            <FormField label="Gmail address">
+            <FormField label="Your Gmail address"
+                       hint="Gmail addresses only. Anyone else is added by the ISA.">
               <Input type="email" value={email} onChange={(e) => setEmail(e.target.value)}
                      placeholder="name@gmail.com" leading={<Icon name="mail" size={16} />}
-                     autoComplete="username" required />
+                     autoComplete="username" autoFocus required />
             </FormField>
             <Button type="submit" variant="primary" size="lg" fullWidth
                     style={{ height: 'clamp(42px, 5.8vh, 50px)' }}
                     disabled={busy || !email.trim()}
                     iconRight={busy ? null : <Icon name="arrow-right" size={18} />}>
-              {busy ? 'Sending code…' : 'Send code'}
+              {busy ? 'Sending code…' : 'Email me a code'}
             </Button>
           </form>
           <button type="button" onClick={() => { setError(''); setView('password'); }}
                   style={{ ...linkButtonStyle, alignSelf: 'center' }}>
-            ISA or older account? Sign in with a password
+            Administrator? Sign in with password
           </button>
         </div>
       )}
@@ -312,7 +307,7 @@ export default function Login() {
             busy={busy} error={error} wait={wait} resending={resending} note={note}
             onResend={() => sendCode(true)}
             onChangeEmail={() => { setCode(''); setError(''); setNote(''); setView('email'); }}
-            submitLabel="Sign in" busyLabel="Checking…"
+            submitLabel="Continue" busyLabel="Checking…"
           />
           {busy && <div role="status" aria-live="polite" style={{ fontSize: 13, color: 'var(--text-muted)' }}><SlowSignIn /></div>}
         </div>
