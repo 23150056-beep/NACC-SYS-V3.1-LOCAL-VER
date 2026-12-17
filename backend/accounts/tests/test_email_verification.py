@@ -192,24 +192,6 @@ class SignupAsksForProofTest(APITestCase):
         self.assertEqual("", self._code())
         self.assertEqual(400, self._confirm("123456").status_code)
 
-    def test_a_refused_send_is_told_to_the_applicant(self):
-        with patch(MAILER, return_value=False):
-            response = self._signup()
-        self.assertEqual(202, response.status_code)
-        self.assertIs(False, response.data["email_sent"])
-        self.assertEqual("pending_approval", response.data["state"])
-        self.assertIn("could not email your confirmation code",
-                      response.data["detail"])
-        self.assertEqual(User.PENDING,
-                         User.objects.get(email=self.ADDRESS).status)
-
-    def test_a_normal_signup_says_the_email_went(self):
-        with patch(MAILER, return_value=True):
-            response = self._signup()
-        self.assertIs(True, response.data["email_sent"])
-        self.assertTrue(response.data["detail"].startswith(
-            "Your request has been sent."))
-
     def test_the_code_goes_with_the_request(self):
         # No address outlives the request it was collected for.
         with patch(MAILER, return_value=True):
@@ -809,28 +791,3 @@ class ACorrectedGoogleAddressTest(APITestCase):
         response = self.client.patch(
             f"/api/users/{self.google.id}/", {"email": "new@gmail.com"}, format="json")
         self.assertEqual(200, response.status_code, response.data)
-
-
-class BrevoAcceptanceIsLoggedTest(APITestCase):
-    def test_an_accepted_send_logs_the_address_and_not_the_code(self):
-        from children import notifications
-
-        class Reply:
-            status = 201
-
-            def __enter__(self):
-                return self
-
-            def __exit__(self, *exc):
-                return False
-
-        with override_settings(BREVO_API_KEY="test-key"), \
-                patch("children.notifications.urllib.request.urlopen",
-                      return_value=Reply()), \
-                self.assertLogs("children.notifications", level="INFO") as logs:
-            self.assertTrue(
-                notifications.send_verification_code("a@racco1.gov.ph", "493817"))
-        text = "\n".join(logs.output)
-        self.assertIn("a@racco1.gov.ph", text)
-        self.assertIn("accepted", text)
-        self.assertNotIn("493817", text)

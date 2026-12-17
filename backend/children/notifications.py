@@ -402,8 +402,4 @@ def send_verification_code(email, code):
             "this message.</p>"
         ),
     }
-    accepted = _post(payload, "sign-up verification code")
-    if accepted:
-        # The address only, never the code.
-        logger.info("Brevo sign-up verification code accepted for %s", email)
-    return accepted
+    return _post(payload, "sign-up verification code")
