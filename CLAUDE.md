@@ -2589,6 +2589,13 @@ and census stay underneath, as they were.
   until it is run again; one that could not run, a timeout or a 403, proves
   nothing and leaves the row alone. A Test button is `aria-disabled` while it
   runs, never `disabled`, or the keyboard focus falls to the top of the page.
+- **The email row counts the last 24 hours** from `accounts.EmailDelivery`
+  (one row per `children.notifications._post` outcome: Gmail sent, Brevo sent,
+  fell back to Brevo, failed). It stores NO address, subject, text or code,
+  only the kind of message, transport and outcome, and is pruned at 30 days
+  with the send records. Amber when any fell back or failed, red when every
+  send failed; no sends, no count. Each outcome and each sign-up or sign-in
+  request that mails nothing also writes one server log line saying why.
 - **Workload** lists a deactivated psychologist or social worker for as long as
   active children are still assigned to them, marked "(inactive)" in amber, so
   the "children in care" total counts everyone the records say is in care. Both

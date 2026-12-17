@@ -888,7 +888,7 @@ class QueueTest(MailBase):
             self.assertEqual(1, len(callbacks))
             callbacks[0]()
         thread.assert_called_once_with(
-            target=notifications._post, args=(self.PAYLOAD, "case_request email"),
+            target=notifications._post_and_close, args=(self.PAYLOAD, "case_request email"),
             name=email_notifications._THREAD_NAME, daemon=True)
         thread.return_value.start.assert_called_once_with()
 
@@ -923,7 +923,7 @@ class QueueTest(MailBase):
                 self._ask(self.psy)
         thread.assert_called_once()
         payload, description = thread.call_args.kwargs["args"]
-        self.assertIs(notifications._post, thread.call_args.kwargs["target"])
+        self.assertIs(notifications._post_and_close, thread.call_args.kwargs["target"])
         self.assertEqual("case_request email", description)
         self.assertEqual("psy@t.ph", payload["to"][0]["email"])
 

@@ -129,13 +129,19 @@ class SignupStartView(generics.GenericAPIView):
         ip = client_ip(request)
         try:
             signup_cleanup.prune_if_due()
-            if not signup_limit.ip_is_throttled(ip):
+            if signup_limit.ip_is_throttled(ip):
+                logger.info("Sign-up for %s not mailed: too many sign-ups from this IP", key)
+            else:
                 # Charged whatever happens behind it: counting only the mails
                 # that went out would let a caller read from their own inbox
                 # how fast the budget ran out, and so whether an address is taken.
                 signup_limit.register_attempt(ip)
-                if (not signup_limit.queue_is_full()
-                        and not User.objects.filter(email_key=key).exists()):
+                if signup_limit.queue_is_full():
+                    logger.info("Sign-up for %s not mailed: the sign-up queue is full", key)
+                elif User.objects.filter(email_key=key).exists():
+                    logger.info("Sign-up for %s not mailed: an account already "
+                                "uses this address", key)
+                else:
                     # Mailed to the address as typed, which Gmail delivers to
                     # the same inbox as the normalised one; the account keeps
                     # the typed form.
@@ -203,12 +209,20 @@ class CodeRequestView(generics.GenericAPIView):
         ip = client_ip(request)
         try:
             signup_cleanup.prune_if_due()
-            if not signup_limit.resend_is_throttled(ip):
+            if signup_limit.resend_is_throttled(ip):
+                logger.info("Sign-in code for %s not mailed: too many requests from this IP",
+                            key)
+            else:
                 signup_limit.register_resend(ip)
                 locked, _retry = is_locked(key or "", ip)
                 user = None if locked else _signin_user(key)
                 if user is not None:
                     email_codes.issue(user.email, key, EmailCode.SIGNIN, background=True)
+                elif locked:
+                    logger.info("Sign-in code for %s not mailed: sign-in is locked", key)
+                else:
+                    logger.info("Sign-in code for %s not mailed: no account that "
+                                "can sign in by code (none, administrator or archived)", key)
         except DatabaseError:
             logger.exception("Could not send a sign-in code")
         return Response({"detail": CODE_SENT}, status=status.HTTP_202_ACCEPTED)

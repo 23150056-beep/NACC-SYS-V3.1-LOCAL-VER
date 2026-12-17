@@ -721,3 +721,23 @@ class SelfSignupColumnDefaultTest(TestCase):
         field = User._meta.get_field("self_signup")
         self.assertIsNotNone(field.db_default)
         self.assertIs(field.db_default, False)
+
+
+class NotMailedLogTest(Base):
+    """A sign-up that mails nothing says why in the server log, and the answer
+    a stranger gets is the same bytes either way."""
+
+    def test_a_taken_address_is_logged_and_answers_like_a_free_one(self):
+        self.person("alreadytaken@gmail.com", Role.STAFF)
+        with self.assertLogs("accounts.code_views", level="INFO") as logs:
+            taken = self.start("alreadytaken@gmail.com")
+        self.assertIn("not mailed: an account already uses this address", "\n".join(logs.output))
+        free = self.start("freeaddress@gmail.com")
+        self.assertEqual(taken.status_code, free.status_code)
+        self.assertEqual(taken.content, free.content)
+        self.assertEqual(len(self.mail.sent), 1)
+
+    def test_a_sign_in_for_no_account_is_logged(self):
+        with self.assertLogs("accounts.code_views", level="INFO") as logs:
+            self.request_code("nobody@gmail.com")
+        self.assertIn("not mailed", "\n".join(logs.output))

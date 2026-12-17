@@ -52,6 +52,7 @@ from django.db import IntegrityError, transaction
 from django.db.models import Count, Q
 from django.utils import timezone
 
+from accounts import email_delivery
 from accounts.display import display_name, entered_name, one_line
 from accounts.models import EmailOptOut, EmailSendRecord, Role
 from activity.models import ActivityLog
@@ -477,7 +478,7 @@ def _queue(payload, description):
     response open. The one seam tests patch to read what would have gone."""
     transaction.on_commit(
         lambda: threading.Thread(
-            target=notifications._post, args=(payload, description),
+            target=notifications._post_and_close, args=(payload, description),
             name=_THREAD_NAME, daemon=True).start(),
         # Inside an explicit atomic block this runs at the COMMIT, outside
         # notify's try/except: a thread that cannot start would otherwise
@@ -671,6 +672,8 @@ def prune_send_records(now=None):
     than a day and an hour of mail. Returns how many went. Never raises."""
     try:
         now = now or timezone.now()
+        # The delivery record (30 days) is pruned on the same schedule.
+        email_delivery.prune(now)
         return EmailSendRecord.objects.filter(
             created_at__lt=now - SEND_RECORD_KEEP).delete()[0]
     except Exception:                                            # noqa: BLE001

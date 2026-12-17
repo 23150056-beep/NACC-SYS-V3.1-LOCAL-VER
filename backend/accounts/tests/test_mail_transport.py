@@ -239,3 +239,133 @@ class GmailFallsBackToBrevoTest(TestCase):
         self.assertFalse(ok)
         self.assertIn("GMAIL_APP_PASSWORD", detail)
         self.assertNotIn("sent through Brevo", detail)
+
+
+class DeliveryRecordTest(TestCase):
+    """Every `_post` outcome is one log line and one `EmailDelivery` row, and
+    the row holds no address, subject, text or code."""
+
+    def rows(self):
+        from accounts.models import EmailDelivery
+        return list(EmailDelivery.objects.values_list("transport", "outcome"))
+
+    def run_post(self, **kw):
+        with self.assertLogs("children.notifications", level="INFO") as logs:
+            ok = notifications._post(payload(), "test mail")
+        return ok, "\n".join(logs.output)
+
+    @override_settings(**GMAIL)
+    def test_gmail_sent(self):
+        ok, log = self.run_post()
+        self.assertTrue(ok)
+        self.assertEqual(self.rows(), [("gmail", "sent")])
+        self.assertIn("Email test mail to Marivic Bulan <psy@gmail.com> sent via Gmail", log)
+
+    @override_settings(**{**GMAIL, "BREVO_API_KEY": "k", "BREVO_SENDER_EMAIL": "b@t.ph"})
+    def test_gmail_fails_brevo_ok_is_fell_back(self):
+        with mock.patch.object(notifications, "_send_smtp", return_value=False), \
+                mock.patch.object(notifications, "_send_brevo", return_value=True):
+            ok, log = self.run_post()
+        self.assertTrue(ok)
+        self.assertEqual(self.rows(), [("brevo", "fell_back")])
+        self.assertIn("sent via Brevo after Gmail failed", log)
+
+    @override_settings(**GMAIL)
+    def test_gmail_fails_without_brevo_is_failed(self):
+        with mock.patch.object(notifications, "_send_smtp", return_value=False):
+            ok, log = self.run_post()
+        self.assertFalse(ok)
+        self.assertEqual(self.rows(), [("gmail", "failed")])
+        self.assertIn("NOT sent (Gmail failed, no Brevo key)", log)
+
+    @override_settings(**{**GMAIL, "BREVO_API_KEY": "k"})
+    def test_both_fail(self):
+        with mock.patch.object(notifications, "_send_smtp", return_value=False), \
+                mock.patch.object(notifications, "_send_brevo", return_value=False):
+            ok, log = self.run_post()
+        self.assertFalse(ok)
+        self.assertEqual(self.rows(), [("brevo", "failed")])
+        self.assertIn("NOT sent (Gmail failed, Brevo refused)", log)
+
+    @override_settings(GMAIL_USER="", GMAIL_APP_PASSWORD="", BREVO_API_KEY="k")
+    def test_brevo_only(self):
+        with mock.patch.object(notifications, "_send_brevo", return_value=True):
+            ok, log = self.run_post()
+        self.assertEqual(self.rows(), [("brevo", "sent")])
+        self.assertIn("sent via Brevo", log)
+        with mock.patch.object(notifications, "_send_brevo", return_value=False):
+            ok, log = self.run_post()
+        self.assertFalse(ok)
+        self.assertEqual(self.rows()[-1], ("brevo", "failed"))
+        self.assertIn("NOT sent (Brevo refused)", log)
+
+    @override_settings(**GMAIL)
+    def test_a_database_error_writing_the_row_does_not_break_the_send(self):
+        from django.db import DatabaseError
+        with mock.patch("accounts.models.EmailDelivery.objects.create",
+                        side_effect=DatabaseError("down")):
+            with self.assertLogs("accounts.email_delivery", level="ERROR"):
+                self.assertTrue(notifications._post(payload(), "test mail"))
+        self.assertEqual(len(mail.outbox), 1)
+
+    @override_settings(GMAIL_USER="", GMAIL_APP_PASSWORD="", BREVO_API_KEY="")
+    def test_the_console_path_writes_no_row(self):
+        notifications.send_login_code("a@gmail.com", "123456", "signin")
+        self.assertEqual(self.rows(), [])
+
+    def test_the_model_has_no_field_that_could_hold_an_address(self):
+        from accounts.models import EmailDelivery
+        self.assertEqual({f.name for f in EmailDelivery._meta.get_fields()},
+                         {"id", "created_at", "description", "transport", "outcome"})
+
+    def test_rows_older_than_30_days_are_pruned(self):
+        from datetime import timedelta
+        from django.utils import timezone
+        from accounts import email_delivery
+        from accounts.models import EmailDelivery
+        now = timezone.now()
+        EmailDelivery.objects.create(description="x", transport="gmail", outcome="sent",
+                                     created_at=now - timedelta(days=31))
+        EmailDelivery.objects.create(description="x", transport="gmail", outcome="sent",
+                                     created_at=now - timedelta(days=29))
+        email_notifications.prune_send_records(now)
+        self.assertEqual(EmailDelivery.objects.count(), 1)
+        self.assertEqual(email_delivery.prune(now + timedelta(days=2)), 1)
+
+
+class ThreadTargetsCloseTheirConnection(TestCase):
+    def test_post_and_close_closes_even_when_post_raises(self):
+        with mock.patch.object(notifications, "_post", side_effect=RuntimeError("boom")), \
+                mock.patch("django.db.connection.close") as close:
+            with self.assertRaises(RuntimeError):
+                notifications._post_and_close({}, "x")
+        close.assert_called_once_with()
+
+    def test_post_and_close_returns_posts_result_and_closes(self):
+        with mock.patch.object(notifications, "_post", return_value=True) as post, \
+                mock.patch("django.db.connection.close") as close:
+            self.assertTrue(notifications._post_and_close({"a": 1}, "x"))
+        post.assert_called_once_with({"a": 1}, "x")
+        close.assert_called_once_with()
+
+    def _targets(self, call):
+        with mock.patch("threading.Thread") as thread:
+            with self.captureOnCommitCallbacks(execute=True):
+                call()
+        return [c.kwargs["target"] for c in thread.call_args_list]
+
+    def test_queue_uses_it(self):
+        targets = self._targets(lambda: email_notifications._queue(payload(), "d"))
+        self.assertEqual(targets, [notifications._post_and_close])
+
+    def test_temporary_password_and_invitation_use_it(self):
+        user = User.objects.create_user(username="tp@example.com", email="tp@example.com",
+                                        password="x-pass-1234")
+        with override_settings(BREVO_API_KEY="k", GMAIL_APP_PASSWORD=""):
+            targets = self._targets(
+                lambda: notifications.send_temporary_password_notification(user, "Temp-1234"))
+            self.assertEqual(targets, [notifications._post_and_close])
+            role = Role.objects.create(role_name="Staff")
+            targets = self._targets(
+                lambda: notifications.send_account_invitation(user, role, user))
+            self.assertEqual(targets, [notifications._post_and_close])

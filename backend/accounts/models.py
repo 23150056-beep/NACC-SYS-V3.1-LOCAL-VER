@@ -476,6 +476,34 @@ class EmailOptOut(models.Model):
         return f"{self.user_id} opted out of {self.kind}"
 
 
+class EmailDelivery(models.Model):
+    """One outcome of `children.notifications._post`: how an email left the
+    server, so the ISA's console can say whether mail is failing (Render cannot
+    read its own log, and each gunicorn worker has its own cache).
+
+    Deliberately holds NO address, subject, text or code: only when, which
+    kind of message (the log description, e.g. "sign-up verification code"),
+    which transport and whether it went. Kept 30 days
+    (`accounts.email_delivery.prune`)."""
+
+    GMAIL, BREVO, CONSOLE = "gmail", "brevo", "console"
+    TRANSPORTS = [(GMAIL, "Gmail"), (BREVO, "Brevo"), (CONSOLE, "Console")]
+    SENT, FELL_BACK, FAILED = "sent", "fell_back", "failed"
+    OUTCOMES = [(SENT, "Sent"), (FELL_BACK, "Sent by Brevo after Gmail failed"),
+                (FAILED, "Failed")]
+
+    created_at = models.DateTimeField(default=timezone.now, db_index=True)
+    description = models.CharField(max_length=80)
+    transport = models.CharField(max_length=10, choices=TRANSPORTS)
+    outcome = models.CharField(max_length=10, choices=OUTCOMES)
+
+    class Meta:
+        db_table = "tbl_email_delivery"
+
+    def __str__(self):
+        return f"{self.description}: {self.outcome} via {self.transport}"
+
+
 class EmailSendRecord(models.Model):
     """One notification email NACC SYS queued, and whose action caused it
     (accounts/email_notifications.py; the limit in "Round four" of the design
