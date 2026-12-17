@@ -255,11 +255,19 @@ export default function Login() {
       </div>
     )
     : (
-      <button type="button"
-              onClick={() => { setTicket(null); setCode(''); setError(''); setView('email'); }}
-              style={linkButtonStyle}>
-        ← Back to sign in
-      </button>
+      <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 8 }}>
+        {view === 'code' && (
+          <div>
+            No code? A new address has to sign up first.{' '}
+            <AuthLink to="/signup">Sign up with Gmail</AuthLink>
+          </div>
+        )}
+        <button type="button"
+                onClick={() => { setTicket(null); setCode(''); setError(''); setView('email'); }}
+                style={linkButtonStyle}>
+          ← Back to sign in
+        </button>
+      </div>
     );
 
   const stack = { marginTop: 'clamp(12px, 2vh, 22px)', display: 'flex', flexDirection: 'column' };
