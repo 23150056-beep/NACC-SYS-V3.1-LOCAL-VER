@@ -30,6 +30,8 @@ export const ACTION_META = {
   // Records moved from one social worker to another by the ISA (backend
   // children/transfer.py): who held them, who holds them now.
   transferred: { icon: 'arrow-right-left', color: 'var(--blue-700)', bg: 'var(--blue-50)' },
+  // A session called off (backend scheduling/views.py `_set_status`).
+  cancelled: { icon: 'x', color: 'var(--red-700)', bg: 'var(--red-50)' },
 };
 
 // Worded so they read right to the psychologist asked, to the social worker
@@ -76,11 +78,14 @@ export function eventText(e) {
   if (e.entity_type === 'CaseReferral' && e.action === 'created') {
     return `Filed a case referral for ${e.entity_label || 'a child'}`;
   }
-  // A session booked, moved, called off or given an outcome. The line does not
-  // say which of the last three (only "updated" is stored), so it says changed;
-  // the card it opens shows the session as it stands.
+  // A session booked, moved, called off or given an outcome. A cancel is
+  // stored as "cancelled"; a move and an outcome are both "updated", so that
+  // line says changed and the card it opens shows the session as it stands.
   if (e.entity_type === 'Appointment' && e.action === 'created') {
     return `Booked a session for ${e.entity_label || 'a child'}`;
+  }
+  if (e.entity_type === 'Appointment' && e.action === 'cancelled') {
+    return `Cancelled the session for ${e.entity_label || 'a child'}`;
   }
   if (e.entity_type === 'Appointment' && e.action === 'updated') {
     return `Changed the session for ${e.entity_label || 'a child'}`;

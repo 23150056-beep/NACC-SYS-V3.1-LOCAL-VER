@@ -20,7 +20,7 @@ from accounts import capabilities
 from accounts.models import Role
 from accounts.tests.test_google_login import GOOGLE_CLIENT_ID, VERIFY, claims
 from children import notifications
-from children.models import Child
+from children.models import AssignmentRequest, Child
 
 User = get_user_model()
 
@@ -174,7 +174,8 @@ class AChangeAwayFromStaffMustNotStrandRecords(APITestCase):
 
     def test_an_account_that_is_not_staff_is_unaffected(self):
         psy = person("psy@t.ph", Role.PSYCHOLOGIST)
-        child("A", self.other, assigned_psychologist=psy)
+        # Psychologists have their own rule (children assigned); nothing held here.
+        child("A", self.other, assigned_psychologist=psy, status=Child.INACTIVE)
         self.assertEqual(200, self.change("Officer", psy).status_code)
 
     def test_the_lock_is_taken_inside_a_transaction_around_the_save(self):
@@ -375,3 +376,66 @@ class TheOfficerIsAdmitted(APITestCase):
             res = self.client.post("/api/auth/google/", {"credential": "tok"}, format="json")
         self.assertEqual(200, res.status_code, res.data)
         self.assertIn("access", res.data)
+
+
+class APsychologistWithChildrenMustNotChangeRole(APITestCase):
+    def setUp(self):
+        self.admin = person("admin2@racco1.gov.ph", Role.ADMINISTRATOR)
+        self.sw = person("sw2@t.ph", Role.STAFF)
+        self.psy = person("psy2@t.ph", Role.PSYCHOLOGIST)
+        self.psy2 = person("psy3@t.ph", Role.PSYCHOLOGIST)
+        self.client.force_authenticate(self.admin)
+
+    def change(self, to, user=None):
+        user = user or self.psy
+        return self.client.patch(f"/api/users/{user.pk}/", {"role": role(to).pk}, format="json")
+
+    def test_refused_with_active_children_and_count_reads_right(self):
+        child("A", self.sw, assigned_psychologist=self.psy)
+        res = self.change(Role.STAFF)
+        self.assertEqual(400, res.status_code)
+        self.assertEqual(
+            "This psychologist still has 1 active child. Move them first "
+            "(Move a psychologist's children).", str(res.data["role"][0]))
+        child("B", self.sw, assigned_psychologist=self.psy)
+        child("C", self.sw, assigned_psychologist=self.psy)
+        res = self.change("Officer")
+        self.assertEqual(
+            "This psychologist still has 3 active children. Move them first "
+            "(Move a psychologist's children).", str(res.data["role"][0]))
+        self.psy.refresh_from_db()
+        self.assertEqual(Role.PSYCHOLOGIST, self.psy.role.role_name)
+
+    def test_allowed_with_only_closed_children(self):
+        child("Done", self.sw, assigned_psychologist=self.psy, status=Child.INACTIVE)
+        self.assertEqual(200, self.change(Role.STAFF).status_code)
+
+    def test_psychologist_to_psychologist_edit_is_allowed(self):
+        child("A", self.sw, assigned_psychologist=self.psy)
+        res = self.client.patch(f"/api/users/{self.psy.pk}/", {
+            "first_name": "Pia", "role": role(Role.PSYCHOLOGIST).pk}, format="json")
+        self.assertEqual(200, res.status_code, res.data)
+
+    def test_allowed_after_the_children_are_moved(self):
+        a = child("A", self.sw, assigned_psychologist=self.psy)
+        self.assertEqual(400, self.change(Role.STAFF).status_code)
+        Child.objects.filter(pk=a.pk).update(assigned_psychologist=self.psy2)
+        self.assertEqual(200, self.change(Role.STAFF).status_code)
+
+    def test_a_pending_request_blocks_the_change(self):
+        c = child("Asked", self.sw)
+        req = AssignmentRequest.objects.create(child=c, psychologist=self.psy)
+        res = self.change("Officer")
+        self.assertEqual(400, res.status_code)
+        self.assertIn("1 open request to take a child", str(res.data["role"][0]))
+        AssignmentRequest.objects.filter(pk=req.pk).update(status=AssignmentRequest.WITHDRAWN)
+        self.assertEqual(200, self.change("Officer").status_code)
+
+    def test_a_non_psychologist_cannot_answer_a_request(self):
+        c = child("Asked2", self.sw)
+        req = AssignmentRequest.objects.create(child=c, psychologist=self.psy)
+        officer = person("off9@t.ph", Role.OFFICER)
+        AssignmentRequest.objects.filter(pk=req.pk).update(psychologist=officer)
+        self.client.force_authenticate(officer)
+        res = self.client.post(f"/api/assignment-requests/{req.pk}/accept/")
+        self.assertEqual(403, res.status_code)

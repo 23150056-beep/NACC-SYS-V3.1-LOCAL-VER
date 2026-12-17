@@ -165,6 +165,25 @@ class HolderCopyTest(mail.SessionMailBase):
         self.assertEqual(200, self.cancel(self.sw, appt).status_code)
         self.assertEqual(1, self.copies().count())
 
+    def test_a_cancel_is_logged_as_cancelled_and_an_outcome_as_updated(self):
+        res = self.book(self.officer)
+        appt = mail.Appointment.objects.get(pk=res.data["id"])
+        self.assertEqual(200, self.cancel(self.officer, appt).status_code)
+        lines = ActivityLog.objects.filter(entity_type="Appointment", entity_id=appt.pk)
+        self.assertEqual(1, lines.filter(action=ActivityLog.CANCELLED).exclude(
+            kind=ActivityLog.KIND_HOLDER_COPY).count())
+        self.assertEqual(1, lines.filter(action=ActivityLog.CANCELLED,
+                                         kind=ActivityLog.KIND_HOLDER_COPY).count())
+        res = self.book(self.officer)
+        other = mail.Appointment.objects.get(pk=res.data["id"])
+        after = other.start + timedelta(hours=2)
+        with patch("django.utils.timezone.now", return_value=after):
+            out = self._as(self.psy).post(f"/api/appointments/{other.pk}/complete/")
+        self.assertEqual(200, out.status_code, out.data)
+        done = ActivityLog.objects.filter(entity_type="Appointment", entity_id=other.pk)
+        self.assertFalse(done.filter(action=ActivityLog.CANCELLED).exists())
+        self.assertTrue(done.filter(action=ActivityLog.UPDATED).exists())
+
     def test_a_psychologist_recording_an_outcome_adds_no_copy(self):
         res = self.book(self.officer)
         appt = mail.Appointment.objects.get(pk=res.data["id"])

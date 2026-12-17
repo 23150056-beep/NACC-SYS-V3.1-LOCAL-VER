@@ -25,6 +25,10 @@ class ActivityLog(models.Model):
     # the whole sentence: "Moved C-0042 · Ana Cruz from R. Santos to E. Pascua"
     # for a record, "Moved 9 records from R. Santos to E. Pascua" for a worker.
     TRANSFERRED = "transferred"
+    # A session called off (scheduling/views.py `_set_status`). Entity type
+    # "Appointment"; the psychologist's line and the copy for the record's
+    # social worker both carry it. Recording an outcome stays "updated".
+    CANCELLED = "cancelled"
     ACTION_CHOICES = [
         (CREATED, "Created"), (UPDATED, "Updated"),
         (ARCHIVED, "Archived"), (LOGIN, "Login"),
@@ -34,6 +38,7 @@ class ActivityLog(models.Model):
         (REMOVED, "Removed"),
         (EXPORTED, "Exported"),
         (TRANSFERRED, "Transferred"),
+        (CANCELLED, "Cancelled"),
     ]
 
     RECORD, USER, SECURITY = "record", "user", "security"

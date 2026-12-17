@@ -11,10 +11,10 @@ import {
   Alert, Avatar, Badge, Button, Card, ConfirmDialog, FormField, Icon, iconBtn, LiveStatus, Modal, Note, PAGE, Select, Tabs,
 } from '../ui';
 import { SPECIAL_NEEDS, caseDate, reportTypeLabel } from '../config/caseData';
-import { EVERY_ROLE, KEEPS_RECORDS, SOCIAL_WORK } from '../config/roles';
+import { EVERY_ROLE, KEEPS_RECORDS, SEES_EVERY_RECORD, SOCIAL_WORK } from '../config/roles';
 import { loadAll } from '../utils/load';
 import { useOpenFromLink } from '../utils/links';
-import { clock } from '../utils/time';
+import { clock, exactDate, shortDate } from '../utils/time';
 import PreAssessmentTracker from '../components/PreAssessmentTracker';
 import { paProgressLabel, paProgressTone, paProgressDetail } from '../utils/preAssessment';
 import { polishRemark, sendFeedback, getLatestBrief, generateBrief, getBriefFacts, summarizeDocument, confirmSummary } from '../api/assistant';
@@ -25,6 +25,7 @@ import UploadDrawer from '../components/UploadDrawer';
 import PsychReportPrint from '../components/PsychReportPrint';
 import ReportViewer from '../components/ReportViewer';
 import { useSingleFlight } from '../utils/singleFlight';
+import './childpage.css';
 
 // "In her own words" reads better than a label, but gender is blank=True on
 // the model and must never render as an empty string.
@@ -49,7 +50,7 @@ function briefStatus(brief, regenerating) {
   return written ? `${facts} ${written}` : facts;
 }
 
-const td = { padding: '10px 14px', fontSize: 13, color: 'var(--text-body)', whiteSpace: 'nowrap' };
+const td = { padding: '10px 14px', fontSize: 14, color: 'var(--text-body)', whiteSpace: 'nowrap' };
 const textarea = { width: '100%', resize: 'vertical', padding: '11px 13px', borderRadius: 'var(--radius-md)', border: '1px solid var(--border-strong)', fontFamily: 'var(--font-sans)', fontSize: 14, lineHeight: 1.55 };
 
 export default function ChildProgressReport() {
@@ -119,6 +120,8 @@ export default function ChildProgressReport() {
   // dropped, so a slow request cannot fill another child's modal.
   const [brief, setBrief] = useState(null);
   const [briefBusy, setBriefBusy] = useState(false);
+  const [pageFacts, setPageFacts] = useState(null); // brief facts for the key-facts block
+  const [showAll, setShowAll] = useState(false); // the folded details
   // The child this page is on, for replies to compare against when they land;
   // the request counter, so a finished request can tell it is no longer the
   // latest one; and the prose request still running, if any, so reopening the
@@ -140,6 +143,8 @@ export default function ChildProgressReport() {
     briefFlight.current = null;
     setBrief(null);
     setBriefBusy(false);
+    setPageFacts(null);
+    setShowAll(false);
     // A summary still being drafted for the last child must not open on this one.
     summaryAbort.current?.abort();
     summaryAbort.current = null;
@@ -179,11 +184,19 @@ export default function ChildProgressReport() {
   // child it was asked for. A call from a closure of an earlier child (a write
   // that finished after the route changed) does nothing, so it cannot orphan
   // the newer child's own load either.
+  // The key facts the report payload cannot carry (next session, who was
+  // asked or declined): the same scoped, model-free endpoint the brief reads.
+  // Re-read with every report load so the next step and the facts agree with it.
+  const loadFacts = (forId) => getBriefFacts(forId)
+    .then((f) => { if (currentChild.current === forId && forId === id) setPageFacts(f); })
+    .catch(() => {}); // the page is whole without it
+
   const load = () => {
     const forId = id;
     if (currentChild.current !== forId) return Promise.resolve();
     const seq = ++loadSeq.current;
     const current = () => seq === loadSeq.current && currentChild.current === forId;
+    loadFacts(forId);
     return api.get(`/reports/child/${forId}/`)
       .then((r) => { if (current()) setData(r.data); })
       .catch(() => { if (current()) setData('error'); });
@@ -216,6 +229,7 @@ export default function ChildProgressReport() {
     setAckBusy(null);
   };
   useEffect(() => {
+    setPageFacts(null); // another child's facts are not this child's
     load();
     /* eslint-disable-next-line */
   }, [id]);
@@ -254,7 +268,12 @@ export default function ChildProgressReport() {
 
   const age = ageFrom(child.birth_date);
   const unreviewedFlags = (data.self_report_flags || []).filter((f) => !f.is_reviewed).length;
-  const heroMeta = [age != null ? `${age} y` : null, child.gender, child.case_type].filter(Boolean).join(' · ');
+  const subLine = [age != null ? `${age} years` : null, child.case_type].filter(Boolean).join(' · ');
+  const showsSW = SEES_EVERY_RECORD.includes(user?.role_name);
+  const psy = pageFacts?.psychologist;
+  const nextSession = pageFacts?.next_session;
+  const nextStep = (pageFacts?.next_steps || [])[0] || null;
+  const latestReferral = (data.case_referrals || [])[0];
 
   /* The counts are the point of the tab strip: it says how much is behind
    * each section before you spend a click finding out. */
@@ -268,22 +287,29 @@ export default function ChildProgressReport() {
     ...(isAdmin ? [{ id: 'assistant', label: 'Assistant log' }] : []),
   ];
 
-  const facts = [
-    { k: 'Case reference', v: caseRef(child.id) },
-    { k: 'Age / date of birth or given date of birth', v: [age != null ? `${age} years` : null, child.birth_date].filter(Boolean).join(' · ') },
-    ...(child.alias ? [{ k: 'Alias', v: child.alias }] : []),
-    { k: 'Gender', v: child.gender },
-    { k: 'Case type', v: child.case_type },
-    { k: 'Category', v: child.case_category },
-    { k: 'Legal status', v: child.legal_status },
-    ...(child.legal_status && child.legal_status_date ? [{ k: 'Date issued', v: child.legal_status_date }] : []),
-    { k: 'Health condition', v: child.health_condition === SPECIAL_NEEDS && child.special_needs ? `${child.health_condition}: ${child.special_needs}` : child.health_condition },
-    { k: 'Current whereabouts', v: child.current_placement },
-    { k: 'Address', v: [[child.house_number, child.street].filter(Boolean).join(' '), child.barangay, child.municipality, child.province].filter(Boolean).join(', ') },
-    { k: 'Assigned psychologist', v: child.psychologist_name },
-    { k: caseDate(child)[0], v: caseDate(child)[1] },
-    { k: 'Educational placement', v: child.education_level },
-  ];
+  const row = (k, v) => ({ k, v });
+  const detailGroups = [
+    ['Identity', [
+      row('Case reference', caseRef(child.id)),
+      row('Age / date of birth or given date of birth', [age != null ? `${age} years` : null, child.birth_date].filter(Boolean).join(' · ')),
+      ...(child.alias ? [row('Alias', child.alias)] : []),
+      row('Gender', child.gender),
+      row('Case type', child.case_type),
+      row('Category', child.case_category),
+      row('Legal status', child.legal_status),
+      ...(child.legal_status && child.legal_status_date ? [row('Date issued', child.legal_status_date)] : []),
+    ]],
+    ['Care', [
+      row('Health condition', child.health_condition === SPECIAL_NEEDS && child.special_needs ? `${child.health_condition}: ${child.special_needs}` : child.health_condition),
+      row('Current whereabouts', child.current_placement),
+      row('Educational placement', child.education_level),
+    ]],
+    ['People', [row('Assigned psychologist', child.psychologist_name)]],
+    ['Address & dates', [
+      row('Address', [[child.house_number, child.street].filter(Boolean).join(' '), child.barangay, child.municipality, child.province].filter(Boolean).join(', ')),
+      row(caseDate(child)[0], caseDate(child)[1]),
+    ]],
+  ].map(([h, rows]) => [h, [...rows.filter((r) => r.v), ...rows.filter((r) => !r.v)]]);
 
   /* The forms come from /opinionnaire-invites/templates/ (shared ones, the
    * child's psychologist's, and the viewer's own), so a social worker, who
@@ -682,31 +708,31 @@ export default function ChildProgressReport() {
               overlap. Separating them vertically instead would need a ~94px
               bar to clear a 30px button and a 62px avatar, which is a lot of
               navy to fix a 10px collision. */}
-        <div style={{ padding: '14px 18px 13px', display: 'flex', alignItems: 'center', gap: 14, flexWrap: 'wrap' }}>
+        <div className="racco-cp-head">
           <Avatar name={child.fullname} size={62} style={{ alignSelf: 'flex-start' }} />
           <div style={{ flex: 1, minWidth: 200 }}>
-            <h2 style={{ fontFamily: 'var(--font-sans)', fontWeight: 800, fontSize: 21, lineHeight: 1.2, letterSpacing: '-0.015em', color: 'var(--text-strong)' }}>{child.fullname}</h2>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginTop: 5, flexWrap: 'wrap' }}>
-              <span className="racco-mono" style={{ fontWeight: 600, fontSize: 12.5, color: 'var(--text-muted)' }}>{caseRef(child.id)}</span>
-              {/* No 1px rule between the reference and the meta. It is a
-                  flex item, so on a narrow window it wraps to the end of a
-                  line on its own and reads as a stray mark; the mono/sans
-                  contrast already separates the two. */}
-              <span style={{ fontWeight: 600, fontSize: 12.5, color: 'var(--text-body)' }}>{heroMeta}</span>
-              <Badge tone={child.status === 'active' ? 'success' : 'neutral'} size="sm" dot>
+            <h2 className="racco-cp-name">{child.fullname}</h2>
+            <div className="racco-cp-sub">
+              <span className="racco-mono">{caseRef(child.id)}</span>{subLine ? ` · ${subLine}` : ''}
+            </div>
+            {showsSW && (
+              <div className="racco-cp-sw">Social worker: {child.social_worker_name || 'none yet'}</div>
+            )}
+            <div className="racco-cp-chips">
+              <Badge tone={child.status === 'active' ? 'success' : 'neutral'} size="md" dot>
                 {child.status === 'active' ? 'Active' : 'Archived (Terminated)'}
               </Badge>
               {unreviewedFlags > 0 && (
-                <Badge tone="danger" size="sm">
+                <Badge tone="danger" size="md">
                   {unreviewedFlags} self-report answer{unreviewedFlags === 1 ? '' : 's'} to read
                 </Badge>
               )}
               {!child.psychologist_name && child.status === 'active' && (
-                <Badge tone="warning" size="sm">No assigned psychologist</Badge>
+                <Badge tone="warning" size="md">No assigned psychologist</Badge>
               )}
             </div>
           </div>
-          <div className="racco-no-print" style={{ display: 'flex', gap: 8, flex: 'none', flexWrap: 'wrap' }}>
+          <div className="racco-cp-actions racco-no-print">
             {/* Stays where drafting is off: the facts need no model. A social
                 worker's and the ISA's is the case brief, facts only. */}
             <Button variant="secondary" onClick={() => openBrief()} iconLeft={<Icon name="sparkles" size={17} />}>
@@ -763,20 +789,91 @@ export default function ChildProgressReport() {
           </div>
         </div>
 
-        <div className="racco-no-print">
+        <div className="racco-no-print racco-cp-tabs">
           <Tabs tabs={chartTabs} active={tab} onChange={setTab} style={{ borderBottom: 'none' }} />
         </div>
       </div>
 
+      {nextStep && (
+        <section className="racco-cp-next racco-no-print" aria-labelledby="cp-next-h">
+          <Icon name="info" size={20} style={{ color: 'var(--blue-600)', flex: 'none' }} />
+          <div style={{ flex: 1, minWidth: 180 }}>
+            <h3 id="cp-next-h" className="racco-cp-next-h">What to do next</h3>
+            <div className="racco-cp-next-text">{nextStep.text}</div>
+          </div>
+          {nextStep.link && <Button variant="primary" size="sm" onClick={() => navigate(nextStep.link)}>Go there</Button>}
+        </section>
+      )}
+      <div className="racco-cp-facts racco-no-print" role="group" aria-label="Key facts">
+        <div className="racco-cp-fact">
+          <span className="racco-cp-flabel">Psychologist</span>
+          <span className="racco-cp-fmain">
+            {child.psychologist_name
+              || (psy?.state === 'asked' ? `Waiting for ${psy.name} to accept`
+                : psy?.state === 'declined' ? `${psy.name} declined`
+                : 'None yet')}
+          </span>
+          {!child.psychologist_name && psy?.state === 'asked' && (
+            <span className="racco-cp-fsub">Asked {psy.days_ago === 0 ? 'today' : `${psy.days_ago} day${psy.days_ago === 1 ? '' : 's'} ago`}</span>
+          )}
+          {!child.psychologist_name && psy?.state === 'declined' && psy.reason && (
+            <span className="racco-cp-fsub">&ldquo;{psy.reason}&rdquo;</span>
+          )}
+        </div>
+        <div className="racco-cp-fact">
+          <span className="racco-cp-flabel">Next session</span>
+          <span className={`racco-cp-fmain${pageFacts ? '' : ' racco-cp-empty'}`}>
+            {nextSession ? exactDate(nextSession.start) : pageFacts ? 'None booked' : 'See the calendar'}
+          </span>
+          {nextSession?.purpose && <span className="racco-cp-fsub">{nextSession.purpose}</span>}
+          <Button variant="ghost" size="sm" onClick={() => navigate('/schedule')}>Open the calendar</Button>
+        </div>
+        <div className="racco-cp-fact">
+          <span className="racco-cp-flabel">Case referral</span>
+          <span className="racco-cp-fmain">{hasReferral ? 'On file' : 'Not on file yet'}</span>
+          {latestReferral && (
+            <span className="racco-cp-fsub">
+              {[latestReferral.original_filename || latestReferral.filename, latestReferral.uploaded_by_name, shortDate(latestReferral.created_at)].filter(Boolean).join(' · ')}
+            </span>
+          )}
+          {child.referral_source && <span className="racco-cp-fsub">Referral Source: {child.referral_source}</span>}
+          {!hasReferral && isStaffOrAdmin && child.status === 'active' && (
+            <Button variant="secondary" size="sm" onClick={() => setUpload('case_referral')}>Upload case referral</Button>
+          )}
+          <Button variant="ghost" size="sm" onClick={() => setTab('casework')}>Open in Casework</Button>
+        </div>
+        <div className="racco-cp-fact">
+          <span className="racco-cp-flabel">Social worker</span>
+          <span className="racco-cp-fmain">{child.social_worker_name || 'No social worker yet'}</span>
+        </div>
+      </div>
+
       <div className="racco-stack racco-tabpanel" hidden={tab !== 'overview'}>
-        <Card title="Identifying information" padding="0">
-          <div style={{ padding: '4px 15px 12px' }}>
-            {facts.map((f) => (
-              <div key={f.k} style={{ display: 'flex', gap: 12, padding: '6px 0', borderBottom: '1px solid var(--ink-50)' }}>
-                <span style={{ width: 150, flex: 'none', fontWeight: 700, fontSize: 12, color: 'var(--text-muted)' }}>{f.k}</span>
-                <span style={{ flex: 1, minWidth: 0, fontWeight: 600, fontSize: 12.5, color: 'var(--text-strong)' }}>{f.v || '—'}</span>
+        <Card title="Details" padding="0">
+          <div style={{ padding: '6px 15px' }}>
+            <button
+              type="button" className="racco-btn racco-cp-toggle"
+              aria-expanded={showAll} aria-controls="cp-details"
+              onClick={() => setShowAll((v) => !v)}
+            >
+              <Icon name="chevron-down" size={16} style={{ transform: showAll ? 'rotate(180deg)' : 'none', transition: 'transform var(--dur-base) var(--ease-out)' }} />
+              {showAll ? 'Hide details' : 'Show all details'}
+            </button>
+            {showAll && (
+              <div id="cp-details">
+                {detailGroups.map(([h, rows], gi) => (
+                  <div key={h} role="group" aria-labelledby={`cp-g${gi}`} style={{ marginTop: 10 }}>
+                    <h4 id={`cp-g${gi}`} className="racco-cp-h">{h}</h4>
+                    {rows.map((f) => (
+                      <div key={f.k} className="racco-cp-row">
+                        <span className="racco-cp-label">{f.k}</span>
+                        <span className={`racco-cp-value${f.v ? '' : ' racco-cp-empty'}`}>{f.v || '—'}</span>
+                      </div>
+                    ))}
+                  </div>
+                ))}
               </div>
-            ))}
+            )}
           </div>
           {(child.instruments_used || []).length > 0 && (
             <div style={{ padding: '11px 15px', background: 'var(--ink-50)', display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
@@ -834,7 +931,7 @@ export default function ChildProgressReport() {
       )}
 
       {/* Treatment plan + problems, side by side */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0,1fr) minmax(0,1fr)', gap: 18 }}>
+      <div className="racco-cp-pair">
         <Card eyebrow="Care" title="Treatment plan" padding="20px">
           {activePlan ? (
             <div>
@@ -843,16 +940,16 @@ export default function ChildProgressReport() {
                 {activePlan.review_date && <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>Review {activePlan.review_date}</span>}
               </div>
               <div style={{ fontSize: 11, fontWeight: 800, letterSpacing: '0.05em', textTransform: 'uppercase', color: 'var(--text-muted)' }}>Objectives</div>
-              <p style={{ fontSize: 13.5, color: 'var(--text-strong)', margin: '4px 0 10px', lineHeight: 1.55 }}>{activePlan.objectives}</p>
+              <p style={{ fontSize: 14.5, color: 'var(--text-strong)', margin: '4px 0 10px', lineHeight: 1.55 }}>{activePlan.objectives}</p>
               {activePlan.interventions && (<>
                 <div style={{ fontSize: 11, fontWeight: 800, letterSpacing: '0.05em', textTransform: 'uppercase', color: 'var(--text-muted)' }}>Interventions</div>
-                <p style={{ fontSize: 13.5, color: 'var(--text-body)', margin: '4px 0 0', lineHeight: 1.55 }}>{activePlan.interventions}</p>
+                <p style={{ fontSize: 14.5, color: 'var(--text-body)', margin: '4px 0 0', lineHeight: 1.55 }}>{activePlan.interventions}</p>
               </>)}
               {canWrite && <div style={{ marginTop: 12 }} className="racco-no-print"><Button variant="secondary" onClick={() => setPlan({ ...activePlan })} iconLeft={<Icon name="pencil" size={15} />}>Edit plan</Button></div>}
             </div>
           ) : (
             <div>
-              <div style={{ fontSize: 13, color: 'var(--text-muted)', marginBottom: 12 }}>No treatment plan yet.</div>
+              <div style={{ fontSize: 14, color: 'var(--text-muted)', marginBottom: 12 }}>No treatment plan yet.</div>
               {canWrite && <Button variant="primary" onClick={() => setPlan({ objectives: '', interventions: '', status: 'active', review_date: '' })} iconLeft={<Icon name="plus" size={15} />} className="racco-no-print">Create plan</Button>}
             </div>
           )}
@@ -860,13 +957,13 @@ export default function ChildProgressReport() {
 
         <Card eyebrow="Watchlist" title="Problems encountered" padding="20px">
           {data.problems.length === 0 ? (
-            <div style={{ fontSize: 13, color: 'var(--text-muted)' }}>No problems logged.</div>
+            <div style={{ fontSize: 14, color: 'var(--text-muted)' }}>No problems logged.</div>
           ) : (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
               {data.problems.map((p) => (
                 <div key={p.id} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '8px 12px', borderRadius: 'var(--radius-md)', background: p.resolved ? 'var(--success-50)' : 'var(--ink-50)', border: '1px solid var(--border)' }}>
                   <Icon name={p.resolved ? 'check-circle-2' : 'alert-triangle'} size={15} style={{ color: p.resolved ? 'var(--success-600)' : 'var(--amber-500)' }} />
-                  <span style={{ flex: 1, fontSize: 13, color: 'var(--text-strong)', textDecoration: p.resolved ? 'line-through' : 'none', opacity: p.resolved ? 0.7 : 1 }}>{p.description}</span>
+                  <span style={{ flex: 1, fontSize: 14, color: 'var(--text-strong)', textDecoration: p.resolved ? 'line-through' : 'none', opacity: p.resolved ? 0.7 : 1 }}>{p.description}</span>
                   {p.category && <Badge tone="neutral" size="sm">{p.category}</Badge>}
                   {canWrite && !p.resolved && (
                     <button title="Mark resolved" aria-label={`Mark "${p.description}" resolved`}
@@ -885,7 +982,7 @@ export default function ChildProgressReport() {
       {/* Pre-assessment log */}
       <Card eyebrow="Clinical workflow" title="Pre-assessment log" padding="0">
         {data.pre_assessments.length === 0 ? (
-          <div style={{ padding: 18, fontSize: 13, color: 'var(--text-muted)' }}>No pre-assessments yet.</div>
+          <div style={{ padding: 18, fontSize: 14, color: 'var(--text-muted)' }}>No pre-assessments yet.</div>
         ) : (
           <div className="racco-scroll" style={{ overflowX: 'auto' }}>
             <table style={{ width: '100%', minWidth: 640, borderCollapse: 'collapse' }}>

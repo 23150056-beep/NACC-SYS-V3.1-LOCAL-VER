@@ -141,6 +141,9 @@ class AssignmentRequestViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin,
         if req.psychologist_id != request.user.id:
             return Response({"detail": "Only the psychologist asked can answer this."},
                             status=status.HTTP_403_FORBIDDEN)
+        if role_of(request) != Role.PSYCHOLOGIST:
+            return Response({"detail": "Only a psychologist can answer this."},
+                            status=status.HTTP_403_FORBIDDEN)
         try:
             req = answer(req, by=request.user, **kwargs)
         except assignment.AssignmentError as err:

@@ -149,6 +149,8 @@ const ACTION_META = {
   // Records moved between social workers (backend children/transfer.py). The
   // label is the whole sentence: "Moved 9 records from R. Santos to E. Pascua".
   transferred: { icon: 'arrow-right-left', tint: 'var(--blue-500)', verb: 'Moved records', passive: 'Moved records' },
+  // A session called off (backend scheduling/views.py `_set_status`).
+  cancelled: { icon: 'x', tint: 'var(--red-500)', verb: 'Cancelled a session', passive: 'Session cancelled' },
 };
 
 function ActivityRow({ entry }) {
@@ -765,8 +767,8 @@ export default function Users() {
                           key={u.id}
                           onClick={() => openEdit(u)}
                           onMouseEnter={(e) => { e.currentTarget.style.background = 'var(--blue-50)'; }}
-                          onMouseLeave={(e) => { e.currentTarget.style.background = 'transparent'; }}
-                          style={{ borderBottom: '1px solid var(--divider-row)', cursor: 'pointer', transition: 'background var(--dur-fast) var(--ease-out)', opacity: off ? 0.66 : 1 }}
+                          onMouseLeave={(e) => { e.currentTarget.style.background = off ? 'var(--ink-50)' : 'transparent'; }}
+                          style={{ borderBottom: '1px solid var(--divider-row)', cursor: 'pointer', transition: 'background var(--dur-fast) var(--ease-out)', background: off ? 'var(--ink-50)' : 'transparent' }}
                         >
                           <td style={TD}>
                             <div style={{ display: 'flex', alignItems: 'center', gap: 11, minWidth: 0 }}>

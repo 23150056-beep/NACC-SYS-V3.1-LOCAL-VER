@@ -748,10 +748,12 @@ class AppointmentViewSet(viewsets.ModelViewSet):
             return Response(
                 {"detail": "This appointment changed a moment ago. Reload to see it."},
                 status=status.HTTP_409_CONFLICT)
-        log_activity(request.user, ActivityLog.UPDATED, ActivityLog.RECORD,
+        logged = (ActivityLog.CANCELLED if new_status == Appointment.CANCELLED
+                  else ActivityLog.UPDATED)
+        log_activity(request.user, logged, ActivityLog.RECORD,
                      entity_type="Appointment", entity_label=obj.child.fullname,
                      entity_id=obj.id, recipient=obj.psychologist)
-        tell_record_holder(request.user, ActivityLog.UPDATED, child=obj.child,
+        tell_record_holder(request.user, logged, child=obj.child,
                            entity_type="Appointment", entity_label=obj.child.fullname,
                            entity_id=obj.id)
         # The custodian hears of a session called off before it happens, and

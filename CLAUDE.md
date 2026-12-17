@@ -1596,6 +1596,20 @@ the owner picked the plan. Presentation only - no server rule changed.
   matches the child's name or case number, dates are written out, and Read /
   Download are labelled buttons (icons alone under 640px). Styles in
   `pages/monitoring.css` and `pages/report.css`.
+- **The child's page got the same treatment** (owner, 17 Dec 2026,
+  presentation only; `pages/childpage.css`, `racco-cp-`). A 24px name, a
+  case reference, age and case type line, the SW for the ISA and the Officer
+  (`SEES_EVERY_RECORD`), then four key facts (psychologist, next session, case
+  referral, social worker) and, for whoever works the record, "What to do
+  next"; all the old fields sit under "Show all details", grouped like the
+  record window, closed on every child. **The facts the report payload lacks
+  come from `getBriefFacts`**, one extra read-only call per page view (the
+  brief's endpoint: scoped, no model, decline reason for the case kind only):
+  `ChildReportView` builds `ChildSerializer` with no request context, so
+  `pending_assignment` and `declined_assignment` are always null there and
+  the payload carries no appointments. Do not pass context to fix that. A
+  failed call leaves "See the calendar" and no extra line. The treatment
+  plan / problems pair stacks under 640px and body text is 14px.
 - **Next possible sessions offers only what books** (same day): `next-slots`
   is built on `booking.next_openings`, so on `errors_for`. It used to count
   capacity per window and offer the window's START, which clashed with a
@@ -1979,8 +1993,12 @@ never IT, never a psychologist.** Nothing was taken from the ISA.
   runs it. Only Transfer locks the account it gives records to: the Social
   Worker field and a reopen at intake do not, so a record could reach an
   account in the instant its role changes; accepted, because the queue lists it
-  and Transfer moves it. A psychologist changed to another role while children
-  are assigned is not covered (there is no bulk reassign).
+  and Transfer moves it. A change away from Psychologist is refused too, while
+  active children are assigned to them or a request to take an active child is
+  still pending with them (`role_change.children_still_assigned`,
+  `requests_still_open`); the way out is "Move a psychologist's children", and
+  a request still open is withdrawn from the child's record. Answering a
+  request also needs the Psychologist role, as a second line.
 - **No role changes a record's status by saving it** (since the lifecycle
   merged here, 3 Dec 2026). WP3 had an Officer-only stop-gap in
   `ChildSerializer.validate`, because the lifecycle was not merged when the
@@ -2026,8 +2044,8 @@ never IT, never a psychologist.** Nothing was taken from the ISA.
   Users drawer and the console leave `holder_copy` out (the original is
   already in their stream). `utils/activity.js` words it "Booked a session" /
   "Changed the session" / "Filed a case referral" / "Started a survey"; a
-  cancel and an outcome read "Changed", because only `updated` is stored, and
-  telling them apart needs a new action (a choices-only migration).
+  cancel reads "Cancelled the session" (action `cancelled`, activity 0011,
+  choices only); an outcome still reads "Changed".
   `activity/tests/test_holder_copy.py`.
 - **Left open, on purpose**: the per-account email limits are
   unchanged and are raised only if an Officer meets them; the audit trail's empty sentence
@@ -3407,8 +3425,7 @@ actually rendered before believing a clean result: an empty shell has no
 violations either, so the audit records element and text counts beside the
 verdict. Known violations remain, all predating the Officer: on `/schedule`
 react-big-calendar's own `role="rowgroup"` markup and the colour contrast of
-its `.rbc-active`, and on `/users` a dimmed archived row (found unchanged by
-WP5, 2 Dec 2026).
+its `.rbc-active` (found unchanged by WP5, 2 Dec 2026).
 
 **A `Button` shows where the keyboard is** (`.racco-btn:focus-visible` in
 index.css). `Button` sets its own `box-shadow` inline (none for the plain and

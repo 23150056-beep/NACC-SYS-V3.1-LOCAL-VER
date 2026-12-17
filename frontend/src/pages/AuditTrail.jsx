@@ -18,7 +18,7 @@ const ACTION_LABEL = {
   created: 'Created', updated: 'Edited', archived: 'Archived', login: 'Signed in',
   requested: 'Asked a psychologist', accepted: 'Accepted a case', declined: 'Declined a case',
   withdrawn: 'Withdrew a request', finalized: 'Finalized a case study', reopened: 'Reopened',
-  removed: 'Removed a duplicate', exported: 'Exported a list', transferred: 'Moved records',
+  removed: 'Removed a duplicate', exported: 'Exported a list', transferred: 'Moved records', cancelled: 'Cancelled a session',
 };
 
 const CATEGORY_PILLS = [
