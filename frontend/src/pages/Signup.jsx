@@ -84,6 +84,8 @@ export default function Signup() {
   // it must not be shown the confirm step - there is no code for it.
   const [needsCode, setNeedsCode] = useState(false);
   const [resendNote, setResendNote] = useState('');
+  // Set when the server says the first code could not be mailed.
+  const [sendWarning, setSendWarning] = useState('');
   const [resending, setResending] = useState(false);
   const [resendWait, setResendWait] = useState(0);
   // The way back to the confirm step for somebody who is not in the tab that
@@ -130,7 +132,9 @@ export default function Signup() {
     try {
       // requested_role is optional server-side. An unanswered question is
       // sent as blank and recorded as "none stated" rather than guessed at.
-      await api.post('/auth/signup/', { ...form, requested_role: role || '' });
+      const { data } = await api.post('/auth/signup/', { ...form, requested_role: role || '' });
+      // Exactly false only: an older server sends no field and reads as today.
+      setSendWarning(data?.email_sent === false ? (data.detail || '') : '');
       setNeedsCode(true);
       setResendWait(RESEND_WAIT_SECONDS);
       setDone(true);
@@ -201,6 +205,7 @@ export default function Signup() {
     if (resending || resendWait > 0) return;
     setCodeError('');
     setResendNote('');
+    setSendWarning('');
     setResending(true);
     try {
       const { data } = await api.post('/auth/signup/verify-email/resend/', { email: form.email });
@@ -255,6 +260,11 @@ export default function Signup() {
       >
         <form onSubmit={verify} className="racco-auth-stack"
               style={{ marginTop: 'clamp(12px, 2vh, 22px)', display: 'flex', flexDirection: 'column', gap: 14 }}>
+          {sendWarning && (
+            <div role="alert">
+              <Alert tone="warning" icon={<Icon name="alert-triangle" size={18} />}>{sendWarning}</Alert>
+            </div>
+          )}
           {codeError && (
             <Alert tone="danger" icon={<Icon name="alert-triangle" size={18} />}>{codeError}</Alert>
           )}

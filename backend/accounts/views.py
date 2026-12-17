@@ -291,18 +291,30 @@ class SignupView(generics.GenericAPIView):
         # A typed address is only what somebody typed. Approval emails a
         # temporary password, so the address has to be proved before an
         # administrator can hand a credential to a typo.
-        email_verification.start(user)
+        try:
+            sent = bool(email_verification.start(user))
+        except DatabaseError:
+            logger.exception("Could not send a sign-up email code")
+            sent = False
         log_activity(
             None, ActivityLog.CREATED, ActivityLog.SECURITY,
             entity_type="User",
             entity_label=(f"{user.fullname or user.email} — access request "
                           f"(asked for: "
                           f"{user.requested_role.role_name if user.requested_role else 'none stated'})"))
+        # Saying so leaks nothing: this very request just created the
+        # account, so it does not reveal whether an address existed before.
+        detail = ("Your request has been sent. An administrator will "
+                  "review it and you will be able to sign in once it is "
+                  "approved.")
+        if not sent:
+            detail = ("Your request was recorded, but we could not email your "
+                      "confirmation code just now. Press \"Send a new code\" "
+                      "in a minute. If it still does not arrive, ask the "
+                      "agency's administrator to add your account.")
         return Response(
-            {"detail": "Your request has been sent. An administrator will "
-                       "review it and you will be able to sign in once it is "
-                       "approved.",
-             "state": "pending_approval"},
+            {"detail": detail, "state": "pending_approval",
+             "email_sent": sent},
             status=status.HTTP_202_ACCEPTED)
 
 
