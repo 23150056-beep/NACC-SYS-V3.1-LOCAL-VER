@@ -8,7 +8,7 @@ to do and to check. Three things are held here and not left to the screen:
   that includes the near-miss that must NOT be counted, since a count that is
   slightly too generous looks exactly like one that is right.
 * What it never carries. A sentinel string is planted in every kind of text the
-  endpoint must not return (case study, remark, a child's own answers, what the
+  endpoint must not return (remark, a child's own answers, what the
   assistant read or wrote, a custodian), and the whole response body is
   searched for each.
 
@@ -17,7 +17,6 @@ never reads the wall clock). The pinned moment is mid-afternoon in Manila, so
 "today" differs from the UTC date for the first eight hours of every local day
 and the sign-in tests put a login on each side of that line.
 """
-import ast
 import os
 import tempfile
 from datetime import date, datetime, timedelta
@@ -40,7 +39,6 @@ from accounts.models import Role, SmsSend, User
 from activity.models import ActivityLog
 from activity.services import log_activity
 from assistant.models import AssistantJob, AssistantSetting
-from case_study.models import CaseStudy, CaseStudySection
 from children.models import AssignmentRequest, Child
 from children.views import ChildViewSet
 from clinical.models import (AgencyFormTemplate, CaseReferral, OpinionnaireInvite,
@@ -53,6 +51,27 @@ MANILA = ZoneInfo("Asia/Manila")
 # Wednesday 14 Oct 2026, 3:37 PM in Manila (07:37 UTC).
 NOW = datetime(2026, 10, 14, 15, 37, 12, tzinfo=MANILA)
 SHA = "486fa753e5836cf8b69b9df8d2cbe4b4676acab8"
+
+
+def request_access(first_name, last_name, email):
+    """The audit line an old typed access request left. The queue is gone, but
+    lines written while it existed are still read by the security log."""
+    log_activity(None, ActivityLog.CREATED, ActivityLog.SECURITY, entity_type="User",
+                 entity_label=f"{first_name} {last_name} \u2014 access request "
+                              f"(asked for: Staff)")
+
+
+def old_decision(actor, user, kind, role="Staff"):
+    """The audit line an old approval or decline left."""
+    name = user.fullname or user.email
+    if kind == ActivityLog.KIND_APPROVAL:
+        log_activity(actor, ActivityLog.UPDATED, ActivityLog.USER, entity_type="User",
+                     entity_label=f"{name} \u2014 access approved as {role} (asked for: {role})",
+                     entity_id=user.pk, kind=kind)
+    else:
+        log_activity(actor, ActivityLog.ARCHIVED, ActivityLog.USER, entity_type="User",
+                     entity_label=f"{name} \u2014 access request declined (asked for: {role})",
+                     entity_id=user.pk, kind=kind)
 
 
 def at(days=0, hours=0, minutes=0):
@@ -161,18 +180,19 @@ class ShapeTest(ConsoleCase):
     def test_the_top_level_keys(self):
         self.assertEqual(
             set(self.overview()),
-            {"generated_at", "needs", "health", "version", "people", "workload",
-             "security_log", "security_log_more"})
+            {"generated_at", "needs", "health", "version", "recovery_key_set", "people",
+             "workload", "security_log", "security_log_more"})
         self.assertEqual(self.overview()["security_log_more"], [])
 
-    def test_all_eight_queues_come_back_in_order_even_when_empty(self):
+    def test_all_nine_queues_come_back_in_order_even_when_empty(self):
         needs = self.overview()["needs"]
         self.assertEqual([n["key"] for n in needs],
-                         ["access_requests", "lockouts", "temp_passwords", "stuck_requests",
+                         ["new_accounts", "psychologists_to_verify", "lockouts",
+                          "temp_passwords", "stuck_requests",
                           "no_social_worker", "archived_holder", "names_to_fix", "duplicates"])
         self.assertEqual([n["group"] for n in needs],
-                         ["people", "people", "people", "records", "records", "records",
-                          "records", "records"])
+                         ["people", "people", "people", "people", "records",
+                          "records", "records", "records", "records"])
         for n in needs:
             self.assertEqual(n["count"], 0, n["key"])
             self.assertEqual(n["items"], [], n["key"])
@@ -202,38 +222,6 @@ class ShapeTest(ConsoleCase):
 # ---------------------------------------------------------------------------
 # needs: the eight queues
 # ---------------------------------------------------------------------------
-
-
-class AccessRequestsTest(ConsoleCase):
-    def test_counts_pending_requests_and_names_the_oldest(self):
-        self.pending("tito@t.ph", "Tito", "Tan", Role.PSYCHOLOGIST, days=3, email_verified=False)
-        self.pending("gina@t.ph", "Gina", "Gomez", Role.STAFF, days=1, email_verified=True,
-                     google_sub="sub-1")
-        # Neither of these is waiting.
-        declined = self.person("no@t.ph", "No", "Thanks", None, status=User.ARCHIVED)
-        self.assertIsNone(declined.role)
-
-        queue = self.need("access_requests")
-        self.assertEqual(queue["count"], 2)
-        self.assertEqual(queue["hint"], "Oldest 3 days · 1 email unconfirmed")
-        self.assertEqual(queue["link"], "/users?tab=requests")
-
-    def test_the_longest_wait_is_first_and_each_row_says_how_it_arrived(self):
-        self.pending("tito@t.ph", "Tito", "Tan", Role.PSYCHOLOGIST, days=3, email_verified=False)
-        self.pending("gina@t.ph", "Gina", "Gomez", Role.STAFF, days=1, email_verified=True,
-                     google_sub="sub-1")
-        self.pending("nobody@t.ph", "Nia", "None", None, days=0, email_verified=True)
-        items = self.need("access_requests")["items"]
-        self.assertEqual([i["label"] for i in items], ["Tito Tan", "Gina Gomez", "Nia None"])
-        self.assertEqual(items[0]["sub"],
-                         "Asked for Psychologist · email not confirmed · 3 days ago")
-        self.assertEqual(items[1]["sub"], "Asked for Staff · Google sign-in · 1 day ago")
-        self.assertEqual(items[2]["sub"], "No role stated · email confirmed · today")
-        self.assertEqual({i["link"] for i in items}, {"/users?tab=requests"})
-
-    def test_an_empty_queue_says_so(self):
-        queue = self.need("access_requests")
-        self.assertEqual((queue["count"], queue["hint"]), (0, "No one is waiting for access"))
 
 
 class LockoutsTest(ConsoleCase):
@@ -282,10 +270,9 @@ class LockoutsTest(ConsoleCase):
         writes. Under this name the label of their access request reads
         'Login locked for ceo@racco1.gov.ph after repeated failures — access
         request (asked for: Staff)'; it was counted, and shown as a lockout."""
-        APIClient().post("/api/auth/signup/", {
-            "first_name": "Login locked for", "last_name": "ceo@racco1.gov.ph after repeated failures",
-            "email": "mallory@t.ph", "password": "a-long-enough-passphrase-9",
-            "requested_role": Role.STAFF}, format="json")
+        request_access(first_name="Login locked for",
+                       last_name="ceo@racco1.gov.ph after repeated failures",
+                       email="mallory@t.ph")
         self.assertTrue(ActivityLog.objects.filter(
             entity_label__startswith="Login locked for").exists())
         queue = self.need("lockouts")
@@ -414,10 +401,9 @@ class LockoutsTest(ConsoleCase):
         self.assertEqual(self.need("lockouts")["count"], 0)
 
     def test_a_sign_up_cannot_write_the_address_line(self):
-        APIClient().post("/api/auth/signup/", {
-            "first_name": "Sign-ins from one", "last_name": "address locked after repeated failures",
-            "email": "mallory@t.ph", "password": "a-long-enough-passphrase-9",
-            "requested_role": Role.STAFF}, format="json")
+        request_access(first_name="Sign-ins from one",
+                       last_name="address locked after repeated failures",
+                       email="mallory@t.ph")
         self.assertEqual(self.need("lockouts")["count"], 0)
 
 
@@ -425,7 +411,7 @@ class TempPasswordsTest(ConsoleCase):
     def test_created_reset_and_unrecorded_accounts_are_all_listed(self):
         created = self.client.post("/api/users/", {
             "email": "nina@t.ph", "first_name": "Nina", "last_name": "New",
-            "role": self.roles[Role.PSYCHOLOGIST].pk}, format="json")
+            "role": self.roles[Role.ADMINISTRATOR].pk}, format="json")
         self.assertEqual(created.status_code, 201, created.data)
         nina = User.objects.get(email="nina@t.ph")
         log = ActivityLog.objects.get(category=ActivityLog.USER, entity_id=nina.pk,
@@ -447,7 +433,7 @@ class TempPasswordsTest(ConsoleCase):
         self.assertEqual(queue["hint"], "Oldest issued 3 days ago")
         self.assertEqual([i["label"] for i in queue["items"]],
                          ["Nina New", "Editha Pascua", "Rosa Santos"])
-        self.assertEqual(queue["items"][0]["sub"], "Psychologist · issued 3 days ago")
+        self.assertEqual(queue["items"][0]["sub"], "Administrator · issued 3 days ago")
         self.assertEqual(queue["items"][1]["sub"], "Staff · issued today")
         self.assertEqual(queue["items"][2]["sub"], "Staff · issue date not recorded")
         self.assertEqual(queue["items"][0]["link"], f"/users?edit={nina.pk}")
@@ -577,7 +563,7 @@ class NoSocialWorkerTest(ConsoleCase):
 
         queue = self.need("no_social_worker")
         self.assertEqual(queue["count"], 1)
-        self.assertEqual(queue["hint"], "Only you can open them until a social worker is assigned")
+        self.assertEqual(queue["hint"], "Only the ISA and the RACC Officer can open them until a social worker is assigned")
         item = queue["items"][0]
         self.assertEqual(item["label"], f"C-{orphan.pk:04d} · Cara Diaz")
         self.assertEqual(item["sub"], "Foster Care · added 4 days ago")
@@ -1057,12 +1043,12 @@ class PeopleTest(ConsoleCase):
         self.person("gone@t.ph", "Gone", "Away", Role.STAFF, status=User.ARCHIVED)
         self.pending("wait@t.ph", "Wait", "Ing", Role.STAFF)
         self.assertEqual(self.overview()["people"]["roles"],
-                         {"Administrator": 1, "Staff": 2, "Psychologist": 2})
+                         {"Administrator": 1, "Staff": 2, "Psychologist": 2, "Officer": 0})
 
-    def test_roles_are_always_all_three(self):
+    def test_roles_are_always_all_four(self):
         User.objects.exclude(pk=self.admin.pk).delete()
         self.assertEqual(self.overview()["people"]["roles"],
-                         {"Administrator": 1, "Staff": 0, "Psychologist": 0})
+                         {"Administrator": 1, "Staff": 0, "Psychologist": 0, "Officer": 0})
 
     def test_signed_in_today_is_judged_on_the_manila_date_not_the_utc_one(self):
         # 23:59 the evening before, and 00:01 this morning: the latter is still
@@ -1248,7 +1234,7 @@ class SecurityLogTest(ConsoleCase):
         turning into 'other'."""
         role = self.roles[Role.PSYCHOLOGIST]
         # created
-        self.client.post("/api/users/", {"email": "nina@t.ph", "first_name": "Nina",
+        self.client.post("/api/users/", {"email": "ninanew@gmail.com", "first_name": "Nina",
                                          "last_name": "New", "role": role.pk}, format="json")
         # role changed
         self.client.put(f"/api/users/{self.editha.pk}/", {
@@ -1261,18 +1247,14 @@ class SecurityLogTest(ConsoleCase):
         # access approved, access declined
         yes = self.pending("yes@t.ph", "Yes", "Please", Role.STAFF, email_verified=True)
         no = self.pending("no@t.ph", "No", "Thanks", Role.STAFF, email_verified=True)
-        self.client.post(f"/api/users/{yes.pk}/approve/",
-                         {"role": self.roles[Role.STAFF].pk}, format="json")
-        self.client.post(f"/api/users/{no.pk}/decline/")
+        old_decision(self.admin, yes, ActivityLog.KIND_APPROVAL)
+        old_decision(self.admin, no, ActivityLog.KIND_DECLINE)
         # reset, archived, reactivated
         self.client.post(f"/api/users/{self.reyes.pk}/reset-password/")
         self.client.post(f"/api/users/{self.reyes.pk}/archive/")
         self.client.post(f"/api/users/{self.reyes.pk}/reactivate/")
         # an access request typed on the sign-up page
-        APIClient().post("/api/auth/signup/", {
-            "first_name": "Maria", "last_name": "Santos", "email": "maria@t.ph",
-            "password": "a-long-enough-passphrase-9", "requested_role": Role.STAFF},
-            format="json")
+        request_access(first_name="Maria", last_name="Santos", email="maria@t.ph")
         # own password changed
         self.as_user(self.bulan).post("/api/auth/change-password/", {
             "current_password": "pass12345", "new_password": "a-new-long-passphrase-9"},
@@ -1333,11 +1315,7 @@ class SecurityLogTest(ConsoleCase):
     )
 
     def signup(self, email, first, last):
-        response = APIClient().post("/api/auth/signup/", {
-            "first_name": first, "last_name": last, "email": email,
-            "password": "a-long-enough-passphrase-9", "requested_role": Role.STAFF},
-            format="json")
-        self.assertEqual(response.status_code, 202, response.data)
+        request_access(first_name=first, last_name=last, email=email)
 
     def test_a_sign_up_named_like_an_approval_is_still_only_a_request(self):
         """Signing up as 'Mallory Evil \u2014 access approved as Administrator
@@ -1373,8 +1351,9 @@ class SecurityLogTest(ConsoleCase):
         facts in the sentence come from the end of the label."""
         pending = self.pending("p@t.ph", "Pat", "Evil" + self.TAILS[3], Role.STAFF,
                                email_verified=True)
-        self.client.post(f"/api/users/{pending.pk}/approve/",
-                         {"role": self.roles[Role.STAFF].pk}, format="json")
+        User.objects.filter(pk=pending.pk).update(
+            status=User.ACTIVE, is_active=True, role=self.roles[Role.STAFF])
+        old_decision(self.admin, pending, ActivityLog.KIND_APPROVAL)
         pat = User.objects.get(pk=pending.pk)
         self.client.put(f"/api/users/{pat.pk}/", {
             "email": pat.email, "first_name": "Pat", "last_name": pat.last_name,
@@ -1471,8 +1450,7 @@ class SecurityLogTest(ConsoleCase):
         approval, reset and role change three days ago were not in the log, with
         nothing to say so."""
         yes = self.pending("yes@t.ph", "Yes", "Please", Role.STAFF, email_verified=True)
-        self.client.post(f"/api/users/{yes.pk}/approve/",
-                         {"role": self.roles[Role.STAFF].pk}, format="json")
+        old_decision(self.admin, yes, ActivityLog.KIND_APPROVAL)
         self.client.post(f"/api/users/{self.rosa.pk}/reset-password/")
         self.client.put(f"/api/users/{self.editha.pk}/", {
             "email": self.editha.email, "first_name": "Editha", "last_name": "Pascua",
@@ -1638,6 +1616,21 @@ class BulkLinesTest(ConsoleCase):
              "request": (3, "and 3 more access requests not shown")})
         # The tiles that list lockouts and requests still count all of them.
         self.assertEqual(self.need("lockouts", data)["count"], 12)
+
+    def test_a_flood_of_gmail_sign_ups_is_capped_and_leaves_the_administrators_lines(self):
+        for n in range(12):
+            row = ActivityLog.objects.create(
+                actor_label="System", action=ActivityLog.CREATED, category=ActivityLog.SECURITY,
+                entity_type="User", entity_label=f"p{n}@gmail.com - signed up",
+                kind=ActivityLog.KIND_SELF_SIGNUP)
+            restamp(ActivityLog, row.pk, created_at=at(minutes=12 - n))
+        self.client.post(f"/api/users/{self.rosa.pk}/reset-password/")
+        data = self.overview()
+        kinds = Counter(e["kind"] for e in data["security_log"])
+        self.assertEqual((kinds["self_signup"], kinds["reset"]), (5, 1))
+        self.assertEqual(
+            [m for m in data["security_log_more"] if m["kind"] == "self_signup"],
+            [{"kind": "self_signup", "count": 7, "text": "and 7 more sign-ups not shown"}])
 
     def test_nothing_is_added_when_nothing_is_left_out(self):
         self.exports(5)
@@ -1819,7 +1812,7 @@ class PrivacyTest(ConsoleCase):
         to read, on children who ARE in the queues (no social worker, a
         stranded holder, a duplicate) so their rows are in the response."""
         sentinel = {name: f"ZZSENTINEL-{name}-ZZ" for name in (
-            "case_study", "remark", "answer", "question", "job_input", "job_output",
+            "remark", "answer", "question", "job_input", "job_output",
             "custodian", "referral_reason", "medical", "decline_reason", "flag_note", "google")}
         # Two columns hold 16 characters at most.
         sentinel["custodian_number"] = "ZZ-CNUM-90210"
@@ -1833,9 +1826,6 @@ class PrivacyTest(ConsoleCase):
         self.child("Ana", "Cruz", birth_date=date(2015, 3, 2), social_worker=gone,
                    assigned_psychologist=self.bulan)
 
-        study = CaseStudy.objects.create(child=orphan)
-        CaseStudySection.objects.create(case_study=study, key="child_description",
-                                        value={"text": sentinel["case_study"]})
         RemarkNote.objects.create(child=orphan, author=self.bulan, text=sentinel["remark"])
         template = AgencyFormTemplate.objects.create(
             form_type=AgencyFormTemplate.SELF_REPORT_GOV, title=sentinel["question"])
@@ -1889,14 +1879,6 @@ class PrivacyTest(ConsoleCase):
         self.assertNotIn("md5$", body)
         self.assertNotIn("pbkdf2", body)
         self.assertNotIn(self.editha.password, body)
-
-    def test_the_module_does_not_import_the_case_study(self):
-        tree = ast.parse(Path(admin_overview.__file__).read_text(encoding="utf-8"))
-        imported = [node.module if isinstance(node, ast.ImportFrom) else alias.name
-                    for node in ast.walk(tree)
-                    if isinstance(node, (ast.Import, ast.ImportFrom))
-                    for alias in (node.names if isinstance(node, ast.Import) else [None])]
-        self.assertFalse([m for m in imported if m and m.split(".")[0] == "case_study"])
 
 
 # ---------------------------------------------------------------------------
@@ -1971,7 +1953,7 @@ class BoundedQueriesTest(ConsoleCase):
         self.assertEqual(self.need("stuck_requests", data)["count"], 50)
         # Every queue is long enough to be cut at ten, so nothing was skipped
         # for being empty in one run and not the other.
-        for key in ("access_requests", "lockouts", "temp_passwords", "stuck_requests",
+        for key in ("lockouts", "temp_passwords", "stuck_requests",
                     "no_social_worker", "archived_holder", "names_to_fix", "duplicates"):
             self.assertEqual(len(self.need(key, data)["items"]), 10, key)
         self.assertEqual(few, many, "the query count grew with the data")

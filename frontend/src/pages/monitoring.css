@@ -1,0 +1,47 @@
+/* Progress Monitoring: the list's name button, badges, clamped remark and the
+ * phone cards. Lives here and not in index.css, like children/records.css. */
+
+.racco-mon-badge {
+  display: inline-flex; align-items: center; max-width: 100%;
+  padding: 2px 9px; border-radius: var(--radius-pill);
+  font-family: var(--font-sans); font-weight: 700; font-size: 12.5px; line-height: 1.3;
+  background: var(--blue-50); color: var(--blue-700);
+}
+.racco-mon-badge[data-tone="amber"] { background: var(--amber-50); color: var(--amber-700); }
+.racco-mon-badge[data-tone="success"] { background: var(--success-50); color: var(--success-700); }
+.racco-mon-badge[data-tone="neutral"] { background: var(--divider-row); color: var(--ink-700); }
+
+/* The name is the real open link; it must read as text, not as a button. */
+.racco-mon-name {
+  display: block; max-width: 100%; margin: 0; padding: 0; border: none; background: none;
+  font-family: var(--font-sans); font-weight: 700; font-size: 15px; line-height: 1.3;
+  color: var(--text-strong); text-align: left; cursor: pointer;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.racco-mon-name:hover { text-decoration: underline; }
+.racco-mon-sub { font-size: 13px; line-height: 1.4; color: var(--text-muted); }
+.racco-mon-row:hover { background: var(--blue-50); }
+
+.racco-mon-clamp {
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+  font-size: 14px; line-height: 1.45; color: var(--text-body);
+}
+
+/* ---- Phone cards (under 640px) ---- */
+.racco-mon-cards { list-style: none; margin: 0; padding: 0; }
+.racco-mon-card { display: block; padding: 12px 14px 14px; border-bottom: 1px solid var(--divider-row); cursor: pointer; }
+.racco-mon-card-top { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.racco-mon-card-main { flex: 1; min-width: 0; }
+.racco-mon-card .racco-mon-name { min-height: 28px; white-space: normal; }
+.racco-mon-card-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.racco-mon-card-note { margin: 8px 0 0; }
+
+@media (max-width: 639px) {
+  .racco-mon-search { flex: 1 1 100%; min-width: 0; }
+  .racco-mon-search > div { height: 44px !important; width: 100% !important; }
+  .racco-mon-search input { font-size: 16px !important; }
+  .racco-mon-toolbar button { min-height: 44px; }
+  .racco-mon-toolbar [role="tablist"] button { padding-left: 16px !important; padding-right: 16px !important; font-size: 13px !important; }
+  .racco-mon-clear { min-width: 44px; min-height: 44px; }
+  .racco-mon-empty button { min-height: 44px; }
+}

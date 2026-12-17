@@ -58,6 +58,13 @@ class FactsFixture(APITestCase):
         cfg.save()
         self._flag_count = 0
 
+    def make_officer(self, email="o@racco1.gov.ph", username="o"):
+        """An active RACC Officer, who holds no record. Made on demand: the
+        Officer's row is the migration's, so it is fetched, never created."""
+        role, _ = Role.objects.get_or_create(role_name=Role.OFFICER)
+        return User.objects.create_user(
+            email=email, username=username, password="pass1234", role=role)
+
     def _facts(self, user, child=None):
         self.client.force_authenticate(user)
         return self.client.get(
@@ -101,9 +108,9 @@ class ScopeTest(FactsFixture):
         # The case brief's extra rows (CaseBriefTest holds what is in them).
         case_rows = {"case_referral", "psychologist", "consent", "custodian_texts",
                      "survey"}
-        # And the record's own social worker's: where the case study stands, and
-        # what to do next (test_next_steps). The ISA and a psychologist get neither.
-        own_sw = {"case_study", "next_steps"}
+        # And the record's own social worker's: what to do next
+        # (test_next_steps). The ISA and a psychologist get neither.
+        own_sw = {"next_steps"}
         for user, keys in ((self.psy, shared), (self.sw, shared | case_rows | own_sw),
                            (self.admin, shared | case_rows)):
             with self.subTest(user=user.email):

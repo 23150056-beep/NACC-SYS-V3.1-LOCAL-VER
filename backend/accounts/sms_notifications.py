@@ -21,6 +21,7 @@ from django.db import transaction
 from django.utils import timezone
 
 from accounts import sms_catalogue
+from accounts.capabilities import may_hold_records
 from accounts.models import PhoneVerification
 from accounts.sms import SmsResult, limit_reason, queue_sms, send_sms
 from config.clock import clock
@@ -108,6 +109,22 @@ def notify_new_assignment(child, psychologist=None):
     )
 
 
+def notify_many_assignments(psychologist, count):
+    """Tell the psychologist `count` cases are waiting for their answer, in one
+    text (children/caseload.py). The number, never a child or a case reference."""
+    if psychologist is None or count < 1:
+        return False
+    number = _deliverable(psychologist)
+    if not number:
+        return False
+    return queue_sms(
+        number,
+        sms_catalogue.render("assignment_many", count=f"{count:,}"),
+        "assignment_many",
+        subject=f"caseload:{psychologist.pk}",
+    )
+
+
 def notify_case_answer(req, kind, when=None):
     """Tell the social worker a psychologist answered a request (owner, 28 Oct
     2026): `kind` is "case_declined", "case_accepted" or "case_accepted_booked"
@@ -127,7 +144,7 @@ def notify_case_answer(req, kind, when=None):
         recipient = child.social_worker or req.requested_by
         if (recipient is None or not recipient.is_active
                 or recipient.pk == req.psychologist_id
-                or getattr(getattr(recipient, "role", None), "role_name", None) != "Staff"):
+                or not may_hold_records(recipient)):
             return False
         number = _deliverable(recipient)
         if not number:
@@ -168,7 +185,7 @@ def notify_session_booked(appointment, by):
         if (worker is None or not worker.is_active
                 or (by is not None and worker.pk == by.pk)
                 or worker.pk == appointment.psychologist_id
-                or getattr(getattr(worker, "role", None), "role_name", None) != "Staff"):
+                or not may_hold_records(worker)):
             return False
         number = _deliverable(worker)
         if not number:

@@ -11,6 +11,7 @@ import api from '../api/client';
 import {
   Alert, Button, FormField, Icon, PasswordInput, ConfirmDialog, RoleAccessPanel, ROLE_META, roleLabel,
 } from '../ui';
+import { SEES_EVERY_RECORD, SOCIAL_WORK } from '../config/roles';
 import { screenIdFor, screensFor, tabIsActive, topTabsFor } from '../config/nav';
 import { ACTION_META, eventDestination, eventText } from '../utils/activity';
 import { initialsOf } from '../utils/child';
@@ -206,7 +207,7 @@ export default function AppHeader() {
   const toast = useToast();
   const confirm = useConfirm();
   const layout = useLayout();
-  const { pendingAccess, pendingAssignments } = useCensus();
+  const { pendingAssignments } = useCensus();
   const { events, unreadCount, markSeen } = useActivity();
 
   const role = user?.role_name || 'Staff';
@@ -224,7 +225,30 @@ export default function AppHeader() {
    * gaps cost; each tab may shrink to 32px, and More is one more of them. */
   const phoneTabs = layout.phone
     ? Math.max(1, Math.floor((layout.width - 206 - 32) / 34)) : tabs.length;
-  const shownTabs = tabs.slice(0, phoneTabs);
+  /* From 480 to 899 (the rail is gone, "More" exists) the strip has what is left
+   * after the logo, the search pill, the bell and the avatar - and at 480-~700
+   * that is less than six tabs at their 36px minimum, so they drew over the
+   * pill and the bell. Whatever does not fit goes to "More", as under 480.
+   * When everything fits (with More as wide as it has always been) nothing here
+   * changes. The strip is centred and may spill `SPILL`px in all before it
+   * touches a neighbour (the two 16px gaps, 4px kept clear each side), which is
+   * how six tabs have always sat at 640 for a Social Worker. Once tabs are
+   * dropped, More shrinks to a tab's 36px to leave the room to them. */
+  const SPILL = 24;
+  const hasRoomFor = (n, moreW) => {
+    const more = screensFor(role).length > n;
+    const cluster = 90; // bell 38 + gap 8 + avatar 44, below 1024px
+    const avail = layout.width - 32 - 34 - layout.searchWidth - cluster - 3 * 16;
+    return n * 36 + Math.max(0, n - 1) * 4 + (more ? 4 + moreW : 0) <= avail + SPILL;
+  };
+  let tabCount = phoneTabs;
+  let moreWidth = layout.phone ? 32 : layout.tabWidth;
+  if (!layout.phone && !layout.leftRailOn && !hasRoomFor(tabs.length, layout.tabWidth)) {
+    moreWidth = 36;
+    tabCount = tabs.length;
+    while (tabCount > 1 && !hasRoomFor(tabCount, 36)) tabCount -= 1;
+  }
+  const shownTabs = tabs.slice(0, tabCount);
   const overflow = screensFor(role).filter((s) => !shownTabs.some((t) => t.id === s.id));
 
   const [searchOpen, setSearchOpen] = useState(false);
@@ -259,8 +283,11 @@ export default function AppHeader() {
   }, [location.pathname]);
 
   const shownEvents = events.filter((e) => notifTab === 'all' || e.category === notifTab);
+  // The ISA reads every category; a social worker and the RACC Officer the
+  // records one (the server scopes the Officer to it); a psychologist only what
+  // was addressed to them.
   const notifTabs = role === 'Administrator' ? NOTIF_TABS
-    : role === 'Staff' ? NOTIF_TABS.filter((t) => ['all', 'record'].includes(t.key))
+    : SOCIAL_WORK.includes(role) ? NOTIF_TABS.filter((t) => ['all', 'record'].includes(t.key))
       : NOTIF_TABS.filter((t) => t.key === 'all');
 
   const openPw = () => { setPw(EMPTY_PW); setPwError(''); setPwOpen(true); openOnly(null); };
@@ -300,7 +327,8 @@ export default function AppHeader() {
   };
 
   // Records carries the psychologist's unanswered assignment requests.
-  const badgeFor = (id) => (id === 'users' ? pendingAccess : id === 'records' ? pendingAssignments : 0);
+  const badgeFor = (id) => (id === 'records' ? pendingAssignments : 0);
+  const overflowWaiting = overflow.reduce((n, s) => n + badgeFor(s.id), 0);
   const roleDot = (ROLE_META[role] || ROLE_META.Staff).color;
 
   return (
@@ -315,7 +343,7 @@ export default function AppHeader() {
           but it must not reserve a 234px column once the rail is gone. */}
       <div style={{ width: layout.brandWidth, flex: 'none', display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
         <img
-          src="/racco-seal.jpg" alt="" aria-hidden="true"
+          src="/racco-seal.webp" alt="" aria-hidden="true" width="34" height="34"
           style={{ width: 34, height: 34, borderRadius: '50%', objectFit: 'cover', flex: 'none', boxShadow: '0 0 0 2px rgba(255,255,255,0.18)' }}
         />
         {layout.brandTextOn && (
@@ -374,16 +402,21 @@ export default function AppHeader() {
         {!layout.leftRailOn && overflow.length > 0 && (
           <Popover open={moreOpen} onClose={() => setMoreOpen(false)} width={272} label="More destinations">
             <button
-              type="button" title="More" aria-label="More destinations" aria-expanded={moreOpen}
+              type="button" title="More" aria-label={overflowWaiting > 0 ? `More destinations, ${overflowWaiting} waiting` : 'More destinations'} aria-expanded={moreOpen}
               onClick={() => openOnly(moreOpen ? null : 'more')}
               style={{
-                width: layout.phone ? 32 : layout.tabWidth, height: 44, border: 'none', borderRadius: 'var(--radius-sm)',
+                position: 'relative', width: moreWidth, height: 44, border: 'none', borderRadius: 'var(--radius-sm)',
                 background: moreOpen ? 'rgba(255,255,255,0.12)' : 'transparent', cursor: 'pointer',
                 display: 'flex', alignItems: 'center', justifyContent: 'center',
                 color: moreOpen ? 'var(--chrome-ink)' : 'var(--chrome-ink-soft)', flex: 'none',
               }}
             >
               <Icon name="more-horizontal" size={21} />
+              {overflowWaiting > 0 && (
+                <span aria-hidden="true" className="racco-mono" data-testid="more-badge" style={{ position: 'absolute', top: 4, right: 'max(2px, calc(50% - 23px))', minWidth: 16, height: 16, padding: '0 4px', borderRadius: 'var(--radius-pill)', background: 'var(--red-500)', color: '#fff', fontSize: 9.5, fontWeight: 800, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', border: '2px solid var(--chrome)' }}>
+                  {overflowWaiting}
+                </span>
+              )}
             </button>
             <div style={{ padding: 6 }}>
               {overflow.map((s) => (
@@ -513,7 +546,7 @@ export default function AppHeader() {
               <>
                 <span style={{ lineHeight: 1.1, textAlign: 'left' }}>
                   <span style={{ display: 'block', fontFamily: 'var(--font-sans)', fontWeight: 700, fontSize: 12.5, color: 'var(--chrome-ink)', whiteSpace: 'nowrap' }}>{firstName}</span>
-                  <span style={{ display: 'block', fontFamily: 'var(--font-sans)', fontWeight: 700, fontSize: 9.5, letterSpacing: '0.06em', textTransform: 'uppercase', color: 'var(--chrome-ink-soft)' }}>{roleLabel(role)}</span>
+                  <span style={{ display: 'block', fontFamily: 'var(--font-sans)', fontWeight: 700, fontSize: 9.5, letterSpacing: '0.06em', textTransform: 'uppercase', whiteSpace: 'nowrap', color: 'var(--chrome-ink-soft)' }}>{ROLE_META[role]?.short || roleLabel(role)}</span>
                 </span>
                 <Icon name="chevron-down" size={17} style={{ color: 'var(--chrome-ink-soft)' }} />
               </>
@@ -533,7 +566,7 @@ export default function AppHeader() {
             </div>
             <div style={{ padding: 6 }}>
               <MenuRow icon="user-circle" label="See your profile"
-                       sub={role === 'Administrator' ? 'Contact details, mobile number for texts' : 'Name, contact number, signature'}
+                       sub={SEES_EVERY_RECORD.includes(role) ? 'Contact details, mobile number for texts' : 'Name, contact number, signature'}
                        onClick={() => { setMenuOpen(false); navigate('/profile'); }} />
               {role === 'Administrator' && (
                 <MenuRow icon="settings" label="Settings" sub="Agency, notifications, assistant" onClick={() => { setMenuOpen(false); navigate('/settings'); }} />

@@ -49,7 +49,9 @@ NOW = datetime(2026, 10, 21, 2, 0, tzinfo=dt_timezone.utc)
 PREFERENCES = "/api/auth/me/email-notifications/"
 KEYS = ["case_request", "request_withdrawn", "my_calendar",
         "case_accepted", "case_declined", "records_transferred",
-        "case_taken_over", "child_sessions"]
+        "case_taken_over", "child_sessions",
+        "psychologist_to_verify", "new_account",
+        "declined_unheld", "weekly_unheld", "isa_transfer"]
 
 
 class MailBase(TestCase):
@@ -147,14 +149,17 @@ class CatalogueTest(SimpleTestCase):
         switched that email off is quietly emailed again."""
         self.assertEqual(KEYS, [k.key for k in KINDS])
 
-    def test_every_kind_belongs_to_one_of_the_two_roles_and_says_what_it_is(self):
+    def test_every_kind_belongs_to_one_of_four_roles_and_says_what_it_is(self):
         for kind in KINDS:
-            self.assertIn(kind.role, (Role.PSYCHOLOGIST, Role.STAFF), kind.key)
+            self.assertIn(kind.role, (Role.PSYCHOLOGIST, Role.STAFF, Role.ADMINISTRATOR,
+                                      Role.OFFICER), kind.key)
             self.assertTrue(kind.label.strip(), kind.key)
             self.assertTrue(kind.description.strip(), kind.key)
 
-    def test_the_psychologists_come_first_then_the_social_workers(self):
-        self.assertEqual([Role.PSYCHOLOGIST] * 3 + [Role.STAFF] * 5, [k.role for k in KINDS])
+    def test_the_psychologists_come_first_then_the_social_workers_the_isa_and_the_officer(self):
+        self.assertEqual([Role.PSYCHOLOGIST] * 3 + [Role.STAFF] * 5
+                         + [Role.ADMINISTRATOR] * 2 + [Role.OFFICER] * 3,
+                         [k.role for k in KINDS])
 
     def test_the_lookup_has_every_kind_once(self):
         self.assertEqual(KEYS, list(KIND))
@@ -169,10 +174,10 @@ class CatalogueTest(SimpleTestCase):
 class KindsForTest(MailBase):
     def test_each_role_sees_only_its_own_in_catalogue_order(self):
         self.assertEqual(KEYS[:3], [k.key for k in kinds_for(self.psy)])
-        self.assertEqual(KEYS[3:], [k.key for k in kinds_for(self.sw)])
+        self.assertEqual(KEYS[3:8], [k.key for k in kinds_for(self.sw)])
+        self.assertEqual(KEYS[8:10], [k.key for k in kinds_for(self.admin)])
 
-    def test_the_isa_and_nobody_get_none(self):
-        self.assertEqual([], kinds_for(self.admin))
+    def test_nobody_and_a_roleless_account_get_none(self):
         self.assertEqual([], kinds_for(None))
         self.assertEqual([], kinds_for(User.objects.create_user(
             email="norole@t.ph", username="norole", password="x")))
@@ -1153,6 +1158,17 @@ class CaseRequestEmailTest(MailBase):
         self.assertIn(f"Ada Admin, the ISA, {self.LEAD_END.format(ref=self._ref(self.child))}",
                       payload["textContent"])
 
+    def test_the_lead_names_the_racc_officer_as_the_racc_officer(self):
+        officer = User.objects.create_user(
+            email="officer@t.ph", username="officer", password="pass12345",
+            first_name="Corazon", last_name="Dizon",
+            role=Role.objects.get_or_create(role_name=Role.OFFICER)[0])
+        payload = self._sent(by=officer)
+        self.assertIn(
+            f"Corazon Dizon, the RACC Officer, {self.LEAD_END.format(ref=self._ref(self.child))}",
+            payload["textContent"])
+        self.assertIn("Asked by: Corazon Dizon", payload["textContent"])
+
     def test_a_nameless_asker_is_a_colleague_with_a_role_and_never_an_address(self):
         nameless = User.objects.create_user(
             email="noname@gmail.com", username="noname@gmail.com", password="pass12345",
@@ -1796,13 +1812,13 @@ class PreferencesApiTest(MailBase):
     def test_a_social_worker_sees_their_five_and_whether_a_service_is_set_up(self):
         res = self._as(self.sw).get(PREFERENCES)
         self.assertIs(True, res.data["sending"])
-        self.assertEqual(KEYS[3:], [k["key"] for k in res.data["kinds"]])
+        self.assertEqual(KEYS[3:8], [k["key"] for k in res.data["kinds"]])
 
-    def test_an_administrator_gets_none(self):
+    def test_an_administrator_gets_the_two_about_new_sign_ups(self):
         res = self._as(self.admin).get(PREFERENCES)
         self.assertEqual(200, res.status_code)
         self.assertEqual("admin@t.ph", res.data["address"])
-        self.assertEqual([], res.data["kinds"])
+        self.assertEqual(KEYS[8:10], [k["key"] for k in res.data["kinds"]])
 
     def test_the_get_reads_the_opt_outs_and_ignores_a_retired_key(self):
         EmailOptOut.objects.create(user=self.psy, kind="my_calendar")

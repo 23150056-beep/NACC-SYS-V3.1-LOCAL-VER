@@ -18,7 +18,7 @@ export const ACTION_META = {
   accepted: { icon: 'user-check', color: 'var(--success-700)', bg: 'var(--success-50)' },
   declined: { icon: 'user-x', color: 'var(--red-700)', bg: 'var(--red-50)' },
   withdrawn: { icon: 'undo-2', color: 'var(--text-body)', bg: 'var(--ink-50)' },
-  // The case study (backend case_study): started now, and finalized or
+  // The case study (feature removed 17 Nov 2026; old lines remain as history): started now, and finalized or
   // reopened once those events exist (phase P2).
   finalized: { icon: 'file-check', color: 'var(--success-700)', bg: 'var(--success-50)' },
   reopened: { icon: 'undo-2', color: 'var(--amber-700)', bg: 'var(--amber-50)' },
@@ -54,7 +54,10 @@ export function eventText(e) {
   if (e.action === 'login') return 'Signed in';
   // The record is gone, so the label is its case reference alone:
   // "C-0050 (duplicate of C-0049)".
-  if (e.action === 'removed') return `Removed duplicate record ${e.entity_label || ''}`.trim();
+  if (e.action === 'removed') {
+    if (e.entity_type === 'User') return e.entity_label || 'Removed accounts';
+    return `Removed duplicate record ${e.entity_label || ''}`.trim();
+  }
   // The label is the whole sentence: "Exported the Records list (CSV, 40 rows)".
   if (e.action === 'exported') return e.entity_label || 'Exported a list';
   // Likewise a transfer: "Moved 9 records from R. Santos to E. Pascua", the one
@@ -67,6 +70,27 @@ export function eventText(e) {
   if (e.entity_type === 'Assignment') {
     return `${ASSIGNMENT_TEXT[e.action] || 'Assignment:'} ${e.entity_label || 'a child'}`;
   }
+  // A referral filed or a survey started on a record (backend
+  // activity/services.py tell_record_holder tells the record's social worker).
+  // The label is the child's name, as for an appointment.
+  if (e.entity_type === 'CaseReferral' && e.action === 'created') {
+    return `Filed a case referral for ${e.entity_label || 'a child'}`;
+  }
+  // A session booked, moved, called off or given an outcome. The line does not
+  // say which of the last three (only "updated" is stored), so it says changed;
+  // the card it opens shows the session as it stands.
+  if (e.entity_type === 'Appointment' && e.action === 'created') {
+    return `Booked a session for ${e.entity_label || 'a child'}`;
+  }
+  if (e.entity_type === 'Appointment' && e.action === 'updated') {
+    return `Changed the session for ${e.entity_label || 'a child'}`;
+  }
+  if (e.entity_type === 'OpinionnaireInvite' && e.action === 'created') {
+    return `Started a survey for ${e.entity_label || 'a child'}`;
+  }
+  // A self sign-up's two lines carry their whole sentence ("ana@gmail.com - signed up",
+  // "Ana Cruz - finished setting up as Staff"): "Added user" in front reads wrong.
+  if (e.action === 'created' && e.category === 'security' && e.entity_type === 'User' && e.entity_label) return e.entity_label;
   const verb = e.action === 'created' ? 'Added' : e.action === 'updated' ? 'Edited' : 'Archived';
   const type = (e.entity_type || '').toLowerCase();
   return `${verb} ${type}${e.entity_label ? ` ${e.entity_label}` : ''}`.trim();
@@ -85,10 +109,15 @@ export function eventDestination(e, role) {
     return e.entity_id ? `/report/child/${e.entity_id}` : '/children';
   }
   if (type === 'child') return e.entity_id ? `/report/child/${e.entity_id}` : '/children';
-  // The id is the child's; the page opens on its Case study tab.
-  if (type === 'casestudy') return e.entity_id ? `/report/child/${e.entity_id}?tab=casestudy` : '/children';
+  // The id is the child's. Old case study lines remain in the history; the
+  // feature was removed on 17 Nov 2026, so they open the child's page.
+  if (type === 'casestudy') return e.entity_id ? `/report/child/${e.entity_id}` : '/children';
   if (type === 'guardian') return '/children';
-  if (type === 'appointment' || type === 'availabilityblock') return '/schedule';
+  if (type === 'appointment') return e.entity_id ? `/schedule?appointment=${e.entity_id}` : '/schedule';
+  // These two lines carry the referral's or the survey's own id, not the
+  // child's, so the page that lists the records is the honest destination.
+  if (type === 'casereferral' || type === 'opinionnaireinvite') return '/children';
+  if (type === 'availabilityblock') return '/schedule';
   if (['instrumentcatalog', 'instrument', 'agencyformtemplate', 'questionnaire'].includes(type)) return '/instruments';
   if (e.category === 'user' || e.category === 'security' || type === 'user') {
     return role === 'Administrator' ? '/users' : '/';

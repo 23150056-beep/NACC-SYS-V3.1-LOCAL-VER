@@ -10,6 +10,11 @@ class Role(models.Model):
     ADMINISTRATOR = "Administrator"
     PSYCHOLOGIST = "Psychologist"
     STAFF = "Staff"
+    OFFICER = "Officer"
+    # The role rows that must exist. Not who may use the system: that is
+    # accounts.capabilities.EVERY_ROLE, which gains the Officer in a later
+    # work package.
+    NAMES = (ADMINISTRATOR, PSYCHOLOGIST, STAFF, OFFICER)
 
     role_name = models.CharField(max_length=50, unique=True)
     created_at = models.DateTimeField(auto_now_add=True)
@@ -29,11 +34,27 @@ class User(AbstractUser):
     # something to approve.
     PENDING = "pending"
     ARCHIVED = "archived"
+    # Signed up with a Gmail address and proved it, but has not yet chosen a
+    # role and filled in their details. Like PENDING it cannot authenticate
+    # (is_active follows status) and holds no role; unlike PENDING nobody
+    # approves it - finishing set-up is what makes it ACTIVE
+    # (accounts/code_views.py SetupView).
+    SETUP = "setup"
     STATUS_CHOICES = [
         (ACTIVE, "Active"), (PENDING, "Pending approval"), (ARCHIVED, "Archived"),
+        (SETUP, "Setting up"),
     ]
 
     email = models.EmailField(unique=True)
+    # What uniqueness and lookups use (accounts/gmail.py): the normalised form
+    # for a Gmail address, the lowercased address for any other. Derived in
+    # save(), never typed. Null only for a row whose backfill collided.
+    email_key = models.CharField(
+        max_length=254, unique=True, null=True, blank=True, editable=False)
+    # Created through the open Gmail sign-up, not by an administrator or the
+    # old request queue. The ISA's "New accounts" tile and the psychologist
+    # verification read it.
+    self_signup = models.BooleanField(default=False, db_default=False)
     middle_initial = models.CharField(max_length=5, blank=True)
     contact_details = models.CharField(max_length=50, blank=True)
     # The number a text message goes to, stored the way a gateway wants it
@@ -98,17 +119,27 @@ class User(AbstractUser):
         neither has heard of `status`). Deriving one from the other here means
         the two cannot drift, and — the reason it exists — a status added
         later cannot accidentally authenticate because someone forgot to set
-        `is_active` alongside it. Callers set `status` and nothing else.
+        `is_active` alongside it. A new account sets `status` and nothing else.
 
-        Caveat for future work: a queryset-level `.update(status=...)` skips
-        this and would leave the two out of step. Change status through an
-        instance save."""
+        Status moves go through accounts.lifecycle.USER_LIFECYCLE.move() with
+        extra={"is_active": is_active_for(status)}. move() is a conditional
+        queryset update, so it skips this method and the caller derives
+        is_active itself; what it buys is that a stale copy cannot win a
+        race. An edit's save leaves status out of update_fields (see
+        config.lifecycle.Lifecycle.edit_fields).
+        """
+        from accounts.gmail import email_key
+
         self.is_active = self.status == self.ACTIVE
+        self.email_key = email_key(self.email)
         update_fields = kwargs.get("update_fields")
         if update_fields is not None:
             update_fields = set(update_fields)
             if "status" in update_fields:
-                kwargs["update_fields"] = update_fields | {"is_active"}
+                update_fields |= {"is_active"}
+            if "email" in update_fields:
+                update_fields |= {"email_key"}
+            kwargs["update_fields"] = update_fields
         super().save(*args, **kwargs)
 
     def is_last_active_administrator(self):
@@ -163,13 +194,14 @@ class UserProfile(models.Model):
     facebook = models.CharField(max_length=200, blank=True, default="")
     twitter = models.CharField(max_length=200, blank=True, default="")
     instagram = models.CharField(max_length=200, blank=True, default="")
-    # The PRC license a social worker or psychologist practises under. The
-    # Social Case Study Report's signature block prints both. Only the person
-    # themselves writes them, and only a Staff or Psychologist account has one -
-    # an administrator is IT support. A date in the past is allowed on purpose:
-    # a lapsed license is a fact about the person, not an input error.
-    license_number = models.CharField(max_length=50, blank=True, default="")
-    license_valid_until = models.DateField(null=True, blank=True)
+    # When the ISA verified this account, and who. A psychologist who signed
+    # up on their own is not offered to social workers until this is set
+    # (accounts/verification.py); psychologists that existed when migration
+    # 0021 ran were marked then.
+    verified_at = models.DateTimeField(null=True, blank=True)
+    verified_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True,
+        on_delete=models.SET_NULL, related_name="+")
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -181,14 +213,10 @@ class UserProfile(models.Model):
 
 
 class AgencyProfile(models.Model):
-    """Who the agency is, as printed on its reports: one row, pk=1.
+    """Who the agency is: one row, pk=1.
 
-    Agency-wide and set by an administrator in Settings. It exists because the
-    Social Case Study Report's signature block needs the Head of Office's name
-    and the printed headings need the office's name and address, and until now
-    those were typed into each report by hand or not at all. The ISA is the
-    agency's IT support and not the head of office, so the Head of Office is a
-    name and a title held here, never an account.
+    Agency-wide and set by an administrator in Settings. It holds the agency's
+    name, the office address that calendar invites carry, and contact details.
 
     Blank is a valid state - an agency that has not filled it in prints lines
     to complete by hand, as the other printed forms do.
@@ -197,8 +225,6 @@ class AgencyProfile(models.Model):
     agency_name = models.CharField(max_length=200, blank=True, default="")
     office_address = models.TextField(max_length=500, blank=True, default="")
     contact_details = models.TextField(max_length=300, blank=True, default="")
-    head_of_office_name = models.CharField(max_length=150, blank=True, default="")
-    head_of_office_title = models.CharField(max_length=150, blank=True, default="")
     updated_at = models.DateTimeField(auto_now=True)
 
     class Meta:
@@ -245,6 +271,96 @@ class PhoneVerification(models.Model):
 
     def __str__(self):
         return f"Phone verification for {self.user.email}"
+
+
+class EmailCode(models.Model):
+    """A six-digit code mailed to a Gmail address, for signing up or signing in
+    (accounts/email_codes.py). One row per (address, purpose).
+
+    In the database for the reason EmailVerification is: the cache is per
+    process and gunicorn runs several. Keyed by `email_key` and not by a user,
+    because a sign-up code exists before the account does. The code itself is
+    never stored, only an HMAC of it, so a copy of this table cannot sign
+    anybody in. `email` is where the code was actually mailed.
+    """
+
+    SIGNUP = "signup"
+    SIGNIN = "signin"
+    PURPOSES = [(SIGNUP, "Sign up"), (SIGNIN, "Sign in")]
+
+    email_key = models.CharField(max_length=254)
+    purpose = models.CharField(max_length=10, choices=PURPOSES)
+    email = models.EmailField()
+    # Blank means no code is outstanding.
+    code_hash = models.CharField(max_length=64, blank=True, default="")
+    tries = models.PositiveSmallIntegerField(default=0)
+    expires_at = models.DateTimeField(null=True, blank=True)
+    last_sent_at = models.DateTimeField(null=True, blank=True)
+    window_started_at = models.DateTimeField(null=True, blank=True)
+    sent_in_window = models.PositiveSmallIntegerField(default=0)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = "tbl_email_code"
+        constraints = [
+            models.UniqueConstraint(fields=["email_key", "purpose"],
+                                    name="one_email_code_per_address_and_purpose"),
+        ]
+
+    def __str__(self):
+        return f"{self.purpose} code for {self.email_key}"
+
+
+class IsaRecoveryUse(models.Model):
+    """One server recovery key that has been used (accounts/isa_recovery.py).
+
+    Only an HMAC of the value is kept, never the value, so a copy of this table
+    cannot sign anybody in. The unique digest is what makes a key work once: a
+    variable left set on the server would otherwise reset the ISA's new password
+    at every restart.
+    """
+
+    digest = models.CharField(max_length=64, unique=True)
+    used_at = models.DateTimeField()
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True,
+        on_delete=models.SET_NULL, related_name="+")
+
+    class Meta:
+        db_table = "tbl_isa_recovery_use"
+
+    def __str__(self):
+        return f"Recovery key used {self.used_at:%Y-%m-%d}"
+
+
+class WeeklyDigestSent(models.Model):
+    """A weekly email already claimed for one person in one ISO week
+    (accounts/email_notifications.py `send_weekly_unheld`).
+
+    The row IS the claim: the sweep that inserts it sends the email, and a
+    second sweep, in this process or another, hits the unique constraint and
+    sends nothing. If the email could not be queued the row is deleted again,
+    so the next sweep tries. `week` is "YYYY-Www" in the agency's time zone;
+    `kind` is the catalogue key, so a second weekly email can share the table.
+    Holds no count and no case, only that a week was dealt with.
+    """
+
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE,
+        related_name="weekly_digests_sent")
+    week = models.CharField(max_length=8)
+    kind = models.CharField(max_length=40)
+    created_at = models.DateTimeField(default=timezone.now)
+
+    class Meta:
+        db_table = "tbl_weekly_digest_sent"
+        constraints = [
+            models.UniqueConstraint(
+                fields=["user", "week", "kind"], name="uniq_weekly_digest_per_week"),
+        ]
+
+    def __str__(self):
+        return f"{self.kind} {self.week} for user {self.user_id}"
 
 
 class EmailVerification(models.Model):

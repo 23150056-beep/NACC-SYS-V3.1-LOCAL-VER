@@ -2,6 +2,7 @@ import re
 from datetime import date
 
 from django.contrib.auth import get_user_model
+from django.db import transaction
 from django.utils import timezone
 from rest_framework import viewsets, status
 from rest_framework.decorators import action
@@ -9,31 +10,36 @@ from rest_framework.exceptions import PermissionDenied, ValidationError
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
+from accounts import capabilities
 from accounts.display import display_name
+from accounts.permissions import UsesTheSystem
 from accounts.sms_notifications import notify_custodian
 from accounts.models import Role
 from accounts.scoping import role_of as _role, scope_to_visible
 from activity.models import ActivityLog
-from activity.services import log_activity
+from activity.services import log_activity, tell_record_holder
 from children.models import Child
 from scheduling import booking
+from scheduling.lifecycle import APPOINTMENT_LIFECYCLE
 from scheduling.models import (
     AvailabilityBlock, Appointment, CustodianReminder, Unavailability,
 )
 from scheduling.serializers import (
-    AvailabilityBlockSerializer, AppointmentSerializer, UnavailabilitySerializer,
+    AvailabilityBlockSerializer, AppointmentSerializer, BookedAhead, UnavailabilitySerializer,
 )
 from scheduling.session_mail import BOOKED, CANCELLED, MOVED, session_changed
 
 
 # How far ahead a month can be asked for: a year, this month included.
-MONTHS_AHEAD = 12
+MONTHS_AHEAD = booking.MONTHS_AHEAD
 
 
 class AvailabilityBlockViewSet(viewsets.ModelViewSet):
     """Psychologists manage their own availability; admin manages all;
     staff read (to book against)."""
-    permission_classes = [IsAuthenticated]
+    # Every action - list, detail, slots, month, openings, next-slots,
+    # combine, psychologists - needs a role the code lists.
+    permission_classes = [IsAuthenticated, UsesTheSystem]
     pagination_class = None
     serializer_class = AvailabilityBlockSerializer
 
@@ -45,6 +51,16 @@ class AvailabilityBlockViewSet(viewsets.ModelViewSet):
         if psy and str(psy).isdigit():
             qs = qs.filter(psychologist_id=psy)
         return qs
+
+    def list(self, request, *args, **kwargs):
+        # Read once so the "already booked" counts for every window come from
+        # one query rather than one each. The list holds every active window
+        # of each psychologist on it (only `active` and `psychologist` narrow
+        # it), so the one-off overrides are read from it, not asked for.
+        blocks = list(self.filter_queryset(self.get_queryset()))
+        context = {**self.get_serializer_context(), "booked_ahead": BookedAhead(blocks, blocks_complete=True)}
+        serializer = self.get_serializer_class()(blocks, many=True, context=context)
+        return Response(serializer.data)
 
     def _assert_can_write(self, psychologist_id):
         role = _role(self.request)
@@ -79,6 +95,61 @@ class AvailabilityBlockViewSet(viewsets.ModelViewSet):
     def perform_destroy(self, instance):
         self._assert_can_write(instance.psychologist_id)
         instance.delete()
+
+    @action(detail=False, methods=["post"], url_path="combine")
+    def combine(self, request):
+        """Fold the several windows a day may still hold into one.
+
+        Databases from before the one-window rule can hold two or more active
+        windows on one day; they keep working and are never merged on their
+        own. This is the person's way to do it: the lowest id is kept, spans
+        the earliest start to the latest end, and carries the SUM of the
+        capacities, so the day's total is what it was. Sessions already booked
+        are untouched - removing a window never cancels what is agreed.
+        """
+        role = _role(request)
+        if role not in capabilities.MANAGES_AVAILABILITY:
+            raise PermissionDenied("You can only manage your own availability.")
+        ids = request.data.get("ids") if hasattr(request.data, "get") else None
+        if (not isinstance(ids, list) or len(ids) < 2
+                or any(isinstance(i, bool) or not isinstance(i, int) for i in ids)):
+            raise ValidationError({"ids": "Pick at least two windows to combine."})
+        if len(set(ids)) != len(ids):
+            raise ValidationError({"ids": "The same window was picked twice."})
+
+        with transaction.atomic():
+            blocks = list(AvailabilityBlock.objects.select_for_update()
+                          .filter(pk__in=ids).order_by("id"))
+            if len(blocks) != len(ids):
+                raise ValidationError({"ids": "One of those windows no longer exists. "
+                                              "Reload and try again."})
+            for owner_id in {b.psychologist_id for b in blocks}:
+                self._assert_can_write(owner_id)
+            if len({b.psychologist_id for b in blocks}) != 1:
+                raise ValidationError({"ids": "Those windows belong to different "
+                                              "psychologists."})
+            if not all(b.active for b in blocks):
+                raise ValidationError({"ids": "Only active windows can be combined."})
+            if len({(b.date, None if b.date else b.weekday) for b in blocks}) != 1:
+                raise ValidationError({"ids": "Those windows are not on the same day."})
+            keep, rest = blocks[0], blocks[1:]
+            keep.start_time = min(b.start_time for b in blocks)
+            keep.end_time = max(b.end_time for b in blocks)
+            # The span must not swallow a window that was left out: capacity
+            # would be counted twice across the pair.
+            others = AvailabilityBlock.objects.filter(
+                psychologist_id=keep.psychologist_id, active=True,
+                date=keep.date, weekday=keep.weekday,
+                start_time__lt=keep.end_time, end_time__gt=keep.start_time,
+            ).exclude(pk__in=ids)
+            if others.exists():
+                raise ValidationError({"ids": "Another window on that day lies between "
+                                              "them. Combine every window on the day."})
+            keep.capacity = sum(b.capacity for b in blocks)
+            keep.save()
+            AvailabilityBlock.objects.filter(pk__in=[b.pk for b in rest]).delete()
+        keep.refresh_from_db()
+        return Response(self.get_serializer(keep).data)
 
     @action(detail=False, methods=["get"], url_path="openings")
     def openings(self, request):
@@ -245,6 +316,68 @@ class AvailabilityBlockViewSet(viewsets.ModelViewSet):
             **found,
         })
 
+    @action(detail=False, methods=["get"], url_path="psychologists")
+    def psychologists(self, request):
+        """Which psychologists the booking drawer may offer, for this child,
+        length and (optionally) day - see booking.psychologist_picker.
+
+        Staff and the administrator only: a psychologist books on their own
+        calendar and has no picker. A child the asker cannot see is a 404 and
+        so is an `exclude` that is not an appointment of that child; without a
+        child `exclude` is ignored. Explicitly routed (`/psychologists/`), so
+        the router's detail route cannot swallow it as a pk.
+        """
+        if _role(request) not in capabilities.KEEPS_RECORDS:
+            return Response({"detail": "You do not have permission to do this."},
+                            status=403)
+        today = timezone.localdate()
+        day = None
+        asked = request.query_params.get("day")
+        if asked:
+            try:
+                day = date.fromisoformat(asked)
+            except ValueError:
+                return Response({"detail": "A day in YYYY-MM-DD, please."}, status=400)
+            if day < today:
+                return Response({"detail": "That day has already passed.",
+                                 "today": today.isoformat()}, status=400)
+            if day > booking.last_bookable_day(today):   # the month endpoint's own window
+                return Response({"detail": f"Days can be booked up to {MONTHS_AHEAD} "
+                                           f"months ahead.",
+                                 "today": today.isoformat()}, status=400)
+
+        child = None
+        child_id = request.query_params.get("child")
+        if child_id:
+            if not str(child_id).isdigit():
+                return Response({"detail": "Which child?"}, status=400)
+            child = scope_to_visible(Child.objects.filter(pk=child_id), request,
+                                     path=None).first()
+            if child is None:
+                return Response({"detail": "Not found."}, status=404)
+        try:
+            duration = int(request.query_params.get("duration") or 60)
+        except ValueError:
+            duration = 60
+        duration = max(15, min(duration, 8 * 60))
+
+        exclude = request.query_params.get("exclude")
+        if (exclude or "") and child is not None:
+            if not exclude.isdigit() or not Appointment.objects.filter(
+                    pk=exclude, child=child).exists():
+                return Response({"detail": "Not found."}, status=404)
+            exclude = int(exclude)
+        else:
+            exclude = None
+
+        # The same list /api/psychologists/ gives the assign picker.
+        User = get_user_model()
+        people = (User.objects
+                  .filter(role__role_name=Role.PSYCHOLOGIST, status=User.ACTIVE)
+                  .order_by("last_name", "first_name", "id"))
+        return Response(booking.psychologist_picker(
+            people, child, duration_minutes=duration, day=day, exclude_id=exclude))
+
     @action(detail=False, methods=["get"], url_path="next-slots")
     def next_slots(self, request):
         """The next times a child can be booked with their psychologist -
@@ -303,7 +436,7 @@ class UnavailabilityViewSet(viewsets.ModelViewSet):
     many are caught, so the screen can warn rather than silently cancel.
     """
 
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAuthenticated, UsesTheSystem]
     pagination_class = None
     serializer_class = UnavailabilitySerializer
 
@@ -410,6 +543,13 @@ class AppointmentViewSet(viewsets.ModelViewSet):
         role = _role(self.request)
         if role == Role.PSYCHOLOGIST:
             qs = qs.filter(psychologist=self.request.user)
+        elif role in capabilities.KEEPS_RECORDS:
+            # The whole calendar: a booking needs the psychologist's real day.
+            # Names are still masked by shows_name for a social worker.
+            pass
+        else:
+            # A role no branch names sees no sessions.
+            qs = qs.none()
         frm = self.request.query_params.get("from")
         to = self.request.query_params.get("to")
         if frm:
@@ -454,10 +594,12 @@ class AppointmentViewSet(viewsets.ModelViewSet):
         role = _role(self.request)
         if role == Role.PSYCHOLOGIST:
             psychologist = self.request.user
-        else:
+        elif role in capabilities.KEEPS_RECORDS:
             psychologist = serializer.validated_data.get("psychologist")
             if psychologist is None:
                 raise ValidationError({"psychologist": "Select the psychologist."})
+        else:
+            raise PermissionDenied("You do not have permission to book sessions.")
         self._require_own_child(serializer.validated_data.get("child"), "book")
         self._validate_booking(psychologist,
                                serializer.validated_data.get("child"),
@@ -467,6 +609,9 @@ class AppointmentViewSet(viewsets.ModelViewSet):
         log_activity(self.request.user, ActivityLog.CREATED, ActivityLog.RECORD,
                      entity_type="Appointment", entity_label=obj.child.fullname,
                      entity_id=obj.id, recipient=obj.psychologist)
+        tell_record_holder(self.request.user, ActivityLog.CREATED, child=obj.child,
+                           entity_type="Appointment", entity_label=obj.child.fullname,
+                           entity_id=obj.id)
         # The custodian brings the child, so they hear it is booked - when
         # they agreed to texts and the number was confirmed
         # (children/custodian.py). Queued for after the save commits.
@@ -484,23 +629,47 @@ class AppointmentViewSet(viewsets.ModelViewSet):
         """
         instance = serializer.instance
         data = serializer.validated_data
+        # Only a session still to be held has a time to change; status moves
+        # have their own door (_set_status). Notes and purpose of a past
+        # session stay editable.
+        moves = ("psychologist" in data and data["psychologist"] != instance.psychologist) \
+            or ("start" in data and data["start"] != instance.start) \
+            or ("duration_minutes" in data
+                and data["duration_minutes"] != instance.duration_minutes)
+        if instance.status != Appointment.SCHEDULED and moves:
+            raise ValidationError({"detail": (
+                "Only a scheduled appointment can be moved. This one is "
+                f"{instance.get_status_display().lower()}.")})
+        # An appointment stays with the child it was booked for. Moving it onto
+        # another child would also skip that child's referral check.
+        if "child" in data and data["child"] != instance.child:
+            raise ValidationError({"child": (
+                "An appointment stays with the child it was booked for. "
+                "Cancel it and book the other child.")})
         # A social worker changes only their own children's sessions. A
         # psychologist's own calendar is theirs to edit even for a child since
-        # reassigned; the child a session is moved TO is checked for everyone.
-        if _role(self.request) == Role.STAFF:
+        # reassigned; a session never changes child (refused above).
+        role = _role(self.request)
+        if role == Role.PSYCHOLOGIST:
+            pass
+        elif role in capabilities.KEEPS_RECORDS:
+            # scope_to_visible gives the ISA every child and a social worker
+            # their own, so this is "any" for the one and "own" for the other.
             self._require_own_child(instance.child, "change")
-        if "child" in data and data["child"] != instance.child:
-            self._require_own_child(data["child"], "change")
+        else:
+            raise PermissionDenied("You do not have permission to change sessions.")
         psychologist = data.get("psychologist") or instance.psychologist
         if _role(self.request) == Role.PSYCHOLOGIST:
             psychologist = instance.psychologist
-        self._validate_booking(
-            psychologist,
-            data.get("child", instance.child),
-            data.get("start", instance.start),
-            data.get("duration_minutes", instance.duration_minutes),
-            exclude_id=instance.pk,
-        )
+        # A past session's notes are not a booking, so no booking rule applies.
+        if instance.status == Appointment.SCHEDULED:
+            self._validate_booking(
+                psychologist,
+                data.get("child", instance.child),
+                data.get("start", instance.start),
+                data.get("duration_minutes", instance.duration_minutes),
+                exclude_id=instance.pk,
+            )
         was_at, was_for, was_with = (instance.start, instance.duration_minutes,
                                      instance.psychologist)
         obj = serializer.save(psychologist=psychologist)
@@ -512,6 +681,9 @@ class AppointmentViewSet(viewsets.ModelViewSet):
         log_activity(self.request.user, ActivityLog.UPDATED, ActivityLog.RECORD,
                      entity_type="Appointment", entity_label=obj.child.fullname,
                      entity_id=obj.id, recipient=obj.psychologist)
+        tell_record_holder(self.request.user, ActivityLog.UPDATED, child=obj.child,
+                           entity_type="Appointment", entity_label=obj.child.fullname,
+                           entity_id=obj.id)
         if (obj.start != was_at and obj.status == Appointment.SCHEDULED
                 and obj.start > timezone.now()):
             self.custodian_text = notify_custodian(obj, "moved")
@@ -529,32 +701,59 @@ class AppointmentViewSet(viewsets.ModelViewSet):
     def _set_status(self, request, pk, new_status):
         obj = self.get_object()
         role = _role(request)
-        allowed = role == Role.ADMINISTRATOR or obj.psychologist_id == request.user.id \
-            or (role == Role.STAFF and new_status == Appointment.CANCELLED)
+        # Any outcome on any session is the ISA's (a comparison, not a read
+        # list). Whoever holds the session as its psychologist records its
+        # outcome, a Staff account that holds one included (a psychologist
+        # whose role was changed); the list leaves the Officer out, because
+        # the Officer is never a psychologist. A social worker may otherwise
+        # only cancel, and only their own child's (below).
+        allowed = (role == Role.ADMINISTRATOR
+                   or (role in capabilities.RECORDS_OWN_SESSION_OUTCOMES
+                       and obj.psychologist_id == request.user.id)
+                   or (role in capabilities.SOCIAL_WORK
+                       and new_status == Appointment.CANCELLED))
         if not allowed:
             return Response({"detail": "You cannot update this appointment."},
                             status=status.HTTP_403_FORBIDDEN)
-        if role == Role.STAFF:
+        if role in capabilities.SOCIAL_WORK:
             self._require_own_child(obj.child, "cancel")
+            # An outcome the psychologist recorded is not the social worker's
+            # to erase. A Staff account that holds the session as its own
+            # psychologist (a psychologist whose role was changed) is that
+            # psychologist and keeps the right to correct its own outcome.
+            if (obj.status in (Appointment.COMPLETED, Appointment.NO_SHOW)
+                    and obj.psychologist_id != request.user.id):
+                return Response(
+                    {"detail": "Only the psychologist can change a recorded outcome."},
+                    status=status.HTTP_403_FORBIDDEN)
         # Cancelling stays available at any time - a session called off on the
         # day, or a no-show written up late, are both normal. Recording an
         # OUTCOME is different: it is a claim about something that happened.
-        if new_status in (Appointment.COMPLETED, Appointment.NO_SHOW):
-            if obj.status == Appointment.CANCELLED:
-                return Response(
-                    {"detail": "This appointment was cancelled. Book a new one rather "
-                               "than recording an outcome against it."},
-                    status=status.HTTP_400_BAD_REQUEST)
-            if obj.start > timezone.now():
-                return Response(
-                    {"detail": "This appointment has not happened yet."},
-                    status=status.HTTP_400_BAD_REQUEST)
+        if not APPOINTMENT_LIFECYCLE.allows(obj.status, new_status):
+            if (new_status in (Appointment.COMPLETED, Appointment.NO_SHOW)
+                    and obj.status == Appointment.CANCELLED):
+                detail = ("This appointment was cancelled. Book a new one rather "
+                          "than recording an outcome against it.")
+            else:
+                detail = f"This appointment is already {obj.get_status_display().lower()}."
+            return Response({"detail": detail}, status=status.HTTP_400_BAD_REQUEST)
+        if new_status in (Appointment.COMPLETED, Appointment.NO_SHOW) \
+                and obj.start > timezone.now():
+            return Response(
+                {"detail": "This appointment has not happened yet."},
+                status=status.HTTP_400_BAD_REQUEST)
         was = obj.status
-        obj.status = new_status
-        obj.save(update_fields=["status", "updated_at"])
+        # The notifications below run only for the request that made the move.
+        if not APPOINTMENT_LIFECYCLE.move(obj, new_status):
+            return Response(
+                {"detail": "This appointment changed a moment ago. Reload to see it."},
+                status=status.HTTP_409_CONFLICT)
         log_activity(request.user, ActivityLog.UPDATED, ActivityLog.RECORD,
                      entity_type="Appointment", entity_label=obj.child.fullname,
                      entity_id=obj.id, recipient=obj.psychologist)
+        tell_record_holder(request.user, ActivityLog.UPDATED, child=obj.child,
+                           entity_type="Appointment", entity_label=obj.child.fullname,
+                           entity_id=obj.id)
         # The custodian hears of a session called off before it happens, and
         # of a no-show recorded the same day - "today's appointment" written
         # up a week late would be wrong, so a late one sends nothing.

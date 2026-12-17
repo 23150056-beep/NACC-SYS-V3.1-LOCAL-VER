@@ -47,7 +47,7 @@ export default function Sidebar() {
   const location = useLocation();
   const navigate = useNavigate();
   const layout = useLayout();
-  const { stats, pendingAccess, pendingAssignments } = useCensus();
+  const { stats, pendingAssignments } = useCensus();
 
   const role = user?.role_name || 'Staff';
   const name = user?.fullname || user?.username || 'User';
@@ -85,7 +85,7 @@ export default function Sidebar() {
   }, [stats.today_schedule, stats.care_gaps]);
 
   // Records carries the psychologist's unanswered assignment requests.
-  const badgeFor = (id) => (id === 'users' ? pendingAccess : id === 'records' ? pendingAssignments : 0);
+  const badgeFor = (id) => (id === 'records' ? pendingAssignments : 0);
 
   return (
     <aside
@@ -127,7 +127,7 @@ export default function Sidebar() {
           const badge = badgeFor(s.id);
           return (
             <Link
-              key={s.id} to={s.to} title={s.label} aria-current={active ? 'page' : undefined}
+              key={s.id} to={s.to} className="racco-btn" title={s.label} aria-current={active ? 'page' : undefined}
               style={railRowStyle({ active, icons: !labels })}
               onMouseEnter={(e) => { if (!active) e.currentTarget.style.background = 'rgba(255,255,255,0.6)'; }}
               onMouseLeave={(e) => { if (!active) e.currentTarget.style.background = 'transparent'; }}

@@ -38,7 +38,9 @@ function read() {
  * them AND the inch, so the bar had to shrink 96px as the window grew.
  * `spare` is worked out against the widest header there is (the ISA: six tabs,
  * the longest role label) with 30px to play with, so a different font does not
- * push a tab under the bar. */
+ * push a tab under the bar. The RACC Officer has the same six tabs but its chip
+ * reads the short form (ROLE_META.Officer.short, "RACC Officer", on one line),
+ * which is narrower than the ISA's, so the same figures cover it. */
 function searchBarWidth(width) {
   const was = width < 1180 ? 210 : width < 1400 ? 268 : 320;
   return Math.min(was + 96, Math.max(was, width - 536));
@@ -103,16 +105,6 @@ export function LayoutProvider({ children }) {
       // Column folds, keyed off the PANE and not the window.
       recordsCategoryCol: paneWidth >= 940,
       recordsPsychCol: paneWidth >= 780,
-      /* Progress Monitoring carries three more columns than Records, so it
-       * folds one step earlier at every stage — and these numbers are measured
-       * against the live vocabulary, not guessed. The first pass used the
-       * mockup's thresholds, whose strings were shorter than the real ones
-       * ("Pre-Assessment · Family Tracing & Reunification" is 47 characters),
-       * and the last two columns ran off the right edge at 1440. */
-      monitorPsychCol: paneWidth >= 1290,
-      monitorPaCol: paneWidth >= 1150,
-      monitorLastCol: paneWidth >= 1010,
-      monitorClassCol: paneWidth >= 890,
     };
   }, [width, screenId]);
 
@@ -129,6 +121,5 @@ export function useLayout() {
     brandTextOn: true, identityOn: true, utilityIconsOn: true,
     searchWidth: 416, searchHintOn: true, searchPanelWidth: 430, tabWidth: 86,
     recordsCategoryCol: true, recordsPsychCol: true,
-    monitorPsychCol: true, monitorPaCol: true, monitorLastCol: true, monitorClassCol: true,
   };
 }

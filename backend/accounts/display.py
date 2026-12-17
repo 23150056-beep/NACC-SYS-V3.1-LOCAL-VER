@@ -83,3 +83,17 @@ def entered_name(person, fallback=""):
     if isinstance(name, str):
         name = one_line(name)
     return name or fallback
+
+
+# What an account with no typed name is called where its email address must
+# not be shown (the RACC Officer's casework desk and the sentences it reads).
+UNNAMED = "Unnamed account"
+
+
+def name_or_number(person):
+    """`entered_name`, or "Unnamed account #<id>" for an account with no name:
+    never the email address, and two nameless accounts still read differently
+    on a picker. "" for None."""
+    if person is None:
+        return ""
+    return entered_name(person, f"{UNNAMED} #{person.pk}")

@@ -11,7 +11,9 @@ import { useToast } from '../context/ToastContext';
 import { useConfirm, useNotice } from '../context/ConfirmContext';
 import { useLayout } from '../context/LayoutContext';
 import { ALL_CLOSURE_REASONS, unaskedAnswers } from '../config/caseData';
+import { KEEPS_RECORDS, OVERSEES_CASEWORK } from '../config/roles';
 import { loadAll } from '../utils/load';
+import { useChildren } from '../context/ChildrenContext';
 import { firstError } from '../utils/errors';
 import ChildForm from './children/ChildForm';
 import { EMPTY, NOT_AN_ANSWER, formFromRecord, newIntakeToken } from './children/recordForm';
@@ -23,6 +25,7 @@ import './children/records.css';
 import { ageFrom, ageGroup, caseRef } from '../utils/child';
 import { shortDate } from '../utils/time';
 import AssignmentRequests from '../components/AssignmentRequests';
+import RecordsSummary, { inTile, tilesFor } from './children/RecordsSummary';
 
 // Live "who else has this record open" chip — polls the presence heartbeat endpoint.
 function usePresence(childId) {
@@ -53,22 +56,12 @@ const PA_DOT = {
   Completed: 'var(--success-500)',
 };
 
+// The list's cells: one size up from the shared TD, for a table that reads at a glance.
+const TD14 = { ...TD, fontSize: 14, padding: '14px 14px' };
+
 function csvCell(v) {
   const s = v == null ? '' : String(v);
   return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
-}
-
-// V2 status chip: `Active · Foster Care` / `Archived (Terminated)`.
-function ScheduleChip({ appts = [] }) {
-  if (appts.length === 0) return <span style={{ color: 'var(--text-faint)' }}>—</span>;
-  const today = localDate(new Date());
-  const next = appts[0]; // pre-sorted by start
-  const isToday = next.start.slice(0, 10) === today;
-  return (
-    <Badge tone={isToday ? 'amber' : 'neutral'} size="sm" dot>
-      {isToday ? `Today · ${fmtTime(next.start)}` : `${fmtDay(next.start)}`}
-    </Badge>
-  );
 }
 
 /* Who the child is with, and who has been asked (children/assignment.py).
@@ -95,17 +88,43 @@ function PaState({ status }) {
   );
 }
 
-/* Needs attention, for the Active tab: only what varies. The first two are
- * named, the rest counted, so a row never grows tall. */
-function AttentionCell({ child }) {
-  const items = needsAttention(child);
-  if (items.length === 0) return <span style={{ color: 'var(--text-faint)' }}>Nothing needed</span>;
-  const shown = items.slice(0, 2);
-  const more = items.length - shown.length;
+/* The next session in two lines: the day, then the time. Only the coming seven
+ * days are loaded, so "none" is said as "none this week", never as "none". */
+function NextCell({ child: c, appts }) {
+  if (c.status !== 'active') return <span style={{ color: 'var(--text-faint)' }}>—</span>;
+  const next = (appts || [])[0];
+  if (!next) return <span style={{ color: 'var(--text-muted)' }}>None this week</span>;
+  const isToday = next.start.slice(0, 10) === localDate(new Date());
   return (
-    <span style={{ display: 'inline-flex', flexWrap: 'wrap', gap: 4, alignItems: 'center' }}>
-      {shown.map((i) => <Chip key={i.key} tone={i.tone} title={i.title}>{i.label}</Chip>)}
-      {more > 0 && <Chip tone="faint" title={items.slice(2).map((i) => i.label).join(', ')}>+{more} more</Chip>}
+    <span style={{ display: 'inline-flex', flexDirection: 'column', gap: 1 }}>
+      <span style={{ fontWeight: 600, fontSize: 14, color: isToday ? 'var(--amber-700)' : 'var(--text-strong)' }}>{isToday ? 'Today' : fmtDay(next.start)}</span>
+      <span style={{ fontSize: 13, color: 'var(--text-muted)' }}>{fmtTime(next.start)}</span>
+    </span>
+  );
+}
+
+/* One status for the row: what is most urgent for the people who work the
+ * record, the pre-assessment word for a psychologist, "Closed" for an archived
+ * row. The first item is named, the rest counted, so a row never grows tall. */
+const ATTN_ICON = { danger: 'alert-circle', amber: 'alert-triangle', neutral: 'clock' };
+const ATTN_COLOR = { danger: 'var(--red-700)', amber: 'var(--amber-700)', neutral: 'var(--text-muted)' };
+function StatusCell({ child: c, canManage }) {
+  if (c.status !== 'active') return <Badge tone="neutral" size="sm">Closed</Badge>;
+  if (!canManage) return <span style={{ fontSize: 14, fontWeight: 600, color: 'var(--text-body)' }}><PaState status={c.pre_assessment_status} /></span>;
+  const items = needsAttention(c);
+  if (items.length === 0) {
+    return (
+      <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 14, fontWeight: 600, color: 'var(--success-700)', whiteSpace: 'nowrap' }}>
+        <Icon name="check-circle" size={16} /> All set
+      </span>
+    );
+  }
+  const [first, ...rest] = items;
+  return (
+    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 14, color: ATTN_COLOR[first.tone], flexWrap: 'wrap' }} title={items.map((i) => i.label).join(', ')}>
+      <Icon name={ATTN_ICON[first.tone]} size={16} />
+      <span style={{ minWidth: 0 }}>{first.label}</span>
+      {rest.length > 0 && <span style={{ color: 'var(--text-muted)', fontSize: 13 }} title={rest.map((i) => i.label).join(', ')}>+{rest.length} more</span>}
     </span>
   );
 }
@@ -118,7 +137,7 @@ function PsychologistCell({ child: c, canManage, onAssign }) {
   // ask someone else, and without a button here that is a dead end.
   const assign = canManage && c.status === 'active' && !c.psychologist && (!pending || unanswered);
   return (
-    <span style={{ display: 'inline-flex', flexDirection: 'column', alignItems: 'flex-start', gap: 3 }}>
+    <span style={{ display: 'inline-flex', flexDirection: 'column', alignItems: 'flex-start', gap: 3, fontSize: 14 }}>
       {c.psychologist_name && <span>{c.psychologist_name}</span>}
       {pending && (
         <span title={`Asked ${pending.requested_by_name ? `by ${pending.requested_by_name} ` : ''}— the child joins their records once they accept`}>
@@ -134,7 +153,7 @@ function PsychologistCell({ child: c, canManage, onAssign }) {
         <button title={pending ? `${pending.psychologist_name} has not answered - ask someone else for ${c.fullname}` : `Assign a psychologist to ${c.fullname}`}
           aria-label={pending ? `Ask another psychologist about ${c.fullname}` : `Assign psychologist to ${c.fullname}`}
           onClick={(e) => { e.stopPropagation(); onAssign(); }} {...hoverLift({ lift: -1, shadow: 'var(--shadow-md)' })}
-          style={{ display: 'inline-flex', alignItems: 'center', gap: 5, padding: '3px 10px', borderRadius: 'var(--radius-pill)', border: '1px dashed var(--blue-300)', background: 'var(--blue-50)', color: 'var(--blue-700)', fontFamily: 'var(--font-sans)', fontWeight: 700, fontSize: 11.5, cursor: 'pointer' }}>
+          style={{ display: 'inline-flex', alignItems: 'center', gap: 5, padding: '3px 10px', borderRadius: 'var(--radius-pill)', border: '1px dashed var(--blue-300)', background: 'var(--blue-50)', color: 'var(--blue-700)', fontFamily: 'var(--font-sans)', fontWeight: 700, fontSize: 13, cursor: 'pointer' }}>
           <Icon name="user-plus" size={13} /> {pending ? 'Ask someone else' : 'Assign'}
         </button>
       )}
@@ -151,14 +170,18 @@ export default function Children() {
   const notice = useNotice();
   const navigate = useNavigate();
   const layout = useLayout();
-  const canManage = ['Administrator', 'Staff'].includes(user?.role_name);
-  const isAdmin = user?.role_name === 'Administrator';
+  const canManage = KEEPS_RECORDS.includes(user?.role_name);
+  // Chooses who holds a record, closes by outcome, removes a duplicate: the
+  // ISA and the RACC Officer (config/roles.js, the server's rule).
+  const isAdmin = OVERSEES_CASEWORK.includes(user?.role_name);
   const isPsych = user?.role_name === 'Psychologist';
-  const [children, setChildren] = useState([]);
+  // The shared list (context/ChildrenContext), closed cases included. Every
+  // `load()` below asks the server again, so a write is shown as it lands.
+  const { children, loaded, revalidate: revalidateChildren, refresh: refreshChildren } = useChildren();
   const [psychologists, setPsychologists] = useState([]);
   // Social worker accounts, for the ISA's filter and the form's owner field.
   // Each SW sees only the records they hold (accounts/scoping.py), so only
-  // the ISA ever chooses or moves one.
+  // the ISA and the RACC Officer ever choose or move one.
   const [socialWorkers, setSocialWorkers] = useState([]);
   const [swFilter, setSwFilter] = useState('');
   const [blocks, setBlocks] = useState([]);
@@ -199,19 +222,22 @@ export default function Children() {
 
   useEffect(() => { if (status !== 'inactive') setReasonFilter(''); }, [status]);
 
-  const load = useCallback(() => {
+  // `fresh` is true after a write (the list is asked for again outright) and
+  // false as the screen opens (a request already out is joined).
+  const loadWith = useCallback((fresh) => {
     const today = new Date();
     const weekAhead = new Date(today); weekAhead.setDate(today.getDate() + 7);
     return loadAll(toast, [
       // Include inactive (terminated) cases — the V2 roster shows them with chips.
-      () => api.get('/children/?include_archived=true').then((r) => setChildren(r.data)),
+      () => (fresh ? refreshChildren() : revalidateChildren()),
       // Active psychologists + current caseload. Admin/staff only, at both
       // ends: the endpoint is IsAdminOrStaff, and the list is only rendered
       // behind canManage. Asking as a psychologist earned a guaranteed 403.
       canManage && (() => api.get('/psychologists/').then((r) => setPsychologists(r.data))),
-      isAdmin && (() => api.get('/users/').then((r) => setSocialWorkers((r.data || [])
-        .filter((u) => u.role_name === 'Staff' && u.status === 'active')
-        .map((u) => ({ id: u.id, name: u.fullname || u.email }))
+      // Who may hold a record (GET /social-workers/): the ISA and the RACC
+      // Officer read the same list, and neither is sent to the user directory.
+      isAdmin && (() => api.get('/social-workers/').then((r) => setSocialWorkers((r.data || [])
+        .map((u) => ({ id: u.id, name: u.name, active: u.active, mayHold: u.may_hold }))
         .sort((a, b) => a.name.localeCompare(b.name))))),
       // Availability blocks power the assignment-time comparison panel — admin/staff only.
       canManage && (() => api.get('/availability/').then((r) => setBlocks(r.data))),
@@ -231,10 +257,35 @@ export default function Children() {
         // still reports the failure once, with everything else.
         .catch((e) => { setApptsByChild({}); throw e; }),
     ], 'Could not load the records. Check your connection and refresh.');
-  }, [canManage, isAdmin, toast]);
-  useEffect(() => { load(); }, [load]);
+  }, [canManage, isAdmin, toast, refreshChildren, revalidateChildren]);
+  const load = useCallback(() => loadWith(true), [loadWith]);
+  useEffect(() => { loadWith(false); }, [loadWith]);
 
-  const setQ = (v) => setSearchParams(v ? { q: v } : {}, { replace: true });
+  // A tile filter lives in the address as ?view=, so a link reproduces the view.
+  const tiles = tilesFor({ isPsych, isAdmin });
+  const viewParam = searchParams.get('view');
+  const askedView = tiles.some((t) => t.key === viewParam && t.key !== 'all') ? viewParam : null;
+  const [tile, setTile] = useState(askedView);
+  useEffect(() => { if (askedView) { setTile(askedView); setStatus('active'); } }, [askedView]);
+  // Only Active has tiles: on the other tabs the filter is simply not applied.
+  const tileKey = status === 'active' && tiles.some((t) => t.key === tile) ? tile : null;
+  const tileLabel = tiles.find((t) => t.key === tileKey)?.label;
+  const withParams = (change) => {
+    const next = new URLSearchParams(searchParams);
+    Object.entries(change).forEach(([k, v]) => (v ? next.set(k, v) : next.delete(k)));
+    setSearchParams(next, { replace: true });
+  };
+  const pickTile = (key) => {
+    setTile(key);
+    if (key) setStatus('active');
+    withParams({ view: key, ...(key && searchParams.get('status') ? { status: 'active' } : {}) });
+  };
+  const pickStatus = (s) => {
+    setStatus(s);
+    if (s !== 'active' && (tile || viewParam)) { setTile(null); withParams({ view: null }); }
+  };
+
+  const setQ = (v) => withParams({ q: v });
 
   const rows = useMemo(() => children.map((c) => ({
     ...c,
@@ -254,11 +305,14 @@ export default function Children() {
   const visible = rows
     .filter((c) => fold(c.fullname).includes(wanted) || c.ref.toLowerCase().includes(wanted))
     .filter((c) => status === 'all' || c.status === status)
+    .filter((c) => !tileKey || inTile(tileKey, c, apptsByChild))
     .filter((c) => !showArchiveColumns || !reasonFilter || c.termination?.reason_category === reasonFilter)
     .filter((c) => !isAdmin || !swFilter
       || (swFilter === 'none' ? !c.social_worker : String(c.social_worker) === swFilter))
     .sort((a, b) => sortMode === 'newest'
-      ? b.id - a.id  // LIFO: newest record first
+      // LIFO: the record edited most recently first (ISO text orders as time),
+      // newest created breaking a tie.
+      ? String(b.updated_at || '').localeCompare(String(a.updated_at || '')) || b.id - a.id
       : a.fullname.localeCompare(b.fullname, undefined, { sensitivity: 'base' }));
 
   const STATUS_FILTERS = [
@@ -274,7 +328,6 @@ export default function Children() {
   // The Active tab's Case Status said "Active" on every row, so there it gives
   // way to what actually varies. Only for those who can act on it (SW, ISA):
   // the facts are the social worker's care gaps. All and Archived keep it.
-  const showAttention = canManage && status === 'active' && !showArchiveColumns;
   const phone = layout.width < 640;
   const columns = showArchiveColumns
     ? [
@@ -285,28 +338,25 @@ export default function Children() {
     ]
     : [
       { key: 'child', label: 'Child' },
-      { key: 'type', label: 'Case type' },
-      ...(layout.recordsCategoryCol ? [{ key: 'cat', label: 'Category' }] : []),
-      { key: 'status', label: showAttention ? 'Needs attention' : 'Case status' },
       ...(layout.recordsPsychCol ? [{ key: 'psych', label: 'Psychologist' }] : []),
-      { key: 'pa', label: 'Pre-assessment' },
-      { key: 'next', label: 'Next appointment' },
+      { key: 'next', label: 'Next session' },
+      { key: 'status', label: 'Status' },
       { key: 'act', label: '', right: true },
     ];
 
   // Whatever the fold dropped is appended under the child's name, so a narrow
   // window loses the column and never the fact.
   const subLine = (c) => {
-    if (showArchiveColumns) return [c.ref, c.age != null ? `${c.age}y` : null].filter(Boolean).join(' · ');
+    if (showArchiveColumns) return [c.ref, c.age != null ? `${c.age} yrs` : null].filter(Boolean).join(' · ');
     return [
       c.ref,
-      c.age != null ? `${c.age}y` : null,
-      !layout.recordsCategoryCol ? c.case_category : null,
+      c.age != null ? `${c.age} yrs` : null,
+      c.case_type,
       !layout.recordsPsychCol ? (c.psychologist_name || (c.pending_assignment ? null : 'no psychologist')) : null,
       !layout.recordsPsychCol && c.pending_assignment ? `awaiting ${c.pending_assignment.psychologist_name}` : null,
       // The ISA sees every SW's records, so says whose each is; a SW's list
       // is all theirs, and saying so on every row would be noise.
-      isAdmin ? (c.social_worker_name ? `SW ${c.social_worker_name}` : 'no social worker') : null,
+      isAdmin ? (c.social_worker_name ? `SW ${c.social_worker_name}` : 'No social worker') : null,
     ].filter(Boolean).join(' · ');
   };
 
@@ -346,14 +396,27 @@ export default function Children() {
     return <Chip tone={isToday ? 'amber' : 'neutral'}>{isToday ? `Next: today ${fmtTime(next.start)}` : `Next: ${fmtDay(next.start)}`}</Chip>;
   };
 
+  /* The status as a phone chip, the same words as the table's Status column. */
+  const statusChip = (c) => {
+    if (c.status !== 'active') return <Chip>Closed</Chip>;
+    if (!canManage) return <Chip title={PA_HINT[c.pre_assessment_status]}><span className="racco-rec-dot" style={{ background: PA_DOT[c.pre_assessment_status] || 'var(--ink-300)' }} />{c.pre_assessment_status || '—'}</Chip>;
+    const items = needsAttention(c);
+    if (items.length === 0) return <Chip tone="success"><Icon name="check-circle" size={14} />All set</Chip>;
+    const first = items[0];
+    return (
+      <Chip tone={first.tone} title={items.map((i) => i.label).join(', ')}>
+        <Icon name={ATTN_ICON[first.tone]} size={14} />{first.label}{items.length > 1 ? ` +${items.length - 1} more` : ''}
+      </Chip>
+    );
+  };
+
   /* One child as a phone card. Everything the table shows is here, as chips
    * that wrap, so a narrow screen loses nothing (the table folded it all into
    * one grey line that was cut off). */
   const renderCard = (c) => {
     const pending = c.pending_assignment;
     const declined = !pending && !c.psychologist ? c.declined_assignment : null;
-    const attention = showAttention ? needsAttention(c) : [];
-    const sub = [c.ref, c.age != null ? `${c.age}y` : null, isAdmin ? (c.social_worker_name ? `SW ${c.social_worker_name}` : 'No social worker') : null].filter(Boolean).join(' · ');
+    const sub = [c.ref, c.age != null ? `${c.age} yrs` : null, c.case_type, isAdmin ? (c.social_worker_name ? `SW ${c.social_worker_name}` : 'No social worker') : null].filter(Boolean).join(' · ');
     return (
       <li key={c.id} className="racco-rec-card" data-closed={c.status === 'inactive'} onClick={() => setSel(c)}>
         <div className="racco-rec-card-top">
@@ -366,9 +429,6 @@ export default function Children() {
           {showArchiveColumns ? null : rowMenu(c, 44)}
         </div>
         <div className="racco-rec-card-chips">
-          {c.case_type && <Chip tone="brand">{c.case_type}</Chip>}
-          {c.case_category && <Chip>{c.case_category}</Chip>}
-          {status === 'all' && <Chip tone={c.status === 'active' ? 'success' : 'neutral'}>{c.status === 'active' ? 'Active' : 'Archived'}</Chip>}
           {showArchiveColumns ? (
             <>
               {c.termination?.reason_category && <Chip>{c.termination.reason_category}</Chip>}
@@ -379,10 +439,11 @@ export default function Children() {
               {c.psychologist_name && <Chip>{c.psychologist_name}</Chip>}
               {pending && <Chip tone="amber" title="The child joins their records once they accept.">Awaiting {pending.psychologist_name}</Chip>}
               {declined && <Chip tone="danger" title={`${declined.psychologist_name} declined: ${declined.reason}`}>Declined by {declined.psychologist_name}</Chip>}
-              {!c.psychologist_name && !pending && !declined && c.status === 'active' && <Chip tone="amber">No psychologist</Chip>}
-              <Chip title={PA_HINT[c.pre_assessment_status]}><span className="racco-rec-dot" style={{ background: PA_DOT[c.pre_assessment_status] || 'var(--ink-300)' }} />{c.pre_assessment_status || '—'}</Chip>
+              {/* "No psychologist" is the status chip's to say (needsAttention);
+                  said here too, the card read it twice. A psychologist's own
+                  list never has a child without one. */}
               {nextChip(c)}
-              {attention.filter((i) => i.key !== 'psych' || i.label.startsWith('No answer')).map((i) => <Chip key={i.key} tone={i.tone} title={i.title}>{i.label}</Chip>)}
+              {statusChip(c)}
             </>
           )}
         </div>
@@ -415,6 +476,13 @@ export default function Children() {
               {elsewhere && <Button variant="outline" size="sm" onClick={() => setStatus('all')}>Search all records instead</Button>}
             </span>
           )} />
+      );
+    }
+    if (tileKey) {
+      const said = { action: 'No active record needs anything right now.', week: 'No active record has a session in the next 7 days.', nopsych: 'Every active record has a psychologist.', pa: 'Every active pre-assessment is finished.', consent: 'Every active record has a signed consent.' };
+      return (
+        <EmptyState icon={<Icon name="folder-open" size={24} />} title={said[tileKey] || 'Nothing here right now.'}
+          action={<Button variant="secondary" size="sm" onClick={() => pickTile(null)}>Clear</Button>} />
       );
     }
     if (filtered) {
@@ -504,7 +572,7 @@ export default function Children() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [autoOpenCreate, form]);
 
-  /* /children?edit=<id> opens that record's edit form, the way the case study's
+  /* /children?edit=<id> opens that record's edit form, the way a deep link
    * "Edit on the record" asks. Waits for the list, opens it once, and clears the
    * parameter whether or not the record turned out to be editable here. */
   const editParam = searchParams.get('edit');
@@ -801,7 +869,7 @@ export default function Children() {
       title: 'Case terminated',
       icon: 'archive',
       description: `${c.fullname}'s case is now inactive and moved to the archive. Every record is kept, `
-        + 'and a social worker or the ISA can reopen it if the child returns.',
+        + 'and a social worker, the RACC Officer or the ISA can reopen it if the child returns.',
       details: [['Child', `${c.fullname} (${caseRef(c.id)})`], ['Reason', reason],
         ['Closing summary', note.length > 160 ? `${note.slice(0, 157)}…` : note],
         ['Closed on', shortDate(new Date())]],
@@ -886,6 +954,11 @@ export default function Children() {
           psychologist until they answer (components/AssignmentRequests). */}
       {isPsych && <AssignmentRequests onChanged={load} />}
 
+      <RecordsSummary
+        rows={rows.filter((c) => c.status === 'active')} apptsByChild={apptsByChild} tiles={tiles}
+        value={tileKey} onChange={pickTile} loading={!loaded}
+      />
+
       <div style={{ background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 'var(--radius-card)', boxShadow: 'var(--shadow-card)', overflow: 'hidden' }}>
         {/* Toolbar. Search, the counted status filters and the sort, all in
             the card's own header strip rather than floating above it — the
@@ -893,9 +966,9 @@ export default function Children() {
         <div className="racco-rec-toolbar" style={TOOLBAR}>
           <div className="racco-rec-search">
             <Input
-              size="sm" style={{ width: 250 }} fullWidth={false}
-              placeholder="Name or case ref…" value={q} onChange={(e) => setQ(e.target.value)}
-              leading={<Icon name="search" size={16} />} aria-label="Search records by name or case ref"
+              size="md" style={{ width: 320 }} fullWidth={false}
+              placeholder="Search by name or case number" value={q} onChange={(e) => setQ(e.target.value)}
+              leading={<Icon name="search" size={16} />} aria-label="Search records by name or case number"
               trailing={q ? (
                 <button type="button" className="racco-rec-clear" aria-label="Clear search" onClick={() => setQ('')}
                   style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: 24, height: 24, padding: 0, border: 'none', background: 'transparent', borderRadius: '50%', color: 'var(--text-muted)', cursor: 'pointer' }}>
@@ -906,7 +979,7 @@ export default function Children() {
           </div>
           <FilterPills
             label="Filter children by status"
-            value={status} onChange={setStatus}
+            value={status} onChange={pickStatus}
             options={STATUS_FILTERS.map((f) => ({ ...f, dot: dotColor[f.key], count: counts[f.key] || 0 }))}
           />
           <span style={{ flex: 1 }} />
@@ -915,7 +988,9 @@ export default function Children() {
               <Select size="sm" value={swFilter} onChange={(e) => setSwFilter(e.target.value)} aria-label="Filter by social worker">
                 <option value="">Every social worker</option>
                 <option value="none">No social worker yet</option>
-                {socialWorkers.map((w) => <option key={w.id} value={String(w.id)}>{w.name}</option>)}
+                {/* A holder that cannot hold records any more still has its
+                    records in the list, so it is here, marked. */}
+                {socialWorkers.map((w) => <option key={w.id} value={String(w.id)}>{w.mayHold ? w.name : `${w.name} ${w.active ? '(not a social worker)' : '(inactive)'}`}</option>)}
               </Select>
             </div>
           )}
@@ -930,9 +1005,17 @@ export default function Children() {
           <Segmented
             label="Sort"
             value={sortMode} onChange={setSortMode}
-            options={[{ value: 'newest', label: 'Newest' }, { value: 'az', label: 'A–Z' }]}
+            options={[{ value: 'newest', label: 'Recently updated' }, { value: 'az', label: 'A–Z' }]}
           />
         </div>
+
+        {tileKey && (
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '8px 14px', fontSize: 14, color: 'var(--text-body)', borderBottom: '1px solid var(--divider)' }}>
+            <span>Showing: <strong style={{ color: 'var(--text-strong)' }}>{tileLabel}</strong></span>
+            <button type="button" className="racco-rec-clear" onClick={() => pickTile(null)}
+              style={{ border: 'none', background: 'none', padding: '2px 4px', color: 'var(--blue-700)', fontFamily: 'var(--font-sans)', fontWeight: 700, fontSize: 14, cursor: 'pointer' }}>Clear</button>
+          </div>
+        )}
 
         {visible.length === 0 ? (
           <div className="racco-rec-empty">{emptyList()}</div>
@@ -944,7 +1027,7 @@ export default function Children() {
               <thead>
                 <tr style={THEAD_ROW}>
                   {columns.map((h) => (
-                    <th key={h.key} scope="col" style={{ ...TH, textAlign: h.right ? 'right' : 'left' }}>{h.label}</th>
+                    <th key={h.key} scope="col" style={{ ...TH, fontSize: 12.5, padding: '10px 14px', textAlign: h.right ? 'right' : 'left' }}>{h.label}</th>
                   ))}
                 </tr>
               </thead>
@@ -959,31 +1042,31 @@ export default function Children() {
                     style={{ ...TR, cursor: 'pointer', transition: 'background var(--dur-fast) var(--ease-out)', opacity: c.status === 'inactive' ? 0.72 : 1 }}
                     onMouseEnter={(e) => (e.currentTarget.style.background = 'var(--blue-50)')} onMouseLeave={(e) => (e.currentTarget.style.background = 'transparent')}
                   >
-                    <td style={{ padding: '6px 12px', maxWidth: 230 }}>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 9, minWidth: 0 }}>
-                        <Avatar name={c.fullname} tone={c.status === 'inactive' ? 'neutral' : 'brand'} size={26} />
+                    <td style={{ padding: '14px 14px', maxWidth: 380 }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 12, minWidth: 0 }}>
+                        <Avatar name={c.fullname} tone={c.status === 'inactive' ? 'neutral' : 'brand'} size={36} />
                         <div style={{ minWidth: 0 }}>
                           <button type="button" className="racco-rec-name" aria-label={`${c.fullname}, case ${c.ref}. Open details.`}
                             onClick={(e) => { e.stopPropagation(); setSel(c); }}>{c.fullname}</button>
                           {/* Whatever this width dropped is appended here, so
                               no field is ever actually lost — only moved. */}
-                          <div className="racco-mono" style={{ fontSize: 10.5, lineHeight: 1.3, color: 'var(--text-faint)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{subLine(c)}</div>
+                          <div className="racco-rec-sub" title={subLine(c)}>{subLine(c)}</div>
                         </div>
                       </div>
                     </td>
                     {showArchiveColumns ? (
                       <>
-                        <td style={{ ...TD, whiteSpace: 'nowrap' }}>{c.case_type || '—'}</td>
-                        <td style={{ ...TD, whiteSpace: 'nowrap' }} className="racco-mono">{c.termination?.date || '—'}</td>
-                        <td style={TD}>{c.termination?.reason_category
+                        <td style={{ ...TD14, whiteSpace: 'nowrap' }}>{c.case_type || '—'}</td>
+                        <td style={{ ...TD14, whiteSpace: 'nowrap' }} className="racco-mono">{c.termination?.date || '—'}</td>
+                        <td style={TD14}>{c.termination?.reason_category
                           ? <Badge tone="neutral" size="sm" dot>{c.termination.reason_category}</Badge> : '—'}</td>
-                        <td style={{ ...TD, whiteSpace: 'nowrap' }}>{c.termination?.terminated_by || '—'}</td>
-                        <td style={{ ...TD, maxWidth: 260 }}>
+                        <td style={{ ...TD14, whiteSpace: 'nowrap' }}>{c.termination?.terminated_by || '—'}</td>
+                        <td style={{ ...TD14, maxWidth: 260 }}>
                           <span style={{ display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: 'var(--text-muted)' }} title={c.termination?.note || ''}>
                             {c.termination?.note || '—'}
                           </span>
                         </td>
-                        <td style={{ padding: '6px 12px' }}>
+                        <td style={{ padding: '14px 14px' }}>
                           <div style={{ display: 'flex', gap: 6 }}>
                             <button title="View full record" aria-label={`View ${c.fullname}'s record`} onClick={(e) => { e.stopPropagation(); navigate(`/report/child/${c.id}`); }} {...hoverLift({ lift: -1, shadow: 'var(--shadow-md)' })} style={iconBtn('var(--blue-600)')}><Icon name="eye" size={15} /></button>
                             {canManage && (
@@ -996,28 +1079,14 @@ export default function Children() {
                       </>
                     ) : (
                       <>
-                        <td style={{ ...TD, fontWeight: 600, whiteSpace: 'nowrap' }}>{c.case_type || '—'}</td>
-                        {layout.recordsCategoryCol && <td style={TD}>{c.case_category || '—'}</td>}
-                        {/* Just Active/Archived — Case type is its own column
-                            now, and the chip repeating it read as the same
-                            fact stated twice on one row. */}
-                        <td style={showAttention ? TD : { ...TD, whiteSpace: 'nowrap' }}>
-                          {showAttention ? <AttentionCell child={c} /> : (
-                            <Badge tone={c.status === 'active' ? 'success' : 'neutral'} size="sm" dot>
-                              {c.status === 'active' ? 'Active' : 'Archived'}
-                            </Badge>
-                          )}
-                        </td>
                         {layout.recordsPsychCol && (
-                          <td style={{ ...TD, fontWeight: 600, whiteSpace: 'nowrap' }}>
+                          <td style={{ ...TD14, fontWeight: 600 }}>
                             <PsychologistCell child={c} canManage={canManage} onAssign={() => openEdit(c)} />
                           </td>
                         )}
-                        <td style={{ ...TD, whiteSpace: 'nowrap' }}>
-                          <span style={{ fontSize: 11.5, color: 'var(--text-body)' }}><PaState status={c.pre_assessment_status} /></span>
-                        </td>
-                        <td style={{ ...TD, whiteSpace: 'nowrap' }}>{c.status === 'active' ? <ScheduleChip appts={apptsByChild[c.id]} /> : <span style={{ color: 'var(--text-faint)' }}>—</span>}</td>
-                        <td style={{ padding: '4px 6px 4px 4px', textAlign: 'right', whiteSpace: 'nowrap', width: 1 }}>
+                        <td style={{ ...TD14, whiteSpace: 'nowrap' }}><NextCell child={c} appts={apptsByChild[c.id]} /></td>
+                        <td style={TD14}><StatusCell child={c} canManage={canManage} /></td>
+                        <td style={{ padding: '4px 10px 4px 4px', textAlign: 'right', whiteSpace: 'nowrap', width: 1 }}>
                           {/* The chevron says the row opens; the menu holds the
                               quick actions. This used to be a "..." that did
                               nothing but what a click anywhere else did. */}
@@ -1039,7 +1108,7 @@ export default function Children() {
         )}
 
         <div style={{ padding: '9px 12px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, background: 'var(--ink-25)', borderTop: '1px solid var(--divider)' }}>
-          <span style={{ fontWeight: 600, fontSize: 11.5, color: 'var(--text-muted)' }}>
+          <span style={{ fontWeight: 600, fontSize: 13, color: 'var(--text-muted)' }}>
             Showing <strong style={{ color: 'var(--text-strong)' }}>{visible.length}</strong> of {rows.length} children
           </span>
         </div>
@@ -1048,7 +1117,7 @@ export default function Children() {
       {canManage && psychologists.length > 0 && <CaseloadCard psychologists={psychologists} />}
 
       {sel && <ChildDrawer child={sel} upcoming={apptsByChild[sel.id] || []} canEdit={canEditRecord(sel)} canTerminate={canTerminate(sel)} canReopen={canManage} canRemoveDuplicate={isAdmin} others={others} onEdit={() => { openEdit(sel); setSel(null); }} onTerminate={() => setTerminating(sel)} onReopen={() => setReopening(sel)} onRemoveDuplicate={() => setRemoving(sel)} onClose={() => setSel(null)} />}
-      {form && <ChildForm form={form} setForm={setForm} draftKey={draftKey} psychologists={psychologists} socialWorkers={isAdmin ? socialWorkers : null} blocks={blocks} error={error} isPsych={isPsych} canReopen={canManage} others={others} fieldErrors={fieldErrors} refusedWith={refusedWith} saving={saving} onSubmit={save} onWithdraw={withdrawRequest} onClose={() => setForm(null)} onReopen={onDupReopen} onOpenExisting={onDupOpenExisting} />}
+      {form && <ChildForm form={form} setForm={setForm} draftKey={draftKey} psychologists={psychologists} socialWorkers={isAdmin ? socialWorkers.filter((w) => w.mayHold) : null} blocks={blocks} error={error} isPsych={isPsych} canReopen={canManage} others={others} fieldErrors={fieldErrors} refusedWith={refusedWith} saving={saving} onSubmit={save} onWithdraw={withdrawRequest} onClose={() => setForm(null)} onReopen={onDupReopen} onOpenExisting={onDupOpenExisting} />}
       {terminating && <TerminateModal child={terminating} onConfirm={terminate} onClose={() => setTerminating(null)} />}
       {removing && <RemoveDuplicateDialog child={removing} onClose={() => setRemoving(null)} onRemoved={(result, kept) => duplicateRemoved(removing, result, kept)} />}
       {reopening && (

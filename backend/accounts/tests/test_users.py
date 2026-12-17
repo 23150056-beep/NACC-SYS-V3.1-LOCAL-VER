@@ -2,6 +2,7 @@ from unittest.mock import patch
 
 from rest_framework.test import APITestCase
 from django.contrib.auth import get_user_model
+from accounts import verification
 from accounts.models import Role
 from activity.models import ActivityLog
 from children.models import Child
@@ -28,11 +29,11 @@ class UserManagementTest(APITestCase):
     def test_admin_can_create_user(self):
         self._auth("admin@racco1.gov.ph", "admin1234")
         resp = self.client.post("/api/users/", {
-            "email": "new@racco1.gov.ph", "username": "newbie",
+            "email": "newbie@gmail.com", "username": "newbie",
             "first_name": "New", "last_name": "Bie",
             "role": self.staff_role.id, "password": "pass1234"})
         self.assertEqual(resp.status_code, 201)
-        self.assertTrue(User.objects.filter(email="new@racco1.gov.ph").exists())
+        self.assertTrue(User.objects.filter(email="newbie@gmail.com").exists())
 
     def test_staff_cannot_create_user(self):
         self._auth("staff@racco1.gov.ph", "staff1234")
@@ -85,8 +86,8 @@ class UserManagementTest(APITestCase):
 
     def test_last_administrator_cannot_be_deactivated(self):
         """The agency's recovery account cannot be deactivated while it is the
-        only one. Nothing in the product can mint a replacement — approve/
-        reactivate both refuse administrators and creating one needs an
+        only one. Nothing in the product can mint a replacement — 
+        reactivate refuses administrators and creating one needs an
         administrator — so allowing this locks everyone out permanently."""
         self._auth("admin@racco1.gov.ph", "admin1234")
         resp = self.client.post(f"/api/users/{self.admin.id}/archive/")
@@ -96,8 +97,8 @@ class UserManagementTest(APITestCase):
         self.assertTrue(self.admin.is_active)
 
     def test_last_administrator_cannot_be_deactivated_by_editing_status(self):
-        """archive/ is not the only door: `status` is writable on the ordinary
-        update endpoint, so the rule has to live where both paths pass."""
+        """archive/ is not the only door: the ordinary update endpoint must not
+        move the status either (see test_user_edit_status.py)."""
         self._auth("admin@racco1.gov.ph", "admin1234")
         resp = self.client.patch(f"/api/users/{self.admin.id}/",
                                  {"status": "archived"}, format="json")
@@ -154,17 +155,21 @@ class UserManagementTest(APITestCase):
         self.assertIn("Staff", names)
 
 
-class CreateUserTempPasswordTest(APITestCase):
-    """User creation issues a server-generated temporary password, returned
-    exactly once, and forces a change at first login — the admin never
-    chooses another user's password (same rule as reset-password)."""
+class InviteByGmailTest(APITestCase):
+    """Creating an account invites a Gmail address: active, no password, and
+    the person signs in with a mailed code. An Administrator is the exception
+    (a code never signs one in), so that path still issues a temporary
+    password, returned exactly once."""
 
     def setUp(self):
-        self.admin_role = Role.objects.create(role_name=Role.ADMINISTRATOR)
-        self.staff_role = Role.objects.create(role_name=Role.STAFF)
+        self.admin_role = Role.objects.get_or_create(role_name=Role.ADMINISTRATOR)[0]
+        self.staff_role = Role.objects.get_or_create(role_name=Role.STAFF)[0]
+        self.psy_role = Role.objects.get_or_create(role_name=Role.PSYCHOLOGIST)[0]
+        self.officer_role = Role.objects.get_or_create(role_name=Role.OFFICER)[0]
         self.admin = User.objects.create_user(
             email="admin@racco1.gov.ph", username="admin", password="admin1234",
             role=self.admin_role)
+        self._auth("admin@racco1.gov.ph", "admin1234")
 
     def _auth(self, email, password):
         token = self.client.post("/api/auth/login/", {
@@ -174,37 +179,129 @@ class CreateUserTempPasswordTest(APITestCase):
     def _login(self, email, password):
         return self.client.post("/api/auth/login/", {"email": email, "password": password})
 
+    def _invite(self, role=None, email="newstaff@gmail.com", **extra):
+        body = {"email": email, "first_name": "New", "last_name": "Staff",
+                "role": (role or self.staff_role).id}
+        body.update(extra)
+        return self.client.post("/api/users/", body, format="json")
+
     @patch("accounts.views.send_temporary_password_notification")
-    def test_create_returns_temp_password_and_forces_change(self, mock_send):
-        mock_send.return_value = True
-        self._auth("admin@racco1.gov.ph", "admin1234")
-        resp = self.client.post("/api/users/", {
-            "email": "new@racco1.gov.ph", "first_name": "New", "last_name": "Staff",
-            "role": self.staff_role.id})
+    @patch("accounts.views.send_account_invitation", return_value=True)
+    def test_a_gmail_invitation_is_active_with_no_password(self, invite, temp):
+        resp = self._invite()
+        self.assertEqual(resp.status_code, 201, resp.data)
+        self.assertIs(resp.data["invitation_queued"], True)
+        self.assertNotIn("temp_password", resp.data)
+        self.assertNotIn("sms_queued", resp.data)
+        user = User.objects.get(email="newstaff@gmail.com")
+        self.assertEqual((user.status, user.is_active), (User.ACTIVE, True))
+        self.assertEqual(user.role, self.staff_role)
+        self.assertFalse(user.has_usable_password())
+        self.assertFalse(user.must_change_password)
+        self.assertFalse(user.self_signup)
+        self.assertEqual(user.email_key, "newstaff@gmail.com")
+        invite.assert_called_once()
+        self.assertEqual(invite.call_args.args[0], user)
+        self.assertEqual(invite.call_args.args[2], self.admin)
+        temp.assert_not_called()
+        self.assertEqual(ActivityLog.objects.filter(
+            category="user", action="created", entity_id=user.id).count(), 1)
+
+    @patch("accounts.views.send_account_invitation", return_value=False)
+    def test_the_response_says_when_the_invitation_could_not_be_queued(self, _invite):
+        resp = self._invite()
         self.assertEqual(resp.status_code, 201)
+        self.assertIs(resp.data["invitation_queued"], False)
+
+    def test_a_non_gmail_address_is_refused_for_every_role_but_administrator(self):
+        for role in (self.staff_role, self.psy_role, self.officer_role):
+            resp = self._invite(role, email="someone@racco1.gov.ph")
+            self.assertEqual(resp.status_code, 400, role)
+            self.assertEqual(resp.data["email"][0], "Use a Gmail address (name@gmail.com).")
+        self.assertFalse(User.objects.filter(email="someone@racco1.gov.ph").exists())
+
+    def test_gmail_spellings_of_one_inbox_are_one_account(self):
+        self.assertEqual(self._invite(email="j.doe.new@gmail.com").status_code, 201)
+        for again in ("jdoenew@gmail.com", "jdoenew+x@googlemail.com", "J.Doe.New@gmail.com"):
+            resp = self._invite(email=again)
+            self.assertEqual(resp.status_code, 400, again)
+            self.assertIn("already uses", resp.data["email"][0])
+
+    def test_a_taken_address_is_refused(self):
+        resp = self._invite(email="admin@racco1.gov.ph")
+        self.assertEqual(resp.status_code, 400)
+
+    def test_a_psychologist_invited_by_the_isa_is_verified_at_once(self):
+        resp = self._invite(self.psy_role, email="drpsychlogist@gmail.com")
+        self.assertEqual(resp.status_code, 201, resp.data)
+        user = User.objects.get(email="drpsychlogist@gmail.com")
+        self.assertEqual(user.profile.verified_by, self.admin)
+        self.assertIsNotNone(user.profile.verified_at)
+        self.assertFalse(resp.data["verification_pending"])
+        self.assertTrue(verification.is_offerable_psychologist(user))
+
+    def test_the_officer_can_be_invited(self):
+        resp = self._invite(self.officer_role, email="officerone@gmail.com")
+        self.assertEqual(resp.status_code, 201, resp.data)
+        self.assertEqual(User.objects.get(email="officerone@gmail.com").role, self.officer_role)
+
+    def test_the_invited_person_cannot_sign_in_with_a_password(self):
+        self._invite()
+        self.client.credentials()
+        self.assertEqual(self._login("newstaff@gmail.com", "").status_code, 400)
+        self.assertEqual(self._login("newstaff@gmail.com", "anything-9").status_code, 401)
+
+    def test_a_client_supplied_password_is_ignored(self):
+        resp = self._invite(password="AdminPicked9")
+        self.assertEqual(resp.status_code, 201)
+        self.client.credentials()
+        self.assertEqual(self._login("newstaff@gmail.com", "AdminPicked9").status_code, 401)
+
+    @patch("accounts.views.send_temporary_password_notification")
+    def test_an_administrator_still_gets_a_temporary_password(self, mock_send):
+        mock_send.return_value = True
+        resp = self._invite(self.admin_role, email="second@racco1.gov.ph")
+        self.assertEqual(resp.status_code, 201, resp.data)
         temp_password = resp.data["temp_password"]
         self.assertTrue(temp_password)
+        self.assertIs(resp.data["email_queued"], True)
+        self.assertNotIn("invitation_queued", resp.data)
         mock_send.assert_called_once()
-        self.assertEqual(mock_send.call_args.args[0].email, "new@racco1.gov.ph")
         self.assertEqual(mock_send.call_args.args[1], temp_password)
-
-        user = User.objects.get(email="new@racco1.gov.ph")
+        user = User.objects.get(email="second@racco1.gov.ph")
         self.assertTrue(user.must_change_password)
-
-        login = self._login("new@racco1.gov.ph", temp_password)
+        self.assertTrue(user.admin_takeover_pending)
+        self.client.credentials()
+        login = self._login("second@racco1.gov.ph", temp_password)
         self.assertEqual(login.status_code, 200)
         self.assertTrue(login.data["user"]["must_change_password"])
 
-    def test_client_supplied_password_on_create_is_ignored(self):
-        self._auth("admin@racco1.gov.ph", "admin1234")
-        resp = self.client.post("/api/users/", {
-            "email": "new@racco1.gov.ph", "role": self.staff_role.id,
-            "password": "AdminPicked9"})
-        self.assertEqual(resp.status_code, 201)
-        # The admin-typed password must NOT work — only the generated temp does.
-        self.assertEqual(self._login("new@racco1.gov.ph", "AdminPicked9").status_code, 401)
-        self.assertEqual(
-            self._login("new@racco1.gov.ph", resp.data["temp_password"]).status_code, 200)
+    def test_an_administrator_may_use_a_gmail_address_too(self):
+        self.assertEqual(self._invite(self.admin_role, email="adminnew@gmail.com").status_code, 201)
+
+    def test_only_the_isa_can_invite(self):
+        self.staff = User.objects.create_user(
+            email="staff@racco1.gov.ph", username="staff", password="staff1234",
+            role=self.staff_role)
+        self._auth("staff@racco1.gov.ph", "staff1234")
+        self.assertEqual(self._invite(email="another1@gmail.com").status_code, 403)
+
+    def test_the_invitation_email_has_no_password_code_or_sign_in_link(self):
+        from children import notifications
+        user = User.objects.create_user(
+            email="newstaff@gmail.com", username="newstaff@gmail.com",
+            first_name="New", last_name="Staff", role=self.staff_role)
+        with self.settings(SITE_URL="https://nacc.example.ph"):
+            payload = notifications.build_account_invitation_payload(
+                user, self.staff_role, self.admin)
+        self.assertEqual(payload["subject"], "Your NACC SYS account is ready")
+        text = payload["textContent"]
+        self.assertIn("https://nacc.example.ph", text)
+        self.assertIn("https://nacc.example.ph/login?email=newstaff%40gmail.com", text)
+        self.assertIn("we will email you a six-digit code. There is no password.", text)
+        self.assertIn("never asks for your password", text)
+        self.assertIn("a Social Worker (SW)", text)
+        self.assertNotIn("token", text.lower())
 
     def test_client_supplied_password_on_update_is_ignored(self):
         self._auth("admin@racco1.gov.ph", "admin1234")
@@ -266,8 +363,8 @@ class PsychologistListTest(APITestCase):
 
 
 class PendingAccountStateTest(APITestCase):
-    """A pending account exists so an administrator has something to approve.
-    Until then it must reach nothing at all — these tests are the guard on
+    """A leftover pending request (nothing makes one any more, and nobody can
+    approve it) must reach nothing at all — these tests are the guard on
     that, because every hole here is an unapproved stranger inside a system
     holding child case files."""
 
@@ -346,131 +443,6 @@ class PendingAccountStateTest(APITestCase):
         row = next(u for u in resp.data if u["email"] == "hopeful@gmail.com")
         self.assertEqual(row["status"], User.PENDING)
         self.assertIsNone(row["role"])
-
-
-class AccessRequestApprovalTest(APITestCase):
-    """Approving is the only access control this system has: it is the single
-    human decision between a stranger with a Gmail address and child case
-    records. These tests guard the ways that decision could be bypassed."""
-
-    def setUp(self):
-        self.admin_role = Role.objects.create(role_name=Role.ADMINISTRATOR)
-        self.psych_role = Role.objects.create(role_name=Role.PSYCHOLOGIST)
-        self.staff_role = Role.objects.create(role_name=Role.STAFF)
-        self.admin = User.objects.create_user(
-            email="admin@racco1.gov.ph", username="admin", password="admin1234",
-            role=self.admin_role)
-        self.request_user = User.objects.create_user(
-            email="hopeful@gmail.com", username="hopeful@gmail.com",
-            status=User.PENDING, requested_role=self.psych_role,
-            google_sub="sub-hopeful",
-            # A Google request, and Google verified the address before this
-            # system ever saw it - see accounts/email_verification.py. Approval
-            # now refuses an address nobody has proved, so the fixture has to
-            # say which door this came through rather than leaving it blank.
-            email_verified=True)
-
-    def _auth(self, email="admin@racco1.gov.ph", password="admin1234"):
-        token = self.client.post("/api/auth/login/", {
-            "email": email, "password": password}).data["access"]
-        self.client.credentials(HTTP_AUTHORIZATION="Bearer " + token)
-
-    def approve(self, role_id=None):
-        body = {} if role_id is None else {"role": role_id}
-        return self.client.post(f"/api/users/{self.request_user.id}/approve/", body)
-
-    def test_approve_grants_the_role_the_admin_chose(self):
-        self._auth()
-        resp = self.approve(self.staff_role.id)
-        self.assertEqual(resp.status_code, 200, resp.data)
-        self.request_user.refresh_from_db()
-        self.assertEqual(self.request_user.status, User.ACTIVE)
-        self.assertEqual(self.request_user.role, self.staff_role)
-        self.assertTrue(self.request_user.is_active)
-
-    def test_the_admins_choice_overrides_the_claim(self):
-        """Asked to be a Psychologist, approved as Staff. What the admin
-        submitted wins, always."""
-        self._auth()
-        self.approve(self.staff_role.id)
-        self.request_user.refresh_from_db()
-        self.assertEqual(self.request_user.role, self.staff_role)
-        self.assertEqual(self.request_user.requested_role, self.psych_role)
-
-    def test_approving_without_a_role_is_refused(self):
-        """The dangerous default. Falling back to requested_role here would
-        turn every omitted field into self-assignment."""
-        self._auth()
-        resp = self.approve()
-        self.assertEqual(resp.status_code, 400)
-        self.request_user.refresh_from_db()
-        self.assertEqual(self.request_user.status, User.PENDING)
-        self.assertIsNone(self.request_user.role)
-
-    def test_cannot_approve_someone_as_administrator(self):
-        """Otherwise the single-admin handover rule is reachable through a
-        dropdown on the approval screen."""
-        self._auth()
-        resp = self.approve(self.admin_role.id)
-        self.assertEqual(resp.status_code, 400)
-        self.request_user.refresh_from_db()
-        self.assertEqual(self.request_user.status, User.PENDING)
-        self.assertIsNone(self.request_user.role)
-
-    def test_approving_records_both_roles_in_the_audit_trail(self):
-        self._auth()
-        self.approve(self.staff_role.id)
-        entry = ActivityLog.objects.filter(entity_id=self.request_user.id).first()
-        self.assertIn("Staff", entry.entity_label)
-        self.assertIn("Psychologist", entry.entity_label)
-
-    def test_cannot_approve_an_account_that_is_not_pending(self):
-        self._auth()
-        self.approve(self.staff_role.id)
-        again = self.approve(self.psych_role.id)
-        self.assertEqual(again.status_code, 400)
-        self.request_user.refresh_from_db()
-        self.assertEqual(self.request_user.role, self.staff_role)
-
-    def test_decline_archives_so_the_address_cannot_re_request(self):
-        self._auth()
-        resp = self.client.post(f"/api/users/{self.request_user.id}/decline/")
-        self.assertEqual(resp.status_code, 200)
-        self.request_user.refresh_from_db()
-        self.assertEqual(self.request_user.status, User.ARCHIVED)
-        self.assertFalse(self.request_user.is_active)
-
-    def test_declined_request_cannot_then_be_approved(self):
-        self._auth()
-        self.client.post(f"/api/users/{self.request_user.id}/decline/")
-        resp = self.approve(self.staff_role.id)
-        self.assertEqual(resp.status_code, 400)
-
-    def test_staff_cannot_approve(self):
-        staff = User.objects.create_user(
-            email="staff@racco1.gov.ph", username="staff", password="staff1234",
-            role=self.staff_role)
-        self._auth(staff.email, "staff1234")
-        resp = self.approve(self.staff_role.id)
-        self.assertEqual(resp.status_code, 403)
-        self.request_user.refresh_from_db()
-        self.assertEqual(self.request_user.status, User.PENDING)
-
-    def test_staff_cannot_decline(self):
-        staff = User.objects.create_user(
-            email="staff@racco1.gov.ph", username="staff", password="staff1234",
-            role=self.staff_role)
-        self._auth(staff.email, "staff1234")
-        resp = self.client.post(f"/api/users/{self.request_user.id}/decline/")
-        self.assertEqual(resp.status_code, 403)
-
-    def test_approved_account_still_has_no_password(self):
-        """Approval grants a role, not a credential. A Google sign-up gets in
-        through Google — this door must never mint a working password."""
-        self._auth()
-        self.approve(self.staff_role.id)
-        self.request_user.refresh_from_db()
-        self.assertFalse(self.request_user.has_usable_password())
 
 
 class UserActivityHistoryTest(APITestCase):

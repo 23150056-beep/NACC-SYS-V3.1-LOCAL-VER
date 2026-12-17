@@ -1,34 +1,86 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import api from '../api/client';
 import { caseRef } from '../utils/child';
+import { shortDate } from '../utils/time';
+import { useLayout } from '../context/LayoutContext';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import {
-  Avatar, Badge, Button, EmptyState, Icon, iconBtn, IconChip, Input, Note, PAGE, PageHeader, Tabs,
+  Avatar, Button, EmptyState, Icon, iconBtn, IconChip, Input, Note, PAGE, PageHeader, TOOLBAR,
 } from '../ui';
 import { useOpenFromLink } from '../utils/links';
 import ReportViewer from '../components/ReportViewer';
 import { reportTypeLabel } from '../config/caseData';
+import { KEEPS_RECORDS } from '../config/roles';
 import ReportCheckNote from '../components/ReportCheckNote';
 import UploadDrawer from '../components/UploadDrawer';
 import { hasCheckNote } from '../utils/reportCheck';
 import { loadAll } from '../utils/load';
+import './report.css';
 
+/* The three kinds of file this screen holds. The big tiles ARE the tab
+ * switcher: each says in a plain sentence what is behind it. */
+const KINDS = [
+  { id: 'results', label: 'Results', hint: 'Scores and classifications a psychologist typed in' },
+  { id: 'files', label: 'Reports', hint: 'Psychological reports uploaded as files' },
+  { id: 'case-referrals', label: 'Referrals', hint: 'The official case referral filed at intake' },
+];
+
+function KindTiles({ active, onChange, counts }) {
+  const refs = useRef({});
+  const move = (e, i) => {
+    const to = { ArrowRight: (i + 1) % KINDS.length, ArrowLeft: (i + KINDS.length - 1) % KINDS.length, Home: 0, End: KINDS.length - 1 }[e.key];
+    if (to === undefined) return;
+    e.preventDefault();
+    onChange(KINDS[to].id);
+    refs.current[KINDS[to].id]?.focus();
+  };
+  return (
+    <div role="tablist" aria-label="What to show" className="racco-rep-tiles racco-no-print">
+      {KINDS.map((k, i) => {
+        const on = k.id === active;
+        return (
+          <button
+            key={k.id} ref={(el) => { refs.current[k.id] = el; }} type="button" role="tab" id={`rep-tab-${k.id}`}
+            aria-selected={on} aria-controls="rep-panel" tabIndex={on ? 0 : -1}
+            className="racco-queue-tile racco-rep-tile" data-on={on}
+            onClick={() => onChange(k.id)} onKeyDown={(e) => move(e, i)}
+          >
+            <span className="racco-rep-tile-n">{counts[k.id]}</span>
+            <span className="racco-rep-tile-label">{k.label}</span>
+            <span className="racco-rep-tile-hint">{k.hint}</span>
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+import { useChildren } from '../context/ChildrenContext';
+
+
+// Files and referrals carry created_at only, so "newest" is newest filed.
+const stamped = (e) => e.updated_at || e.created_at || e.date || '';
+// A child is found by name or by case number, composed and case-folded.
+const fold = (t) => String(t || '').normalize('NFC').toLowerCase().replace(/\s+/g, ' ').trim();
+const newestFirst = (a, b) => stamped(b).localeCompare(stamped(a)) || b.id - a.id;
 
 export default function Report() {
   const { user } = useAuth();
   const toast = useToast();
   const navigate = useNavigate();
+  const layout = useLayout();
+  const phone = layout.width < 640;
   const role = user?.role_name || 'Staff';
   const isPsych = role === 'Psychologist';
-  const isStaffOrAdmin = ['Administrator', 'Staff'].includes(role);
+  const isStaffOrAdmin = KEEPS_RECORDS.includes(role);
   const [tab, setTab] = useState('results');
   const [entries, setEntries] = useState([]);
   const [files, setFiles] = useState([]);
   const [viewing, setViewing] = useState(null); // the report being read on screen
   const [caseReferrals, setCaseReferrals] = useState([]);
-  const [children, setChildren] = useState([]);
+  const { children: allChildren, revalidate: revalidateChildren } = useChildren();
+  const children = useMemo(() => allChildren.filter((c) => c.status === 'active'), [allChildren]);
   const [q, setQ] = useState('');
   const [upload, setUpload] = useState(null); // { kind: 'report' | 'case_referral', child }
   const [openChild, setOpenChild] = useState(null);
@@ -47,17 +99,24 @@ export default function Report() {
     () => api.get('/result-entries/').then((r) => setEntries(r.data)),
     () => api.get('/report-files/').then((r) => setFiles(r.data)),
     () => api.get('/case-referrals/').then((r) => setCaseReferrals(r.data)),
-    () => api.get('/children/').then((r) => setChildren(r.data.filter((c) => c.status === 'active'))),
-  ], 'Could not load the results. Check your connection and refresh.'), [toast]);
+    () => revalidateChildren(),
+  ], 'Could not load the results. Check your connection and refresh.'), [toast, revalidateChildren]);
   useEffect(() => { load(); }, [load]);
 
+  const wanted = fold(q);
+  const matches = useCallback(
+    (x) => !wanted || fold(x.child_name).includes(wanted) || fold(caseRef(x.child)).includes(wanted),
+    [wanted],
+  );
   const visibleEntries = useMemo(() => entries
-    .filter((e) => (e.child_name || '').toLowerCase().includes(q.toLowerCase()))
-    .sort((a, b) => (b.date || '').localeCompare(a.date || '')), [entries, q]);
+    .filter(matches)
+    .sort((a, b) => (b.date || '').localeCompare(a.date || '')), [entries, matches]);
   const visibleFiles = useMemo(() => files
-    .filter((f) => (f.child_name || '').toLowerCase().includes(q.toLowerCase())), [files, q]);
+    .filter(matches)
+    .sort(newestFirst), [files, matches]);
   const visibleCaseReferrals = useMemo(() => caseReferrals
-    .filter((f) => (f.child_name || '').toLowerCase().includes(q.toLowerCase())), [caseReferrals, q]);
+    .filter(matches)
+    .sort(newestFirst), [caseReferrals, matches]);
 
   const grouped = useMemo(() => {
     const map = new Map();
@@ -65,7 +124,14 @@ export default function Report() {
       if (!map.has(e.child)) map.set(e.child, { child: e.child, child_name: e.child_name, entries: [] });
       map.get(e.child).entries.push(e);
     }
-    return [...map.values()].sort((a, b) => (a.child_name || '').localeCompare(b.child_name || ''));
+    // Last in, first out: the child with the most recently filed or edited
+    // entry first. Entries carry created_at only (no updated_at), then date.
+    const stamp = (g) => g.entries.reduce((m, e) => {
+      const t = stamped(e);
+      return t > m ? t : m;
+    }, '');
+    return [...map.values()].sort((a, b) => stamp(b).localeCompare(stamp(a))
+      || (a.child_name || '').localeCompare(b.child_name || ''));
   }, [visibleEntries]);
 
   const download = async (f) => {
@@ -99,6 +165,23 @@ export default function Report() {
   };
 
 
+  const counts = { results: entries.length, files: files.length, 'case-referrals': caseReferrals.length };
+
+  /* Read and Download: labelled buttons on a wide screen, icons under 640px. */
+  const fileButton = (icon, word, label, onClick) => (phone ? (
+    <button type="button" onClick={onClick} title={label} aria-label={label}
+      style={iconBtn('var(--text-body)', 44)} className="racco-no-print racco-btn"><Icon name={icon} size={17} /></button>
+  ) : (
+    <Button variant="outline" size="sm" onClick={onClick} aria-label={label} className="racco-no-print"
+      iconLeft={<Icon name={icon} size={16} />}>{word}</Button>
+  ));
+
+  const emptyFor = (icon, title, description) => (wanted ? (
+    <EmptyState icon={<Icon name="folder-search" size={24} />} title={`Nobody matches “${q.trim()}”`}
+      description="Check the spelling, or try the case number, like C-0042."
+      action={<Button variant="secondary" size="sm" onClick={() => setQ('')}>Clear search</Button>} />
+  ) : <EmptyState icon={<Icon name={icon} size={24} />} title={title} description={description} />);
+
   return (
     <div style={{ ...PAGE, position: 'relative' }} className="racco-print-area">
       <PageHeader
@@ -111,31 +194,30 @@ export default function Report() {
         {isStaffOrAdmin && <Button variant="primary" onClick={() => openReferralUpload()} iconLeft={<Icon name="folder-heart" size={18} />}>Upload case referral</Button>}
       </PageHeader>
 
+      <KindTiles active={tab} onChange={setTab} counts={counts} />
+
       <div style={{ background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 'var(--radius-card)', boxShadow: 'var(--shadow-card)', overflow: 'hidden' }}>
-        {/* Tabs and the filter share one strip: the filter applies to whichever
-            tab is open, and putting it anywhere else implied otherwise. */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', borderBottom: '1px solid var(--divider)' }} className="racco-no-print">
-          <Tabs
-            style={{ borderBottom: 'none', flex: 1, minWidth: 0 }}
-            active={tab} onChange={setTab}
-            tabs={[
-              { id: 'results', label: 'Results', count: entries.length || undefined },
-              { id: 'files', label: 'Reports', count: files.length || undefined },
-              { id: 'case-referrals', label: 'Referrals', count: caseReferrals.length || undefined },
-            ]}
-          />
-          <div style={{ padding: '8px 14px' }}>
+        {/* The search applies to whichever kind is open. */}
+        <div className="racco-rep-toolbar racco-no-print" style={TOOLBAR}>
+          <div className="racco-rep-search">
             <Input
-              size="sm" style={{ width: 210 }} fullWidth={false}
-              placeholder="Filter by child…" value={q} onChange={(e) => setQ(e.target.value)}
-              leading={<Icon name="search" size={16} />} aria-label="Filter by child"
+              size="md" style={{ width: 320 }} fullWidth={false}
+              placeholder="Search by child name or case number" value={q} onChange={(e) => setQ(e.target.value)}
+              leading={<Icon name="search" size={17} />} aria-label="Search by child name or case number"
+              trailing={q ? (
+                <button type="button" className="racco-rep-clear" aria-label="Clear search" onClick={() => setQ('')}
+                  style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: 24, height: 24, padding: 0, border: 'none', background: 'transparent', borderRadius: '50%', color: 'var(--text-muted)', cursor: 'pointer' }}>
+                  <Icon name="x" size={15} />
+                </button>
+              ) : null}
             />
           </div>
         </div>
 
+        <div role="tabpanel" id="rep-panel" aria-labelledby={`rep-tab-${tab}`}>
         {tab === 'results' ? (
           visibleEntries.length === 0 ? (
-            <EmptyState icon={<Icon name="folder-search" size={24} />} title="No result entries yet" description="Psychologists record findings from the per-child report page." />
+            emptyFor('folder-search', 'No result entries yet', 'Psychologists record findings from the per-child report page.')
           ) : (
             <>
               {grouped.map((g) => {
@@ -144,33 +226,30 @@ export default function Report() {
                 return (
                   <div key={g.child} style={{ borderBottom: '1px solid var(--divider)' }}>
                     <button
-                      type="button" aria-expanded={open}
+                      type="button" aria-expanded={open} className="racco-rep-group"
                       onClick={() => setOpenChild(open ? null : g.child)}
-                      style={{ width: '100%', padding: '10px 15px', background: 'var(--ink-25)', display: 'flex', alignItems: 'center', gap: 10, border: 'none', cursor: 'pointer', textAlign: 'left', fontFamily: 'var(--font-sans)' }}
                     >
-                      <Avatar name={g.child_name} size={28} />
-                      <span style={{ fontWeight: 800, fontSize: 13.5, color: 'var(--text-strong)' }}>{g.child_name}</span>
-                      <span className="racco-mono" style={{ fontWeight: 600, fontSize: 11.5, color: 'var(--text-faint)' }}>{caseRef(g.child)}</span>
+                      <Avatar name={g.child_name} size={36} />
+                      <span className="racco-rep-name">{g.child_name}</span>
+                      <span className="racco-rep-sub">{caseRef(g.child)}</span>
                       <span style={{ flex: 1 }} />
-                      <span style={{ fontWeight: 600, fontSize: 12, color: 'var(--text-muted)' }}>
+                      <span className="racco-rep-sub" style={{ fontWeight: 600 }}>
                         {g.entries.length} {g.entries.length === 1 ? 'entry' : 'entries'}
-                        {latest?.date ? ` · latest ${latest.date}` : ''}
+                        {latest?.date ? ` · latest ${shortDate(latest.date)}` : ''}
                       </span>
-                      <Icon name={open ? 'chevron-up' : 'chevron-down'} size={18} style={{ color: 'var(--text-faint)' }} />
+                      <Icon name={open ? 'chevron-up' : 'chevron-down'} size={20} style={{ color: 'var(--text-faint)' }} />
                     </button>
                     {open && g.entries.map((e) => (
                       <button
                         key={e.id} type="button" onClick={() => navigate(`/report/child/${e.child}`)}
-                        style={{ width: '100%', display: 'flex', alignItems: 'center', gap: 14, padding: '10px 15px 10px 53px', borderTop: '1px solid var(--divider-row)', border: 'none', borderTopWidth: 1, borderTopStyle: 'solid', borderTopColor: 'var(--divider-row)', background: 'transparent', cursor: 'pointer', textAlign: 'left', fontFamily: 'var(--font-sans)' }}
-                        onMouseEnter={(ev) => { ev.currentTarget.style.background = 'var(--blue-50)'; }}
-                        onMouseLeave={(ev) => { ev.currentTarget.style.background = 'transparent'; }}
+                        className="racco-rep-entry"
                       >
                         <span style={{ flex: 1, minWidth: 0 }}>
-                          <span style={{ display: 'block', fontWeight: 700, fontSize: 13, color: 'var(--text-strong)' }}>{e.instrument_title || 'No instrument named'}</span>
-                          <span style={{ display: 'block', fontSize: 11.5, color: 'var(--text-muted)' }}>entered by {e.entered_by_name || '—'}</span>
+                          <span className="racco-rep-title">{e.instrument_title || 'No instrument named'}</span>
+                          <span className="racco-rep-sub" style={{ display: 'block' }}>entered by {e.entered_by_name || '—'}</span>
                         </span>
-                        {e.classification && <Badge tone="brand" size="sm">{e.classification}</Badge>}
-                        <span className="racco-mono" style={{ fontWeight: 600, fontSize: 12, color: 'var(--text-body)', width: 86, textAlign: 'right', flex: 'none' }}>{e.date}</span>
+                        {e.classification && <span className="racco-rep-badge">{e.classification}</span>}
+                        <span className="racco-rep-date">{shortDate(e.date)}</span>
                       </button>
                     ))}
                   </div>
@@ -184,31 +263,23 @@ export default function Report() {
           )
         ) : tab === 'files' ? (
           visibleFiles.length === 0 ? (
-            <EmptyState icon={<Icon name="file-text" size={24} />} title="No reports uploaded yet" description="Psychologists upload their reports in their own format." />
+            emptyFor('file-text', 'No reports uploaded yet', 'Psychologists upload their reports in their own format.')
           ) : visibleFiles.map((f) => (
-            <div key={f.id} style={{ display: 'flex', alignItems: 'center', gap: 14, padding: '11px 15px', borderBottom: '1px solid var(--divider-row)', flexWrap: 'wrap' }}>
-              <IconChip icon="file-text" tone="brand" size={34} />
-              <span style={{ flex: 1, minWidth: 160 }}>
-                <span style={{ display: 'block', fontWeight: 700, fontSize: 13, color: 'var(--text-strong)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{f.original_filename}</span>
-                <span style={{ display: 'block', fontSize: 11.5, color: 'var(--text-muted)' }}>{f.child_name} · {caseRef(f.child)} · {f.author_name || 'unknown author'}</span>
-              </span>
-              <Badge tone="brand" size="sm">{reportTypeLabel(f.report_type)}</Badge>
-              <span style={{ fontWeight: 600, fontSize: 12, color: 'var(--text-muted)', width: 120, flex: 'none' }}>{f.coverage || '—'}</span>
-              <span className="racco-mono" style={{ fontWeight: 600, fontSize: 12, color: 'var(--text-body)', width: 86, textAlign: 'right', flex: 'none' }}>{(f.created_at || '').slice(0, 10)}</span>
-              <button
-                type="button" onClick={() => setViewing(f)} title={`Read ${f.original_filename}`} aria-label={`Read ${f.original_filename}`}
-                style={iconBtn('var(--text-body)')} className="racco-no-print"
-              >
-                <Icon name="eye" size={16} />
-              </button>
-              <button
-                type="button" onClick={() => download(f)} title={`Download ${f.original_filename}`} aria-label={`Download ${f.original_filename}`}
-                style={iconBtn('var(--text-body)')} className="racco-no-print"
-              >
-                <Icon name="download" size={16} />
-              </button>
+            <div key={f.id} className="racco-rep-row">
+              <div className="racco-rep-line">
+                <IconChip icon="file-text" tone="brand" size={40} />
+                <span style={{ flex: 1, minWidth: 160 }}>
+                  <span className="racco-rep-name" style={{ display: 'block' }}>{f.child_name} <span className="racco-rep-sub">· {caseRef(f.child)}</span></span>
+                  <span className="racco-rep-title" style={{ display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{f.original_filename}</span>
+                  <span className="racco-rep-sub" style={{ display: 'block' }}>
+                    {reportTypeLabel(f.report_type)}{f.coverage ? ` · ${f.coverage}` : ''} · by {f.author_name || 'unknown author'} · {shortDate(f.created_at)}
+                  </span>
+                </span>
+                {fileButton('eye', 'Read', `Read ${f.original_filename}`, () => setViewing(f))}
+                {fileButton('download', 'Download', `Download ${f.original_filename}`, () => download(f))}
+              </div>
               {hasCheckNote(f) && (
-                <div style={{ flexBasis: '100%', paddingLeft: 48 }}>
+                <div style={{ paddingLeft: phone ? 0 : 54, marginTop: 6 }}>
                   <ReportCheckNote report={f} canReview={isPsych || role === 'Administrator'} onReviewed={load} />
                 </div>
               )}
@@ -216,39 +287,31 @@ export default function Report() {
           ))
         ) : (
           visibleCaseReferrals.length === 0 ? (
-            <EmptyState icon={<Icon name="folder-heart" size={24} />} title="No case referrals yet" description="Social workers upload the official case referral at intake." />
+            emptyFor('folder-heart', 'No case referrals yet', 'Social workers upload the official case referral at intake.')
           ) : (
             <>
               {visibleCaseReferrals.map((f) => (
-                <div key={f.id} style={{ padding: '11px 15px', borderBottom: '1px solid var(--divider-row)' }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 14, flexWrap: 'wrap' }}>
-                    <Avatar name={f.child_name} size={32} />
-                    <span style={{ width: 172, flex: 'none', minWidth: 0 }}>
-                      <span style={{ display: 'block', fontWeight: 700, fontSize: 13, color: 'var(--text-strong)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{f.child_name}</span>
-                      <span className="racco-mono" style={{ display: 'block', fontSize: 11.5, color: 'var(--text-faint)' }}>{caseRef(f.child)}</span>
-                    </span>
+                <div key={f.id} className="racco-rep-row">
+                  <div className="racco-rep-line">
+                    <Avatar name={f.child_name} size={40} />
                     <span style={{ flex: 1, minWidth: 160 }}>
-                      <span style={{ display: 'block', fontWeight: 700, fontSize: 12.5, color: 'var(--text-strong)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{f.original_filename}</span>
-                      <span style={{ display: 'block', fontSize: 11.5, color: 'var(--text-muted)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{f.description || 'No description given'}</span>
+                      <span className="racco-rep-name" style={{ display: 'block' }}>{f.child_name} <span className="racco-rep-sub">· {caseRef(f.child)}</span></span>
+                      <span className="racco-rep-title" style={{ display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{f.original_filename}</span>
+                      <span className="racco-rep-sub" style={{ display: 'block' }}>
+                        {f.description || 'No description given'} · by {f.uploaded_by_name || '—'} · {shortDate(f.created_at)}
+                      </span>
                     </span>
-                    <span style={{ fontWeight: 600, fontSize: 12, color: 'var(--text-muted)', flex: 'none' }}>{f.uploaded_by_name || '—'}</span>
-                    <span className="racco-mono" style={{ fontWeight: 600, fontSize: 12, color: 'var(--text-body)', width: 82, textAlign: 'right', flex: 'none' }}>{(f.created_at || '').slice(0, 10)}</span>
-                    <button
-                      type="button" onClick={() => downloadCaseReferral(f)} title={`Download ${f.original_filename}`} aria-label={`Download ${f.original_filename}`}
-                      style={iconBtn('var(--text-body)')} className="racco-no-print"
-                    >
-                      <Icon name="download" size={16} />
-                    </button>
+                    {fileButton('download', 'Download', `Download ${f.original_filename}`, () => downloadCaseReferral(f))}
                   </div>
                   {f.ai_summary && (
-                    <div style={{ marginTop: 8, marginLeft: 46, padding: '8px 10px', borderRadius: 'var(--radius-sm)', background: 'var(--blue-50)', border: '1px solid var(--blue-100)' }}>
+                    <div style={{ marginTop: 8, marginLeft: phone ? 0 : 54, padding: '10px 12px', borderRadius: 'var(--radius-sm)', background: 'var(--blue-50)', border: '1px solid var(--blue-100)' }}>
                       <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 4 }}>
                         <Icon name="sparkles" size={12} style={{ color: 'var(--blue-600)' }} />
                         <span style={{ fontSize: 'var(--text-3xs)', fontWeight: 800, letterSpacing: '0.05em', textTransform: 'uppercase', color: 'var(--blue-700)' }}>
                           AI summary {f.ai_summary_confirmed ? '· confirmed' : '· draft (unconfirmed)'}
                         </span>
                       </div>
-                      <p style={{ fontSize: 12.5, color: 'var(--text-body)', margin: 0, lineHeight: 1.5, whiteSpace: 'pre-wrap' }}>{f.ai_summary}</p>
+                      <p style={{ fontSize: 14, color: 'var(--text-body)', margin: 0, lineHeight: 1.5, whiteSpace: 'pre-wrap' }}>{f.ai_summary}</p>
                     </div>
                   )}
                 </div>
@@ -260,6 +323,7 @@ export default function Report() {
             </>
           )
         )}
+        </div>
       </div>
       {upload && (
         <UploadDrawer

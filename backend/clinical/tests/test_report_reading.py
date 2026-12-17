@@ -5,25 +5,22 @@ text endpoint answers exactly who the download answers - it is the same object
 through the same queryset - so reading on screen widens nobody's access.
 """
 import shutil
-import tempfile
-from pathlib import Path
 
 from django.contrib.auth import get_user_model
 from django.core.files.base import ContentFile
-from django.test import TestCase, override_settings
+from django.test import TestCase
 from rest_framework.test import APIClient
 
+from config.tests.own_media import OwnMediaRoot
 from accounts.models import Role
 from children.models import Child
 from clinical.demo_docx import build_docx
 from clinical.models import PsychologicalReport
 
 User = get_user_model()
-MEDIA = Path(tempfile.gettempdir()) / "report-reading-media"
 
 
-@override_settings(MEDIA_ROOT=str(MEDIA))
-class ReadingAReportTest(TestCase):
+class ReadingAReportTest(OwnMediaRoot, TestCase):
     def setUp(self):
         roles = {r: Role.objects.create(role_name=r)
                  for r in (Role.STAFF, Role.PSYCHOLOGIST, Role.ADMINISTRATOR)}
@@ -40,7 +37,7 @@ class ReadingAReportTest(TestCase):
             ("para", "Ana settled well into the routine of the house.")])), save=True)
 
     def tearDown(self):
-        shutil.rmtree(MEDIA, ignore_errors=True)
+        shutil.rmtree(self.media_root, ignore_errors=True)
 
     def _read(self, user, report=None):
         client = APIClient()

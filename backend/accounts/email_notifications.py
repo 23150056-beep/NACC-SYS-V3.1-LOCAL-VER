@@ -48,7 +48,7 @@ from datetime import timedelta
 
 from django.conf import settings
 from django.core.cache import cache
-from django.db import transaction
+from django.db import IntegrityError, transaction
 from django.db.models import Count, Q
 from django.utils import timezone
 
@@ -74,8 +74,8 @@ Kind = namedtuple("Kind", "key role label description")
 # again. test_email_notifications.py pins the list.
 KINDS = (
     Kind("case_request", Role.PSYCHOLOGIST, "Asked to take a case",
-         "When a social worker or the ISA asks you to take a case, so you can "
-         "accept or decline it."),
+         "When a social worker, the RACC Officer or the ISA asks you to take a "
+         "case, so you can accept or decline it."),
     Kind("request_withdrawn", Role.PSYCHOLOGIST, "A request is withdrawn",
          "When a case you were asked to take is withdrawn before you answered, "
          "or goes with a duplicate record."),
@@ -90,8 +90,8 @@ KINDS = (
          "When a psychologist declines a case you asked them to take. Their "
          "reason is never in the email; you read it on the record."),
     Kind("records_transferred", Role.STAFF, "Records moved to me",
-         "When the ISA uses Transfer records to move records to you from "
-         "another social worker."),
+         "When the RACC Officer or the ISA uses Transfer records to move "
+         "records to you from another social worker."),
     Kind("case_taken_over", Role.STAFF, "My closed case is taken over",
          "When another social worker reopens one of your closed cases at "
          "intake and it moves to their records."),
@@ -99,14 +99,31 @@ KINDS = (
          "When someone else books, moves or cancels a session for a child in "
          "your records. A psychologist's first session, booked as they accept "
          "the case, comes in the acceptance email instead."),
+    Kind("psychologist_to_verify", Role.ADMINISTRATOR,
+         "A psychologist waits to be verified",
+         "When someone signs up as a psychologist. Social workers cannot send "
+         "them cases until you mark them verified in User Management."),
+    Kind("new_account", Role.ADMINISTRATOR, "Someone new signs up",
+         "When someone signs up with Gmail and finishes setting up as a social "
+         "worker, so you can remove the account if it looks wrong."),
+    Kind("declined_unheld", Role.OFFICER, "A psychologist declines a record nobody holds",
+         "When a psychologist declines a case whose record has no social worker "
+         "(or whose social worker's account is no longer active), so nobody else "
+         "is told. Their reason is never in the email; you read it on the record."),
+    Kind("weekly_unheld", Role.OFFICER, "Weekly: records with no social worker",
+         "Once a week, from Monday morning, how many active records have no "
+         "social worker. Nothing is sent in a week when there are none."),
+    Kind("isa_transfer", Role.OFFICER, "The ISA moves records",
+         "When the ISA uses Transfer records to move records between social "
+         "workers. A move you make yourself is not emailed to you."),
 )
 KIND = {k.key: k for k in KINDS}
 
 
 def kinds_for(user):
     """The catalogue entries this person's role is sent, in the order the
-    profile card shows them. An administrator has none: the ISA's emails were
-    left out on purpose (design note, "Not done, suggested")."""
+    profile card shows them. The ISA has two, about new sign-ups; the RACC
+    Officer has three, about records nobody holds and the ISA's transfers."""
     role = getattr(getattr(user, "role", None), "role_name", None)
     return [k for k in KINDS if k.role == role]
 
@@ -128,7 +145,9 @@ def wants(user, kind_key):
 def sending():
     """Whether a mail service is set up. The local copy has none, and every
     email is then logged instead of sent."""
-    return bool(settings.BREVO_API_KEY)
+    from children.notifications import mail_configured
+
+    return mail_configured()
 
 
 # --------------------------------------------------------------------------
@@ -737,9 +756,10 @@ def _never_raises(send):
 
 
 # How a lead sentence names the person who asked, by the role they hold. A
-# social worker or the ISA is who asks (children/assignment.py); a role that is
-# not here is simply not named.
-_ASKER_ROLE = {Role.STAFF: "a social worker", Role.ADMINISTRATOR: "the ISA"}
+# social worker, the RACC Officer or the ISA is who asks (children/assignment.py);
+# a role that is not here is simply not named.
+_ASKER_ROLE = {Role.STAFF: "a social worker", Role.ADMINISTRATOR: "the ISA",
+               Role.OFFICER: "the RACC Officer"}
 
 
 @_never_raises
@@ -775,6 +795,33 @@ def case_request(child, psychologist, *, by):
                   "Dashboard.",
                   "Accept it, or decline it with a reason for the social worker."],
            button=("Review the request", "/"), by=by)
+
+
+@_never_raises
+def cases_request_many(psychologist, count, *, by):
+    """A psychologist is asked to take several cases at once (children/caseload.py,
+    the ISA or the RACC Officer moving a caseload). One email for all of them,
+    under the same switch as `case_request` ("case_request"): the count and who
+    asked, never a case reference list and never a child."""
+    if psychologist is None or psychologist.pk == by.pk or count < 1:
+        return
+    who = entered_name(by, "A colleague")
+    role = _ASKER_ROLE.get(getattr(getattr(by, "role", None), "role_name", None))
+    asker = f"{who}, {role}," if role else who
+    name = entered_name(psychologist)
+    subject = f"{count:,} cases are waiting for your answer"
+    notify("case_request", psychologist, subject=subject, heading=subject,
+           preview=f"{count:,} cases are waiting for you to accept or decline.",
+           chip="Action needed",
+           greeting=f"Hello {name}," if name else None,
+           paragraphs=[f"{asker} asked you to take {count:,} cases. Each one joins "
+                       "your records only once you accept it."],
+           facts=[("Cases", f"{count:,}"), ("Asked by", who), ("Asked on", when(timezone.now()))],
+           steps=["Open NACC SYS and sign in.",
+                  'Find the cases under "Waiting for your answer" at the top of your '
+                  "Dashboard.",
+                  "Accept each one, or decline it with a reason for the social worker."],
+           button=("Review the requests", "/"), by=by)
 
 
 @_never_raises
@@ -1110,6 +1157,7 @@ def maybe_sweep():
     try:
         if cache.add(_SWEEP_KEY, True, _SWEEP_EVERY):
             mail_overdue_answers(limit=FEED_SWEEP_BATCH)
+            send_weekly_unheld()
             prune_send_records()
     except Exception:                                            # noqa: BLE001
         logger.exception("Could not sweep for overdue acceptances")
@@ -1117,12 +1165,14 @@ def maybe_sweep():
 
 @_never_raises
 def records_transferred(target, source, count, *, by):
-    """The ISA moved `count` records to `target` from `source`
+    """The ISA or the RACC Officer moved `count` records to `target` from `source`
     (children/transfer.py). Told to the receiving worker; the one who gave them
     up already has the bell's sentence and was not asked for this."""
     if target is None or target.pk == by.pk:
         return
-    n, who = _plural(count, "record"), entered_name(by, "The ISA")
+    role = getattr(getattr(by, "role", None), "role_name", None)
+    n, who = _plural(count, "record"), entered_name(
+        by, "The RACC Officer" if role == Role.OFFICER else "The ISA")
     subject = f"{n} moved to you"
     notify("records_transferred", target, subject=subject, heading=subject,
            paragraphs=[f"{who} moved {n} to you from {entered_name(source, 'a colleague')}."],
@@ -1141,3 +1191,180 @@ def case_taken_over(child, previous, *, by):
            paragraphs=[f"{who} reopened case {ref}, a closed case in your records, "
                        "at intake. It is now in their records."],
            button=OPEN_NACC, by=by)
+
+
+# The ISA hears about each self sign-up that finishes setting up, so a stranger
+# who picked a role can be checked or removed without anyone watching the queue.
+_SIGNUP_ROLE_LABEL = {Role.PSYCHOLOGIST: "Psychologist", Role.STAFF: "SW (Staff)"}
+
+
+@_never_raises
+def new_signup(account, *, by=None):
+    """`account` just finished setting up (accounts/code_views.py SetupView).
+    Every active administrator who has not switched it off is told: a
+    psychologist waits to be verified, a social worker is simply new. The
+    button opens User Management on the tile that lists them and signs nobody
+    in. Never for an account the ISA invited, which does not come through
+    set-up."""
+    role = getattr(getattr(account, "role", None), "role_name", None)
+    if role == Role.PSYCHOLOGIST:
+        key, tile = "psychologist_to_verify", "verify"
+        subject = "A psychologist is waiting to be verified"
+        lead = ("Social workers cannot send them cases until you mark them "
+                "verified. Open User Management, choose Needs verifying, and "
+                "press Mark as verified if you know them.")
+    elif role == Role.STAFF:
+        key, tile = "new_account", "new"
+        who = entered_name(account, "a new colleague")
+        subject = f"Someone new signed up: {who}"
+        lead = ("They can use NACC SYS now. If you do not recognise them, open "
+                "User Management and press Remove beside their name - it "
+                "deactivates the account and keeps anything they recorded.")
+    else:
+        return
+    facts = [("Name", entered_name(account, "(no name given)")),
+             ("Gmail address", account.email),
+             ("Role", _SIGNUP_ROLE_LABEL[role]),
+             ("Signed up", when(timezone.now()))]
+    from accounts.models import User
+    admins = User.objects.filter(role__role_name=Role.ADMINISTRATOR,
+                                 status=User.ACTIVE).select_related("role")
+    for isa in admins:
+        notify(key, isa, subject=subject, heading=subject,
+               paragraphs=[lead], facts=facts,
+               button=("Open User Management", f"/users?tile={tile}"),
+               by=by or account)
+
+
+# --------------------------------------------------------------------------
+# 6. The RACC Officer's emails (16 Dec 2026)
+# --------------------------------------------------------------------------
+#
+# Records with no social worker are the Officer's to place, and nothing else
+# tells the Officer one has appeared. Design:
+# docs/superpowers/specs/2026-12-16-isa-recovery-and-officer-emails-design.md.
+# Case references and counts only: no child's name and no decline reason, which
+# is free text and can name people.
+
+def _active_officers():
+    from accounts.models import User
+    return list(User.objects.filter(role__role_name=Role.OFFICER, status=User.ACTIVE)
+                .select_related("role"))
+
+
+CASEWORK_DESK = ("Open the casework desk", "/")
+
+
+@_never_raises
+def declined_unheld(req, *, by):
+    """A psychologist declined a request on a record nobody holds
+    (children/assignment.py decline, after the decline is saved). Told to every
+    active Officer who has not switched it off. When an active social worker
+    holds the record they have `case_declined` already, so the Officer is told
+    nothing. The reason is not in the email."""
+    child = req.child
+    holder = child.social_worker
+    if holder is not None and holder.is_active:
+        return
+    ref = _ref(child)
+    who = entered_name(by, "A psychologist")
+    subject = f"{who} declined case {ref}, which has no social worker"
+    for officer in _active_officers():
+        if officer.pk == getattr(by, "pk", None):
+            continue
+        notify("declined_unheld", officer, subject=subject, heading=subject,
+               paragraphs=[f"{who} declined the request to take case {ref}. Nobody "
+                           "holds this record, so nobody else has been told. Open the "
+                           "record to read why."],
+               facts=[("Case", ref), ("Declined by", who), ("Declined on", when(timezone.now()))],
+               button=("Open the record", f"/report/child/{child.pk}"), by=by)
+
+
+WEEKLY_UNHELD = "weekly_unheld"
+# The week is sent from Monday 8:00 AM, agency time, through Saturday. Sunday
+# is left out: a digest that first arrives on the last day of the week is noise.
+_WEEKLY_FROM_HOUR = 8
+
+
+def _week_key(local):
+    iso = local.isocalendar()
+    return f"{iso[0]}-W{iso[1]:02d}"
+
+
+def _weekly_is_due(local):
+    day = local.weekday()
+    return day <= 5 and (day > 0 or local.hour >= _WEEKLY_FROM_HOUR)
+
+
+def send_weekly_unheld(now=None):
+    """Email each active Officer, once per ISO week, how many active records
+    have no social worker. Returns how many emails were queued. Never raises.
+
+    The row in `WeeklyDigestSent` is the claim (unique per person and week), so
+    two sweeps, or two workers, send it once. A claim whose email could not be
+    queued is given back so the next sweep tries again; with no mail service
+    the console line is the delivery and the claim stands, or a copy with no
+    mail would log one every minute.
+
+    Sent with no `by`: nobody caused it, so it is not counted against anyone's
+    limit and the limit can never hold it. The count is read once, and only
+    when somebody is due."""
+    from accounts.models import WeeklyDigestSent
+    from children.models import Child
+    try:
+        now = now or timezone.now()
+        local = timezone.localtime(now)
+        if not _weekly_is_due(local):
+            return 0
+        week = _week_key(local)
+        due = [o for o in _active_officers() if wants(o, WEEKLY_UNHELD)
+               and not WeeklyDigestSent.objects.filter(
+                   user=o, week=week, kind=WEEKLY_UNHELD).exists()]
+        if not due:
+            return 0
+        count = Child.objects.filter(status=Child.ACTIVE, social_worker__isnull=True).count()
+        if not count:
+            return 0
+        n = _plural(count, "active record")
+        subject = f"{n} {'has' if count == 1 else 'have'} no social worker"
+        queued = 0
+        for officer in due:
+            try:
+                with transaction.atomic():
+                    claim = WeeklyDigestSent.objects.create(
+                        user=officer, week=week, kind=WEEKLY_UNHELD)
+            except IntegrityError:
+                continue
+            sent = notify(
+                WEEKLY_UNHELD, officer, subject=subject, heading=subject,
+                paragraphs=[f"{n} {'has' if count == 1 else 'have'} no social worker. "
+                            "Until one is assigned, only you and the ISA can open "
+                            "them."],
+                facts=[("Records with no social worker", str(count)),
+                       ("Week", week)],
+                button=CASEWORK_DESK, by=None)
+            if sent:
+                queued += 1
+            elif sending():
+                claim.delete()
+        return queued
+    except Exception:                                            # noqa: BLE001
+        logger.exception("Could not send the weekly count of unheld records")
+        return 0
+
+
+@_never_raises
+def isa_moved_records(source, target, count, *, by):
+    """The ISA used Transfer records (children/transfer.py). Told to every
+    active Officer who has not switched it off, once per move however many
+    records moved. A move an Officer makes emails no Officer."""
+    if getattr(getattr(by, "role", None), "role_name", None) != Role.ADMINISTRATOR:
+        return
+    n = _plural(count, "record")
+    who = entered_name(by, "The ISA")
+    subject = f"The ISA moved {n}"
+    frm, to = entered_name(source, "a colleague"), entered_name(target, "a colleague")
+    for officer in _active_officers():
+        notify("isa_transfer", officer, subject=subject, heading=subject,
+               paragraphs=[f"{who} moved {n} from {frm} to {to}."],
+               button=CASEWORK_DESK, by=by)

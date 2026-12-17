@@ -27,9 +27,7 @@ export function CensusProvider({ children }) {
   const [range, setRange] = useState('monthly');
   const [loading, setLoading] = useState(true);
   const [failed, setFailed] = useState(false);
-  const [pendingAccess, setPendingAccess] = useState(0);
   const [pendingAssignments, setPendingAssignments] = useState(0);
-  const isAdmin = user?.role_name === 'Administrator';
   const isPsych = user?.role_name === 'Psychologist';
 
   const refresh = useCallback(() => {
@@ -49,25 +47,8 @@ export function CensusProvider({ children }) {
 
   useEffect(() => { if (user) refresh(); }, [user, refresh]);
 
-  /* How many people are waiting to be let in. It lives here rather than on
-   * the User Management screen because the badge that carries it — on the
-   * header's Admin tab and on the rail's User Management row — has to be
-   * right on every OTHER screen. A queue you only see once you open the queue
-   * is a queue that sits. */
-  const refreshPendingAccess = useCallback(() => {
-    if (!isAdmin) { setPendingAccess(0); return; }
-    api.get('/users/', { params: { include_archived: 'true' } })
-      .then((r) => setPendingAccess((r.data || []).filter((u) => u.status === 'pending').length))
-      // Silent on purpose: this is a badge count on other people's screens.
-      // A missing number on the Admin tab is not worth interrupting anyone,
-      // and the queue itself reports properly when it is opened.
-      .catch(() => {});
-  }, [isAdmin]);
-
-  useEffect(() => { if (user) refreshPendingAccess(); }, [user, refreshPendingAccess]);
-
   /* Children a psychologist has been asked to take and has not answered
-   * (children/assignment.py). The same reasoning as pendingAccess: the badge
+   * (children/assignment.py). The badge
    * on Records has to be right on every other screen, or the question sits
    * until somebody happens to open the page it is on. */
   const refreshPendingAssignments = useCallback(() => {
@@ -80,10 +61,8 @@ export function CensusProvider({ children }) {
   useEffect(() => { if (user) refreshPendingAssignments(); }, [user, refreshPendingAssignments]);
 
   const value = useMemo(
-    () => ({ stats, range, setRange, loading, failed, refresh, pendingAccess, refreshPendingAccess,
-      pendingAssignments, refreshPendingAssignments }),
-    [stats, range, loading, failed, refresh, pendingAccess, refreshPendingAccess,
-      pendingAssignments, refreshPendingAssignments],
+    () => ({ stats, range, setRange, loading, failed, refresh, pendingAssignments, refreshPendingAssignments }),
+    [stats, range, loading, failed, refresh, pendingAssignments, refreshPendingAssignments],
   );
   return <CensusContext.Provider value={value}>{children}</CensusContext.Provider>;
 }
@@ -91,7 +70,6 @@ export function CensusProvider({ children }) {
 export function useCensus() {
   return useContext(CensusContext) || {
     stats: EMPTY, range: 'monthly', setRange: () => {}, loading: false, failed: false, refresh: () => {},
-    pendingAccess: 0, refreshPendingAccess: () => {},
     pendingAssignments: 0, refreshPendingAssignments: () => {},
   };
 }

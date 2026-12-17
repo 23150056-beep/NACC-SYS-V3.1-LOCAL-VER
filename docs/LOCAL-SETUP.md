@@ -11,7 +11,7 @@ free-tier service being awake.
 | Database | Neon (PostgreSQL) | SQLite, a file in `backend/` |
 | Uploaded files | Cloudflare R2 | `backend/media/` on disk |
 | Google Sign-In | on | off — the button hides itself ([turn it on](#google-sign-in-on-your-own-machine)) |
-| Assignment emails | Brevo | not sent; skipped with a log line |
+| Emails and sign-in codes | Gmail app password or Brevo | not sent; written to the API window ([send them for real](#sending-real-email-gmail-app-password)) |
 | Text messages | the gateway `SMS_PROVIDER` names | written to the API window's log unless configured ([send them for real](#text-messages-semaphore)) |
 | Addresses (PSGC) | seeded on deploy | seeded by the setup script |
 
@@ -67,6 +67,19 @@ reproduced exactly.
 
 The notes deliberately mix English, Tagalog and Ilocano, because notes written
 in Region I do.
+
+It also makes these accounts, all with the
+password `demo1234`:
+
+| Role | Sign in as |
+|---|---|
+| Social worker (SW) | `e.pascua@racco1.gov.ph`, `r.santos@racco1.gov.ph` |
+| Psychologist | `m.bulan@racco1.gov.ph`, `r.tolentino@racco1.gov.ph`, `a.suguitan@racco1.gov.ph` |
+| RACC Officer (SWO IV/OIC) | `c.dizon@racco1.gov.ph` |
+
+The RACC Officer holds no children of its own and is never dealt one: it sees
+every child's record, and is for trying the casework desk on its Dashboard,
+Records' Social worker filter, Transfer records and closing a case by outcome.
 
 ## The writing assistant
 
@@ -202,6 +215,51 @@ anything in Google.
 Comment the variable out of `backend/.env` and restart the API. The button
 disappears again; nothing else changes.
 
+## Sending real email (Gmail app password)
+
+Since 16 Dec 2026 people sign up with a Gmail address and sign in with a
+six-digit code mailed to it, so on a copy that other people use, mail has to
+really go out. The quickest way needs no domain and no extra account: send it
+from a Gmail account of the agency's through an **app password**.
+
+1. In that Google Account turn on **2-Step Verification**
+   (myaccount.google.com > Security).
+2. Still under Security, open **App passwords**, make one (any name, say
+   "NACC SYS"), and copy the 16 letters Google shows. It is shown once.
+3. Put these in `backend/.env` and restart the API window:
+
+```
+GMAIL_USER=racco1nacc@gmail.com
+GMAIL_APP_PASSWORD=abcdefghijklmnop
+```
+
+`GMAIL_USER` may be left out when it is the same as `BREVO_SENDER_EMAIL`. The
+spaces Google prints in the password do not matter.
+
+- **It is used in place of Brevo** whenever both variables are set. Unset
+  them and Brevo is used if `BREVO_API_KEY` is set, and otherwise nothing is
+  sent: each email, sign-in code included, is one `EMAIL (console)` line in the
+  API window, which is how a copy only you use is meant to run.
+- **Check it in the ISA's console**: the Email row says "Gmail · sends from
+  ..." and its Test button mails you a message. A refusal there is nearly
+  always the app password (typed the account's own password, or 2-Step
+  Verification is off). The API window has Gmail's own words.
+- **Gmail sending works on the local copy and on a paid Render instance,
+  never on Render's free plan**, which blocks outbound SMTP: there Gmail only
+  times out. If `BREVO_API_KEY` is also set, a message Gmail fails to send goes
+  through Brevo instead (the ISA's Test button says so); on the free plan
+  remove `GMAIL_APP_PASSWORD` and use Brevo alone.
+- **Gmail limits what one account may send** (about 500 messages a day, fewer
+  to a brand-new account). It is plenty for sign-in codes and case notices
+  for one agency; it is not a mail service for more.
+- A sign-in code is typed into the page, never clicked, so a mail that lands
+  in Spam only costs a look there. Mail from a Gmail address through Gmail is
+  signed by Google, which is the reason to prefer it to sending a gmail.com
+  address through Brevo.
+- The app password is a secret: it lives in `backend/.env` only, never in
+  the repository, and the ISA can revoke it at any time under Security > App
+  passwords.
+
 ## Emails (Brevo)
 
 Off by default. With no `BREVO_API_KEY` in `backend/.env` nothing is sent: each
@@ -299,7 +357,7 @@ With `SMS_PROVIDER` unset all of this still works, free: each text
 appears in the API window as a line starting `SMS (console)`.
 
 1. **Sign in as a social worker**: `e.pascua@racco1.gov.ph` / `demo1234`
-   after `seed_demo_data`. Only a social worker or the ISA can set a
+   after `seed_demo_data`. Only a social worker, the RACC Officer or the ISA can set a
    custodian's number; a psychologist sees it and cannot change it.
 2. **Records → one of your Adoption, Foster Care, Kinship Care or Family
    Tracing children → Edit → Present Environment.** The other case types do
@@ -362,6 +420,37 @@ account the API key belongs to. In practice, one of:
 **Check the key** tells you which: it lists every sender name on the key's
 account with its status, and says whether `SMS_SENDER_NAME` matches an active
 one.
+
+## If the ISA cannot sign in
+
+The ISA signs in with a password only (a mailed code never signs an
+Administrator in), and only one Administrator can be active, so a forgotten
+password has no way back through the screens. The way back is a server reset
+key. Nothing is emailed.
+
+1. Put a temporary value of **12 or more characters** in `backend/.env`:
+   `ISA_RECOVERY_PASSWORD=pick-something-long`. Then run
+   `python manage.py recover_isa` from `backend` (add `--dry-run` first to see
+   which account it would reset; it prints the address masked, `i***@gmail.com`,
+   and never the password).
+2. Sign in with the ISA's email and that value, then choose a new password.
+   The account is flagged, so the screen will not let you past that step.
+   Every session the old password had is ended.
+3. **Remove the variable.** The ISA's console shows an amber line under System
+   health for as long as it is still set.
+
+Details worth knowing:
+
+- Each value works **once**. The server keeps only a keyed hash of it
+  (`IsaRecoveryUse`), so a value left in `.env` cannot reset the ISA's new
+  password again, and a fresh value is needed next time.
+- With no active Administrator (an unfinished handover, say), also set
+  `ISA_RECOVERY_EMAIL` to that Administrator's address and it is reactivated.
+  With more than one active, the same variable says which. An address that is
+  not an Administrator's is refused with one sentence.
+- A sign-in lockout lives in the server's memory, so restarting clears it.
+- The reset is one line in the ISA's security log: "Administrator password
+  reset with the server recovery key".
 
 ## Starting over
 

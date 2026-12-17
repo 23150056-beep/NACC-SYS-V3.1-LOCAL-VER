@@ -1,22 +1,23 @@
 ﻿import time
 from django.core.cache import cache
-from django.db import IntegrityError
+from django.db import IntegrityError, transaction
 from django.db.models import Prefetch, Q
 from django.http import Http404
 from rest_framework import viewsets, status
 from rest_framework.decorators import action
-from rest_framework.exceptions import ValidationError
+from rest_framework.exceptions import PermissionDenied, ValidationError
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
-from accounts import email_notifications, sms_notifications
+from accounts import capabilities, email_notifications, sms_notifications
+from accounts.capabilities import may_close_case
 from accounts.display import display_name
 from accounts.models import Role
-from accounts.permissions import (ChildRecordAccess,
-                                  is_admin_or_assignee)
+from accounts.permissions import ChildRecordAccess
 from accounts.scoping import role_of, scope_to_visible, visible_pre_assessments
 from activity.models import ActivityLog
 from activity.services import log_activity
-from children import assignment, custodian, duplicates, termination, transfer
+from children import assignment, caseload, custodian, duplicates, termination, transfer
+from children.lifecycle import CHILD_LIFECYCLE, LOST_RACE
 from children.models import AssignmentRequest, Child, TerminationRecord
 from children.serializers import ChildSerializer
 
@@ -56,7 +57,8 @@ class ChildViewSet(viewsets.ModelViewSet):
         # psychologist), enforced in the action body - RecordsAccess would
         # block psychologists.
         if self.action in ("terminate", "presence", "reopen",
-                           "closure_reasons", "remove_duplicate", "exported", "transfer_records"):
+                           "closure_reasons", "remove_duplicate", "exported", "transfer_records",
+                           "reassign_psychologist"):
             return [IsAuthenticated()]
         return super().get_permissions()
 
@@ -103,12 +105,21 @@ class ChildViewSet(viewsets.ModelViewSet):
 
     def perform_create(self, serializer):
         # A record a social worker adds is theirs (accounts/scoping.py), and
-        # nothing they send can make it someone else's. An administrator may
-        # name a social worker, or leave it for later.
+        # nothing they send can make it someone else's. Anyone else who keeps
+        # records takes the administrator's path: the record belongs to the
+        # social worker the request names, or to nobody until one is assigned.
+        # Naming one is a separate question, decided by validate_social_worker
+        # (OVERSEES_CASEWORK), so a record keeper who oversees nothing adds a
+        # record that belongs to nobody.
         #
         # The psychologist picked is ASKED, not assigned (children/
         # assignment.py): the record is saved with nobody, and the child joins
         # their records when they accept.
+        role = role_of(self.request)
+        if role not in capabilities.KEEPS_RECORDS:
+            # Refused before anything is read or written: no other role adds
+            # a record.
+            raise PermissionDenied("You do not have permission to add records.")
         asked = serializer.validated_data.pop("assigned_psychologist", None)
         # One record per child, whoever adds it. A new record for a child who
         # already has one is refused here and told where the first is; only
@@ -120,10 +131,12 @@ class ChildViewSet(viewsets.ModelViewSet):
             data.get("birth_date"))
         if refused:
             raise ValidationError({"detail": refused})
-        if role_of(self.request) == Role.STAFF:
+        if role == Role.STAFF:
             obj = duplicates.save_new(serializer, social_worker=self.request.user)
-        else:
+        elif role in capabilities.KEEPS_RECORDS:
             obj = duplicates.save_new(serializer)
+        else:
+            raise PermissionDenied("You do not have permission to add records.")
         self._log(obj, ActivityLog.CREATED)
         self._tell_custodian(custodian.agreement_snapshot(None), obj)
         if asked is not None:
@@ -145,6 +158,11 @@ class ChildViewSet(viewsets.ModelViewSet):
         """
         data = serializer.validated_data
         instance = serializer.instance
+        role = role_of(self.request)
+        if role not in capabilities.KEEPS_RECORDS and role != Role.PSYCHOLOGIST:
+            # Who reaches a plain edit today: the people who keep records and
+            # the child's psychologist. Any other role is refused.
+            raise PermissionDenied("You do not have permission to edit records.")
         before = custodian.agreement_snapshot(instance)
         # The carry-history choice belongs to a request and is applied when it
         # is accepted - never by an edit. Saved here it changed what the
@@ -152,7 +170,7 @@ class ChildViewSet(viewsets.ModelViewSet):
         # untick it, pick the holder back, and the holder lost the history.
         # Absent means unchanged (request_assignment), not "carry it".
         carry = data.pop("assignee_sees_history", None)
-        if (role_of(self.request) not in (Role.ADMINISTRATOR, Role.STAFF)
+        if (role not in capabilities.KEEPS_RECORDS
                 or "assigned_psychologist" not in data):
             obj = serializer.save()
             self._log(obj, ActivityLog.UPDATED)
@@ -160,6 +178,9 @@ class ChildViewSet(viewsets.ModelViewSet):
             return
         wanted = data.pop("assigned_psychologist")
         asking = wanted is not None and wanted.pk != instance.assigned_psychologist_id
+        if asking and instance.status == Child.INACTIVE:
+            raise ValidationError({
+                "psychologist": "This case is closed. Reopen it before asking a psychologist."})
         if not asking:
             carry = None
         if wanted is None:
@@ -252,10 +273,11 @@ class ChildViewSet(viewsets.ModelViewSet):
     @action(detail=True, methods=["post"])
     def terminate(self, request, pk=None):
         """Archive a case with a required reason (V2). Sets the child inactive
-        and writes a TerminationRecord. Admin or assigned psychologist only."""
+        and writes a TerminationRecord. The ISA, the RACC Officer or the assigned
+        psychologist only (children/termination.py gives each their list)."""
         child = self.get_object()
-        if not is_admin_or_assignee(request, child):
-            return Response({"detail": "Only the assigned psychologist or an administrator can terminate this case."},
+        if not may_close_case(request, child):
+            return Response({"detail": "Only the assigned psychologist, the RACC Officer or the ISA (Administrator) can terminate this case."},
                             status=status.HTTP_403_FORBIDDEN)
         if child.status == Child.INACTIVE:
             return Response({"detail": "This case is already inactive."},
@@ -271,12 +293,18 @@ class ChildViewSet(viewsets.ModelViewSet):
         if not note:
             return Response({"note": "A reason note is required to terminate a case."},
                             status=status.HTTP_400_BAD_REQUEST)
-        record = TerminationRecord.objects.create(
-            child=child, terminated_by=request.user,
-            reason_category=reason, note=note)
-        child.status = Child.INACTIVE
-        child.case_status = Child.STAGE_TERMINATED
-        child.save(update_fields=["status", "case_status", "updated_at"])
+        # The record is made only after the move wins, in the same block, so
+        # a double press leaves one record and one set of side effects.
+        with transaction.atomic():
+            moved = CHILD_LIFECYCLE.move(
+                child, Child.INACTIVE,
+                extra={"case_status": Child.STAGE_TERMINATED})
+            if moved:
+                record = TerminationRecord.objects.create(
+                    child=child, terminated_by=request.user,
+                    reason_category=reason, note=note)
+        if not moved:
+            return Response({"detail": LOST_RACE}, status=status.HTTP_409_CONFLICT)
         self._log(child, ActivityLog.ARCHIVED)
         # A closed case has nobody left to ask.
         assignment.withdraw_pending(child, by=request.user)
@@ -295,8 +323,8 @@ class ChildViewSet(viewsets.ModelViewSet):
         say why it is or is not open. The terminate endpoint refuses by the
         same function (children/termination.py)."""
         child = self.get_object()
-        if not is_admin_or_assignee(request, child):
-            return Response({"detail": "Only the assigned psychologist or an administrator can terminate this case."},
+        if not may_close_case(request, child):
+            return Response({"detail": "Only the assigned psychologist, the RACC Officer or the ISA (Administrator) can terminate this case."},
                             status=status.HTTP_403_FORBIDDEN)
         reasons, facts = termination.reasons_for(role_of(request), child)
         return Response({"reasons": reasons, "facts": facts})
@@ -319,7 +347,7 @@ class ChildViewSet(viewsets.ModelViewSet):
         Record (first_name, last_name, or last_name and birth_date), matched by
         the duplicate check's own rule. By id alone it stays a 404, so no
         worker can walk the ids and collect other workers' closed cases. An
-        ACTIVE case held by someone else still goes to the ISA."""
+        ACTIVE case held by someone else still goes to the RACC Officer or the ISA."""
         role = role_of(request)
         taking_over, previous = False, None
         try:
@@ -333,20 +361,20 @@ class ChildViewSet(viewsets.ModelViewSet):
             if child is None:
                 raise
             taking_over, previous = True, child.social_worker
-        if role not in (Role.ADMINISTRATOR, Role.STAFF):
-            return Response({"detail": "Only staff or an administrator can reopen a terminated case."},
+        if role not in capabilities.KEEPS_RECORDS:
+            return Response({"detail": "Only staff, the RACC Officer or the ISA (Administrator) can reopen a terminated case."},
                             status=status.HTTP_403_FORBIDDEN)
         if child.status != Child.INACTIVE:
             return Response({"detail": "This case is already active."},
                             status=status.HTTP_400_BAD_REQUEST)
-        child.status = Child.ACTIVE
-        child.case_status = Child.STAGE_PRE_ASSESSMENT
-        child.assigned_psychologist = None
-        fields = ["status", "case_status", "assigned_psychologist", "updated_at"]
+        extra = {"case_status": Child.STAGE_PRE_ASSESSMENT,
+                 "assigned_psychologist": None}
         if taking_over:
-            child.social_worker = request.user
-            fields.append("social_worker")
-        child.save(update_fields=fields)
+            extra["social_worker"] = request.user
+        with transaction.atomic():
+            moved = CHILD_LIFECYCLE.move(child, Child.ACTIVE, extra=extra)
+        if not moved:
+            return Response({"detail": LOST_RACE}, status=status.HTTP_409_CONFLICT)
         # Taken over: the worker who held it is told, since it has just left
         # their records. Otherwise as before.
         log_activity(request.user, ActivityLog.UPDATED, ActivityLog.RECORD,
@@ -359,7 +387,7 @@ class ChildViewSet(viewsets.ModelViewSet):
 
     @action(detail=True, methods=["post"], url_path="remove-duplicate")
     def remove_duplicate(self, request, pk=None):
-        """The ISA takes out a record that was made by mistake for a child who
+        """The ISA or the RACC Officer takes out a record that was made by mistake for a child who
         already has one (children/duplicates.py has the rule).
 
         Body: duplicate_of, the id of the record this one repeats, and
@@ -370,8 +398,8 @@ class ChildViewSet(viewsets.ModelViewSet):
 
         Checked before the record is looked up, so anyone else is told no
         whether or not the id exists."""
-        if role_of(request) != Role.ADMINISTRATOR:
-            return Response({"detail": "Only the ISA (Administrator) can remove a duplicate record."},
+        if role_of(request) not in capabilities.OVERSEES_CASEWORK:
+            return Response({"detail": "Only the RACC Officer or the ISA (Administrator) can remove a duplicate record."},
                             status=status.HTTP_403_FORBIDDEN)
         try:
             done = duplicates.remove(pk, request.data.get("duplicate_of"),
@@ -382,7 +410,7 @@ class ChildViewSet(viewsets.ModelViewSet):
 
     @action(detail=False, methods=["post"], url_path="transfer")
     def transfer_records(self, request):
-        """The ISA moves records from one social worker to another, many at a
+        """The ISA or the RACC Officer moves records from one social worker to another, many at a
         time (children/transfer.py has the rules).
 
         Body: from_social_worker, to_social_worker (account ids) and children
@@ -394,12 +422,35 @@ class ChildViewSet(viewsets.ModelViewSet):
 
         The role is checked before the body is read, so anyone else is told no
         whatever they send."""
-        if role_of(request) != Role.ADMINISTRATOR:
-            return Response({"detail": "Only the ISA (Administrator) can move records between social workers."},
+        if role_of(request) not in capabilities.OVERSEES_CASEWORK:
+            return Response({"detail": "Only the RACC Officer or the ISA (Administrator) can move records between social workers."},
                             status=status.HTTP_403_FORBIDDEN)
         try:
             done = transfer.move(request.user, *transfer.parse(request.data))
         except transfer.Refused as refusal:
+            return Response(refusal.body, status=refusal.status)
+        return Response(done)
+
+    @action(detail=False, methods=["post"], url_path="reassign-psychologist")
+    def reassign_psychologist(self, request):
+        """The ISA or the RACC Officer asks one psychologist to take another's
+        children, many at a time (children/caseload.py has the rules).
+
+        Body: from_psychologist, to_psychologist (account ids), children (the
+        ids, 1 to 1,000) and carry_history (optional, default true). It only
+        ASKS: each child joins the new psychologist's records when they accept.
+        400 for a malformed request or a psychologist who cannot be asked, 409
+        - with the case numbers - when a child on the list is no longer the
+        first psychologist's active child; nobody is asked then. 200 gives how
+        many were asked, how many were already waiting and the psychologist.
+
+        The role is checked before the body is read."""
+        if role_of(request) not in capabilities.OVERSEES_CASEWORK:
+            return Response({"detail": "Only the RACC Officer or the ISA (Administrator) can move a psychologist's children."},
+                            status=status.HTTP_403_FORBIDDEN)
+        try:
+            done = caseload.ask(request.user, *caseload.parse(request.data))
+        except caseload.Refused as refusal:
             return Response(refusal.body, status=refusal.status)
         return Response(done)
 
@@ -432,7 +483,7 @@ class ChildViewSet(viewsets.ModelViewSet):
         Any role that can read the list may say so; the line is about the
         caller, so it carries nobody else's name.
         """
-        if role_of(request) not in (Role.ADMINISTRATOR, Role.STAFF, Role.PSYCHOLOGIST):
+        if role_of(request) not in capabilities.EVERY_ROLE:
             return Response({"detail": "Not allowed."}, status=status.HTTP_403_FORBIDDEN)
         data = request.data if hasattr(request.data, "get") else {}
         rows = data.get("rows")
@@ -466,8 +517,8 @@ class ChildViewSet(viewsets.ModelViewSet):
         psychologist. The searcher typed the name; the holder is who to ask.
         """
         role = role_of(request)
-        if role not in (Role.ADMINISTRATOR, Role.STAFF):
-            return Response({"detail": "Staff or administrators only."},
+        if role not in capabilities.KEEPS_RECORDS:
+            return Response({"detail": "Only staff, the RACC Officer or the ISA (Administrator) can check for a duplicate."},
                             status=status.HTTP_403_FORBIDDEN)
         q = _intake_match(request.query_params.get("first_name"),
                           request.query_params.get("last_name"),

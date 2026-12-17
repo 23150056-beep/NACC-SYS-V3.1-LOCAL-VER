@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { useLocation, useNavigate } from 'react-router-dom';
 import api from '../api/client';
+import { KEEPS_RECORDS, SEES_EVERY_RECORD } from '../config/roles';
 import { screensFor } from '../config/nav';
 import { useAssistant } from '../context/AssistantContext';
 import { useAuth } from '../context/AuthContext';
@@ -11,6 +12,7 @@ import { useToast } from '../context/ToastContext';
 import { Icon, roleLabel } from '../ui';
 import { ageFrom, caseRef, initialsOf } from '../utils/child';
 import { loadAll } from '../utils/load';
+import { useChildren } from '../context/ChildrenContext';
 import { matchChildren, matchesCommand, matchStaff, recentChildIds, rememberChild } from '../utils/search';
 import './header-phone.css';
 
@@ -55,7 +57,7 @@ const MAX_STAFF = 5;
 const MAX_RECENT = 5;
 const MAX_NEEDS = 5;
 
-function actionsFor(role, pendingAccess) {
+function actionsFor(role) {
   const list = role === 'Psychologist' ? [
     { key: 'a-pre', label: 'Start a pre-assessment', icon: 'clipboard-list', to: '/pre-assessment', keywords: 'begin new assess assessment' },
     { key: 'a-avail', label: 'Add my availability', icon: 'clock', to: '/schedule?availability=1', keywords: 'hours schedule time open' },
@@ -73,13 +75,6 @@ function actionsFor(role, pendingAccess) {
     keywords: 'chat question help bot ask assistant lookup',
     meta: 'Ctrl+/',
   });
-  if (role === 'Administrator') {
-    list.push({
-      key: 'a-access', label: 'Review access requests', icon: 'user-check', to: '/users?tab=requests',
-      keywords: 'approve sign-up signup pending accounts new users',
-      meta: pendingAccess > 0 ? `${pendingAccess} waiting` : null,
-    });
-  }
   return list.map((a) => ({ ...a, kind: 'action' }));
 }
 
@@ -96,7 +91,7 @@ function needsFor(role, children, userId) {
       }
       continue;
     }
-    if (role === 'Administrator' && !c.social_worker) {
+    if (SEES_EVERY_RECORD.includes(role) && !c.social_worker) {
       rows.push({ c, rank: 0, reason: 'No social worker yet' });
     } else if (!c.psychologist && !c.pending_assignment) {
       rows.push({
@@ -135,16 +130,23 @@ export default function GlobalSearch({ open, onOpenChange }) {
   const layout = useLayout();
   const toast = useToast();
   const { openAssistant, enabled: assistantOn } = useAssistant();
-  const { pendingAccess, pendingAssignments, refreshPendingAccess, refreshPendingAssignments } = useCensus();
+  const { pendingAssignments, refreshPendingAssignments } = useCensus();
   const role = user?.role_name;
   const isAdmin = role === 'Administrator';
-  const isStaff = role === 'Staff';
+  // Writes a child's record (the ISA, the RACC Officer, a social worker): the
+  // child's actions below. The colleague search stays the ISA's - it reads
+  // /users/, which is IT's list and which the Officer is refused.
+  const keepsRecords = KEEPS_RECORDS.includes(role);
   const isPsych = role === 'Psychologist';
 
   const [q, setQ] = useState('');
-  const [children, setChildren] = useState([]);
+  // The shared list (context/ChildrenContext): cached rows show at once and the
+  // answer asked for as the box opens replaces them, so a child added since is
+  // found as soon as it lands.
+  const { children, loaded: childrenLoaded, revalidate: revalidateChildren } = useChildren();
   const [staff, setStaff] = useState([]);
-  const [loaded, setLoaded] = useState(false);
+  const [answered, setAnswered] = useState(false);
+  const loaded = childrenLoaded || answered;
   const [cursor, setCursor] = useState(0);
   // The child whose quick actions are showing, and where to return to.
   const [focus, setFocus] = useState(null);
@@ -210,17 +212,16 @@ export default function GlobalSearch({ open, onOpenChange }) {
   useEffect(() => {
     if (!open) return undefined;
     let live = true;
-    refreshPendingAccess();
     refreshPendingAssignments();
     // Silence here is worse than elsewhere: search would simply find
     // nothing, which reads as "no such child" rather than "not loaded".
     loadAll(toast, [
-      () => api.get('/children/?include_archived=true').then((r) => { if (live) setChildren(r.data || []); }),
+      () => revalidateChildren(),
       isAdmin && (() => api.get('/users/').then((r) => { if (live) setStaff(r.data || []); })),
     ], 'Search could not load. Results will be incomplete until you refresh.')
-      .then(() => { if (live) setLoaded(true); });
+      .then(() => { if (live) setAnswered(true); });
     return () => { live = false; };
-  }, [open, isAdmin, toast, refreshPendingAccess, refreshPendingAssignments]);
+  }, [open, isAdmin, toast, refreshPendingAssignments, revalidateChildren]);
 
   useEffect(() => { if (open) inputRef.current?.focus(); }, [open]);
 
@@ -236,8 +237,8 @@ export default function GlobalSearch({ open, onOpenChange }) {
 
   const term = q.trim();
   const actions = useMemo(
-    () => actionsFor(role, pendingAccess).filter((a) => assistantOn || !a.assistant),
-    [role, pendingAccess, assistantOn],
+    () => actionsFor(role).filter((a) => assistantOn || !a.assistant),
+    [role, assistantOn],
   );
   const screens = useMemo(() => screensFor(role).map((s) => ({
     kind: 'screen', key: `s-${s.id}`, label: s.label, icon: s.icon, to: s.to, keywords: 'go to open screen page',
@@ -253,7 +254,7 @@ export default function GlobalSearch({ open, onOpenChange }) {
     if (active && c.has_case_referral) {
       items.push({ key: 'x-book', label: 'Book a session', icon: 'calendar-plus', to: `/schedule?book=1&child=${c.id}` });
     }
-    if (active && (isAdmin || isStaff)) {
+    if (active && keepsRecords) {
       items.push({
         key: 'x-referral', label: 'Upload a case referral', icon: 'upload', to: `/reports?upload=1&child=${c.id}`,
         meta: c.has_case_referral ? null : 'Needed before a session can be booked',
@@ -262,14 +263,14 @@ export default function GlobalSearch({ open, onOpenChange }) {
     if (active && mine) {
       items.push({ key: 'x-report', label: 'Upload a report', icon: 'upload', to: `/reports?upload=1&child=${c.id}` });
     }
-    if (isAdmin || isStaff || (mine && active)) {
+    if (keepsRecords || (mine && active)) {
       items.push({ key: 'x-edit', label: 'Edit record', icon: 'pencil', to: `/children?edit=${c.id}` });
     }
     const notes = [];
     if (!active) notes.push('This case is closed. Reopen it from Records to book or upload.');
     else if (!c.has_case_referral) notes.push('No case referral on file yet, so a session cannot be booked.');
     return { items: items.map((i) => ({ ...i, kind: 'action' })), notes };
-  }, [isAdmin, isStaff, isPsych, user?.id]);
+  }, [keepsRecords, isPsych, user?.id]);
 
   /* What the panel shows: groups of rows, plus lines that are read, not
    * picked (`notes`). */
@@ -291,7 +292,6 @@ export default function GlobalSearch({ open, onOpenChange }) {
           meta: 'Waiting for you to accept or decline',
         });
       }
-      if (isAdmin && pendingAccess > 0) needItems.unshift({ ...actions.find((a) => a.key === 'a-access'), key: 'n-access' });
       return [
         { label: 'Recent', items: recentItems },
         {
@@ -330,7 +330,7 @@ export default function GlobalSearch({ open, onOpenChange }) {
     }
     return found;
   }, [focus, term, children, staff, recent, role, user?.id, isAdmin, isPsych, actions, screens,
-    pendingAccess, pendingAssignments, childActions, loaded, assistantOn]);
+    pendingAssignments, childActions, loaded, assistantOn]);
 
   const flat = useMemo(() => groups.flatMap((g) => g.items), [groups]);
 

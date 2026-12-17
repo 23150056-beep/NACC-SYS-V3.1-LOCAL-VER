@@ -46,9 +46,9 @@ class AdminTakeoverTest(APITestCase):
     def test_creating_non_admin_does_not_mark_takeover(self):
         self._auth("old@racco1.gov.ph", "admin1234")
         resp = self.client.post("/api/users/", {
-            "email": "s@racco1.gov.ph", "role": self.staff_role.id})
+            "email": "someone@gmail.com", "role": self.staff_role.id})
         self.assertEqual(resp.status_code, 201)
-        self.assertFalse(User.objects.get(email="s@racco1.gov.ph").admin_takeover_pending)
+        self.assertFalse(User.objects.get(email="someone@gmail.com").admin_takeover_pending)
 
     def test_successor_first_login_deactivates_other_admins(self):
         temp_password = self._create_successor()["temp_password"]

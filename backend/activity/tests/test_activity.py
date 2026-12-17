@@ -155,7 +155,7 @@ class UserAndLoginHookTest(APITestCase):
     def test_create_user_logs_user_created(self):
         self._auth_admin()
         self.client.post("/api/users/", {
-            "email": "new@racco1.gov.ph", "username": "newbie",
+            "email": "newbie@gmail.com", "username": "newbie",
             "first_name": "New", "last_name": "Bie",
             "role": self.staff_role.id, "password": "newpass123"})
         self.assertEqual(

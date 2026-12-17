@@ -13,13 +13,15 @@ import { ADMISSION, CASE_TYPE_FIELDS, PLACEMENT, SPECIAL_NEEDS, dateFieldFor } f
 import { PURPOSE_LABEL, fmtDay, fmtTime, localDate } from './shared';
 import { clock, clockRange } from '../../utils/time';
 import { firstError } from '../../utils/errors';
+import { SESSION_MINUTES } from '../../utils/child';
+import { worksRecord } from '../../config/roles';
 import './drawer.css';
 
 /* Text typed into the record's boxes, shown as typed: its line breaks kept,
  * as the printed report keeps them, and a long word or link wrapped inside
  * the box instead of running off the drawer's edge. A numbered
  * recommendation used to run together into one line. */
-const TYPED_TEXT = { fontSize: 13, color: 'var(--text-body)', margin: 0, lineHeight: 1.55,
+const TYPED_TEXT = { fontSize: 14, color: 'var(--text-body)', margin: 0, lineHeight: 1.55,
   whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' };
 
 /* What each Pre-Assessment word means, read off Child.pre_assessment_status
@@ -63,6 +65,9 @@ export default function ChildDrawer({ child, upcoming = [], canEdit, canTerminat
   // AFTER the file is chosen rather than before lets the question name both
   // documents, which is the question somebody actually wants answered.
   const [pendingReplace, setPendingReplace] = useState(null);
+  // The folded details; closed every time the window opens for a record.
+  const [showAll, setShowAll] = useState(false);
+  useEffect(() => { setShowAll(false); }, [child.id]);
   const referralFileRef = useRef(null);
   const loadReferrals = useCallback(() => {
     api.get(`/case-referrals/?child=${child.id}`)
@@ -76,12 +81,13 @@ export default function ChildDrawer({ child, upcoming = [], canEdit, canTerminat
   // waiting for the caseload behind it to be re-fetched.
   const hasReferral = referrals === null ? !!child.has_case_referral : referrals.length > 0;
 
-  // The first thing left to do on this record, for the record's own social
-  // worker only. The server works the list out (assistant/brief_facts.py
-  // next_steps) and sends it to nobody else; this shows its first line. If the
+  // The first thing left to do on this record, for whoever works it as a social
+  // worker does: its own social worker, or the RACC Officer on any record
+  // (`worksRecord`, the server's `works_record`). The server works the list out
+  // (assistant/brief_facts.py next_steps) and sends it to nobody else; this
+  // shows its first line. If the
   // request fails there is simply no line - the window is whole without it.
-  const ownSocialWorker = user?.role_name === 'Staff' && child.status === 'active'
-    && child.social_worker != null && child.social_worker === user.id;
+  const ownSocialWorker = worksRecord(user, child) && child.status === 'active';
   const [nextStep, setNextStep] = useState(null);
   useEffect(() => {
     setNextStep(null);
@@ -168,7 +174,7 @@ export default function ChildDrawer({ child, upcoming = [], canEdit, canTerminat
       await api.post('/appointments/', {
         child: child.id, psychologist: child.psychologist,
         start: `${pendingSlot.date}T${pendingSlot.start}:00`,
-        duration_minutes: 60, purpose, notes: '',
+        duration_minutes: SESSION_MINUTES, purpose, notes: '',
       });
       toast.success(`Booked — ${pendingSlot.weekday} ${pendingSlot.date} at ${clock(pendingSlot.start)}`);
       setPendingSlot(null);
@@ -217,14 +223,6 @@ export default function ChildDrawer({ child, upcoming = [], canEdit, canTerminat
       ['Pre-Assessment', child.pre_assessment_status || '—', PRE_ASSESSMENT_HINT[child.pre_assessment_status]],
     ]],
     ['People', [
-      ['Assigned Psychologist', child.psychologist_name || '—'],
-      // Asked, not yet accepted (backend children/assignment.py) - and the last
-      // answer when it was no. Both come only to the ISA and social workers.
-      ...(child.pending_assignment
-        ? [['Waiting on', `${child.pending_assignment.psychologist_name} to accept`]] : []),
-      ...(!child.pending_assignment && child.declined_assignment
-        ? [['Declined by', `${child.declined_assignment.psychologist_name}: “${child.declined_assignment.reason}”`]] : []),
-      ['Social Worker', child.social_worker_name || 'No social worker yet'],
       // Who the child lives with now, and whether they get appointment texts
       // (backend children/custodian.py).
       ...(asked('custodian_name') || child.custodian_name ? [['Custodian', child.custodian_name || '—']] : []),
@@ -238,7 +236,10 @@ export default function ChildDrawer({ child, upcoming = [], canEdit, canTerminat
       ...(child.landmark ? [['Landmark', child.landmark]] : []),
       ...dateRows,
     ]],
-  ].map(([heading, rows]) => [heading, [...rows.filter((r) => r[1] !== '—'), ...rows.filter((r) => r[1] === '—')]]);
+  ].map(([heading, rows]) => [heading, [...rows.filter((r) => r[1] !== '—'), ...rows.filter((r) => r[1] === '—')]])
+    // The People group can be left with nothing once the psychologist and
+    // social worker moved up into Key facts.
+    .filter(([, rows]) => rows.length > 0);
 
   const today = localDate(new Date());
   const moreUpcoming = Math.max(0, upcoming.length - UPCOMING_SHOWN);
@@ -255,7 +256,7 @@ export default function ChildDrawer({ child, upcoming = [], canEdit, canTerminat
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
           {/* Edit is the main action; the ones that end or undo something sit
               on the other side of the row so they are not pressed by habit.
-              Remove-duplicate is the ISA's, only for a record added by
+              Remove-duplicate is the ISA's and the RACC Officer's, only for a record added by
               mistake, and the server says whether this one may go. */}
           <span style={{ display: 'inline-flex', gap: 10, flexWrap: 'wrap' }}>
             {canTerminate && (
@@ -274,9 +275,9 @@ export default function ChildDrawer({ child, upcoming = [], canEdit, canTerminat
     <>
       <Drawer
         className="racco-child-drawer"
-        width={980}
+        width={760}
         title={child.fullname}
-        subtitle={<span className="racco-mono">{child.ref}</span>}
+        subtitle={child.ref}
         avatar={<Avatar name={child.fullname} tone="brand" size="lg" />}
         onClose={onClose}
         // A tap outside (or Escape, or the X) must not throw away a booking
@@ -298,66 +299,109 @@ export default function ChildDrawer({ child, upcoming = [], canEdit, canTerminat
             <Badge tone={child.status === 'inactive' ? 'neutral' : 'success'} size="md" dot>
               {child.status === 'inactive' ? 'Archived' : 'Active'}
             </Badge>
+            {child.age != null && <span className="racco-cd-age">{child.age} yrs</span>}
             {child.case_type && <Badge tone="neutral" size="sm">{child.case_type}</Badge>}
-            {child.age != null && <span className="racco-cd-small" style={{ fontWeight: 600 }}>{child.age} yrs old ({child.group})</span>}
           </div>
-          {/* The case study, sessions and remarks live on the child's own page;
+          {/* Sessions and remarks live on the child's own page;
               the only other way there used to be an eye icon on archived rows. */}
           <Button variant="outline" size="sm" onClick={() => navigate(`/report/child/${child.id}`)} iconRight={<Icon name="arrow-right" size={14} />}>
             Open full record
           </Button>
         </div>
-        {nextStep && (
-          <div role="note" style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', padding: '10px 13px', borderRadius: 'var(--radius-md)', background: 'var(--blue-50)', border: '1px solid var(--blue-200)' }}>
-            <Icon name="info" size={16} style={{ color: 'var(--blue-600)', flex: 'none' }} />
-            <span style={{ flex: 1, minWidth: 180, fontSize: 13, color: 'var(--text-strong)', fontWeight: 600, lineHeight: 1.45 }}>
-              <span style={{ fontWeight: 800 }}>Next step: </span>{nextStep.text}
-            </span>
-            {nextStep.link && (
-              <Button variant="outline" size="sm" onClick={() => navigate(nextStep.link)}>Go there</Button>
-            )}
-          </div>
-        )}
-        <div className="racco-case-grid">
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
-            {groups.map(([heading, rows]) => (
-              <div key={heading} className="racco-cd-group" role="group" aria-label={heading}>
-                <div className="racco-eyebrow racco-cd-group-h">{heading}</div>
-                {rows.map(([k, v, hint]) => (
-                  <div key={k} className="racco-cd-row">
-                    <span className="racco-cd-label">{k}</span>
-                    <span className={v === '—' ? 'racco-cd-value racco-cd-empty' : 'racco-cd-value'}>
-                      {v}
-                      {hint && <span className="racco-cd-hint">{hint}</span>}
-                    </span>
-                  </div>
-                ))}
+        {/* A closed case's main fact is how it closed, so it sits up here
+            rather than at the foot of the details. */}
+        {child.status === 'inactive' && (child.terminations || []).length > 0 && (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+            <div className="racco-cd-h">Termination history ({child.terminations.length})</div>
+            {child.terminations.map((t, i) => (
+              <div key={i} style={{ padding: '12px 14px', borderRadius: 'var(--radius-lg)', background: 'var(--ink-50)', border: '1px solid var(--border)' }}>
+                <div style={{ fontSize: 14, fontWeight: 700, color: 'var(--text-strong)' }}>{t.reason_category}</div>
+                <p style={{ fontSize: 14, color: 'var(--text-body)', margin: '4px 0 0', lineHeight: 1.5 }}>{t.note}</p>
+                <div style={{ fontSize: 13, color: 'var(--text-muted)', marginTop: 6 }}>{t.date}{t.terminated_by ? ` · by ${t.terminated_by}` : ''}</div>
               </div>
             ))}
           </div>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-            {child.status === 'inactive' && (child.terminations || []).length > 0 && (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                <div className="racco-eyebrow" style={{ fontSize: 10 }}>Termination history ({child.terminations.length})</div>
-                {child.terminations.map((t, i) => (
-                  <div key={i} style={{ padding: '12px 14px', borderRadius: 'var(--radius-lg)', background: 'var(--ink-50)', border: '1px solid var(--border)' }}>
-                    <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--text-strong)' }}>{t.reason_category}</div>
-                    <p style={{ fontSize: 12.5, color: 'var(--text-body)', margin: '4px 0 0', lineHeight: 1.5 }}>{t.note}</p>
-                    <div style={{ fontSize: 11.5, color: 'var(--text-faint)', marginTop: 6 }}>{t.date}{t.terminated_by ? ` · by ${t.terminated_by}` : ''}</div>
-                  </div>
-                ))}
-              </div>
+        )}
+        {nextStep && (
+          <div role="note" style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap', padding: '14px 16px', borderRadius: 'var(--radius-lg)', background: 'var(--blue-50)', border: '1px solid var(--blue-200)' }}>
+            <Icon name="info" size={20} style={{ color: 'var(--blue-600)', flex: 'none' }} />
+            <div style={{ flex: 1, minWidth: 180 }}>
+              <div style={{ fontSize: 14, fontWeight: 800, color: 'var(--text-strong)' }}>What to do next</div>
+              <div style={{ fontSize: 15, color: 'var(--text-strong)', fontWeight: 600, lineHeight: 1.45, marginTop: 2 }}>{nextStep.text}</div>
+            </div>
+            {nextStep.link && (
+              <Button variant="primary" size="sm" onClick={() => navigate(nextStep.link)}>Go there</Button>
             )}
-            {/* Whether this child can be booked at all, said before the
-                sessions are listed rather than discovered in the booking
-                form. Sessions are refused without a referral on file, and
-                the only way to learn that used to be to pick a day and read
-                the refusal. */}
-            <div>
-              <div className="racco-eyebrow" style={{ fontSize: 10, marginBottom: 8 }}>Case referral</div>
+          </div>
+        )}
+
+        <div className="racco-cd-facts" role="group" aria-label="Key facts">
+          <div className="racco-cd-fact">
+            <span className="racco-cd-flabel">Psychologist</span>
+            <span className="racco-cd-fvalue">
+              <span className="racco-cd-fmain">
+                {hasPsychologist ? child.psychologist_name
+                  : asking ? `Waiting for ${asking.psychologist_name} to accept`
+                  : declined ? `${declined.psychologist_name} declined`
+                  : 'None yet'}
+              </span>
+              {!hasPsychologist && declined && declined.reason && (
+                <span className="racco-cd-sub">“{declined.reason}”</span>
+              )}
+              {canEdit && !hasPsychologist && !asking && (
+                <Button variant="outline" size="sm" onClick={onEdit}>Ask one</Button>
+              )}
+            </span>
+          </div>
+
+          <div className="racco-cd-fact">
+            <span className="racco-cd-flabel">Next session</span>
+            <span className="racco-cd-fvalue">
+              {upcoming.length === 0 ? (
+                <span className="racco-cd-fmain">None booked</span>
+              ) : (
+                <>
+                  {upcoming.slice(0, UPCOMING_SHOWN).map((a, i) => {
+                    const isToday = a.start.slice(0, 10) === today;
+                    return (
+                      <button key={a.id} type="button" className="racco-cd-appt" onClick={() => navigate(`/schedule?appointment=${a.id}`)}
+                        title="Open this appointment"
+                        style={{ background: isToday ? 'var(--amber-50)' : 'var(--ink-50)', border: `1px solid ${isToday ? 'var(--amber-200)' : 'var(--border)'}` }}>
+                        <Icon name="calendar" size={16} style={{ color: isToday ? 'var(--amber-600)' : 'var(--blue-600)', flex: 'none' }} />
+                        <span style={{ minWidth: 0, flex: 1 }}>
+                          <span style={{ display: 'block', fontSize: i === 0 ? 15 : 14, fontWeight: i === 0 ? 700 : 600, color: 'var(--text-strong)' }}>
+                            {isToday ? 'Today' : fmtDay(a.start)} · {fmtTime(a.start)}
+                          </span>
+                          <span className="racco-cd-small" style={{ display: 'block' }}>
+                            {PURPOSE_LABEL[a.purpose] || a.purpose}{a.psychologist_name ? ` · ${a.psychologist_name}` : ''}
+                          </span>
+                        </span>
+                        <Icon name="chevron-right" size={15} style={{ color: 'var(--text-muted)', flex: 'none' }} />
+                      </button>
+                    );
+                  })}
+                  {moreUpcoming > 0 && (
+                    <button type="button" className="racco-btn racco-cd-small" onClick={() => navigate('/schedule')}
+                      style={{ all: 'unset', cursor: 'pointer', fontFamily: 'var(--font-sans)', fontSize: 13, fontWeight: 700, color: 'var(--text-link)', textDecoration: 'underline' }}>
+                      and {moreUpcoming} more - see calendar
+                    </button>
+                  )}
+                </>
+              )}
+            </span>
+          </div>
+
+          {/* Whether this child can be booked at all, said before the
+              sessions are listed rather than discovered in the booking
+              form. Sessions are refused without a referral on file, and
+              the only way to learn that used to be to pick a day and read
+              the refusal. */}
+          <div className="racco-cd-fact">
+            <span className="racco-cd-flabel">Case referral</span>
+            <span className="racco-cd-fvalue">
               {hasReferral ? (
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                  {/* One row per document, because duplicates happen — an
+                <>
+                  {/* One row per document, because duplicates happen - an
                       upload that looked like it failed and was tried again
                       leaves two, and you cannot tidy what you cannot see. */}
                   {(referrals || []).map((row) => (
@@ -368,7 +412,7 @@ export default function ChildDrawer({ child, upcoming = [], canEdit, canTerminat
                         onClick={() => openReferral(row)}
                         title="Open this file"
                         className="racco-btn"
-                        style={{ all: 'unset', cursor: 'pointer', flex: 1, minWidth: 0, fontFamily: 'var(--font-sans)', fontSize: 13, fontWeight: 700, color: 'var(--text-link)', textDecoration: 'underline', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
+                        style={{ all: 'unset', cursor: 'pointer', flex: 1, minWidth: 0, fontFamily: 'var(--font-sans)', fontSize: 14, fontWeight: 700, color: 'var(--text-link)', textDecoration: 'underline', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
                       >
                         {row.original_filename || 'Case referral'}
                       </button>
@@ -387,13 +431,13 @@ export default function ChildDrawer({ child, upcoming = [], canEdit, canTerminat
                     </div>
                   ))}
                   {referrals === null && (
-                    <div className="racco-cd-small">On file. Loading the document…</div>
+                    <span className="racco-cd-small">On file. Loading the document…</span>
                   )}
-                </div>
+                </>
               ) : (
                 <div style={{ display: 'flex', alignItems: 'center', gap: 9, padding: '10px 13px', borderRadius: 'var(--radius-lg)', background: 'var(--amber-50, var(--ink-50))', border: '1px solid var(--amber-300, var(--border))', flexWrap: 'wrap' }}>
                   <Icon name="alert-triangle" size={17} style={{ color: 'var(--amber-600, var(--text-muted))', flex: 'none' }} />
-                  <span style={{ fontSize: 13, fontWeight: 700, color: 'var(--text-strong)' }}>Not uploaded</span>
+                  <span style={{ fontSize: 14, fontWeight: 700, color: 'var(--text-strong)' }}>Not uploaded</span>
                   <span className="racco-cd-small" style={{ flex: 1, minWidth: 0 }}>
                     No sessions can be booked until it is.
                   </span>
@@ -411,147 +455,149 @@ export default function ChildDrawer({ child, upcoming = [], canEdit, canTerminat
               {/* Who referred the child sits with the referral file, not under
                   a heading of its own. */}
               {child.referral_source && (
-                <div className="racco-cd-row" style={{ marginTop: 10 }}>
-                  <span className="racco-cd-label">Referral Source</span>
-                  <span className="racco-cd-value">{child.referral_source}</span>
+                <span className="racco-cd-sub">Referral Source: {child.referral_source}</span>
+              )}
+            </span>
+          </div>
+          <input
+            ref={referralFileRef} type="file" accept=".pdf,.doc,.docx" style={{ display: 'none' }}
+            onChange={(e) => {
+              const f = e.target.files?.[0];
+              e.target.value = '';
+              if (f && replacing) setPendingReplace({ row: replacing, file: f });
+            }}
+          />
+
+          <div className="racco-cd-fact">
+            <span className="racco-cd-flabel">Social worker</span>
+            <span className="racco-cd-fvalue">
+              <span className="racco-cd-fmain">{child.social_worker_name || 'No social worker yet'}</span>
+            </span>
+          </div>
+        </div>
+
+        {child.status === 'active' && (
+          <div>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap', marginBottom: 8 }}>
+              <div className="racco-cd-h" style={{ fontSize: 14, fontWeight: 700 }}>
+                {slots?.psychologist ? `Open times with ${slots.psychologist}` : 'Book a session'}
+              </div>
+              <Button variant="ghost" size="sm" onClick={() => navigate(hasReferral && hasPsychologist ? `/schedule?book=1&child=${child.id}` : '/schedule')}
+                iconLeft={<Icon name="calendar" size={14} />}>
+                Open calendar
+              </Button>
+            </div>
+            {/* Times are only drawn when a booking could go through: the
+                server decides in the end, but a green chip that is refused
+                after the click is a promise broken. Otherwise one plain
+                line says what is in the way. */}
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+              {!hasReferral && (
+                <p className="racco-cd-small" style={{ margin: 0 }}><strong>Upload the case referral first.</strong> No session can be booked until it is on file.</p>
+              )}
+              {!hasPsychologist && asking && (
+                <p className="racco-cd-small" style={{ margin: 0 }}>Waiting on {asking.psychologist_name} to accept. Times show here once they do.</p>
+              )}
+              {!hasPsychologist && declined && (
+                <p className="racco-cd-small" style={{ margin: 0 }}>{declined.psychologist_name} declined, so no psychologist holds this child.{askFromEdit}</p>
+              )}
+              {!hasPsychologist && !asking && !declined && (
+                <p className="racco-cd-small" style={{ margin: 0 }}>No psychologist yet, so there are no times to offer.{askFromEdit}</p>
+              )}
+              {canSuggestSlots && slotsFailed && (
+                <p className="racco-cd-small" style={{ margin: 0 }}>The times could not be loaded. Open the calendar to book.</p>
+              )}
+              {canSuggestSlots && !slots && !slotsFailed && <p className="racco-cd-small" style={{ margin: 0 }}>Looking for open times…</p>}
+              {canSuggestSlots && slots && slots.slots?.length === 0 && (
+                <p className="racco-cd-small" style={{ margin: 0 }}>{slots.reason || 'There is no open time in the next two weeks.'}</p>
+              )}
+            </div>
+            {canSuggestSlots && slots?.slots?.length > 0 && (
+              <>
+                <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                  {slots.slots.map((s, i) => (
+                    <button key={i} type="button" className="racco-cd-slot" onClick={() => { setPendingSlot(s); setPurpose(defaultPurpose); }}>
+                      {s.weekday.slice(0, 3)} {s.date.slice(5)} · {clockRange(s.start, s.end)}
+                    </button>
+                  ))}
+                </div>
+                {pendingSlot && (
+                  <div style={{ marginTop: 10, padding: '11px 13px', borderRadius: 'var(--radius-md)', background: 'var(--blue-50)', border: '1px solid var(--blue-200)', display: 'flex', flexDirection: 'column', gap: 9 }}>
+                    <span style={{ fontSize: 14, color: 'var(--text-strong)', fontWeight: 600 }}>
+                      Book {child.fullname} with {slots.psychologist} — {pendingSlot.weekday} {pendingSlot.date} at {clock(pendingSlot.start)}?
+                    </span>
+                    <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+                      <Select value={purpose} onChange={(e) => setPurpose(e.target.value)} style={{ maxWidth: 180 }}>
+                        <option value="pre_assessment">Pre-Assessment</option>
+                        <option value="session">Session</option>
+                        <option value="follow_up">Follow-up</option>
+                      </Select>
+                      <Button variant="primary" disabled={bookingBusy} onClick={bookSlot} iconLeft={<Icon name="calendar" size={15} />}>Book</Button>
+                      <Button variant="ghost" onClick={() => setPendingSlot(null)}>Cancel</Button>
+                    </div>
+                  </div>
+                )}
+              </>
+            )}
+          </div>
+        )}
+
+        {/* Everything else is one tap away, folded by default: the summary
+            above is what most visits need. */}
+        <div>
+          <button
+            type="button" className="racco-btn racco-cd-toggle"
+            aria-expanded={showAll} aria-controls="racco-cd-details"
+            onClick={() => setShowAll((v) => !v)}
+          >
+            <Icon name="chevron-down" size={16} style={{ transform: showAll ? 'rotate(180deg)' : 'none', transition: 'transform var(--dur-base) var(--ease-out)' }} />
+            {showAll ? 'Hide details' : 'Show all details'}
+          </button>
+          {showAll && (
+            <div id="racco-cd-details" style={{ display: 'flex', flexDirection: 'column', gap: 20, marginTop: 16 }}>
+              {groups.map(([heading, rows]) => (
+                <div key={heading} className="racco-cd-group" role="group" aria-label={heading}>
+                  <div className="racco-cd-h">{heading}</div>
+                  {rows.map(([k, v, hint]) => (
+                    <div key={k} className="racco-cd-row">
+                      <span className="racco-cd-label">{k}</span>
+                      <span className={v === '—' ? 'racco-cd-value racco-cd-empty' : 'racco-cd-value'}>
+                        {v}
+                        {hint && <span className="racco-cd-hint">{hint}</span>}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              ))}
+              {(child.instruments_used || []).length > 0 && (
+                <div>
+                  <div className="racco-cd-h" style={{ marginBottom: 4 }}>Instrument titles used</div>
+                  <span className="racco-cd-hint" style={{ marginTop: 0, marginBottom: 8 }}>The tests (instruments) given to this child, by title.</span>
+                  <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                    {child.instruments_used.map((t) => <Badge key={t} tone="brand" size="sm">{t}</Badge>)}
+                  </div>
+                </div>
+              )}
+              {hasRecommendationContent && (
+                <div>
+                  <div className="racco-cd-h" style={{ marginBottom: 4 }}>Recommendation</div>
+                  <p style={TYPED_TEXT}>{child.recommendation}</p>
+                </div>
+              )}
+              {child.referral_reason && (
+                <div>
+                  <div className="racco-cd-h" style={{ marginBottom: 6 }}>Referral reason</div>
+                  <p style={TYPED_TEXT}>{child.referral_reason}</p>
+                </div>
+              )}
+              {child.medical_notes && (
+                <div>
+                  <div className="racco-cd-h" style={{ marginBottom: 6 }}>Medical notes</div>
+                  <p style={TYPED_TEXT}>{child.medical_notes}</p>
                 </div>
               )}
             </div>
-            <input
-              ref={referralFileRef} type="file" accept=".pdf,.doc,.docx" style={{ display: 'none' }}
-              onChange={(e) => {
-                const f = e.target.files?.[0];
-                e.target.value = '';
-                if (f && replacing) setPendingReplace({ row: replacing, file: f });
-              }}
-            />
-            {upcoming.length > 0 && (
-              <div>
-                <div className="racco-eyebrow" style={{ fontSize: 10, marginBottom: 8 }}>Upcoming appointments</div>
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                  {upcoming.slice(0, UPCOMING_SHOWN).map((a) => {
-                    const isToday = a.start.slice(0, 10) === today;
-                    return (
-                      // The calendar does not open a single appointment from a
-                      // link, so this goes to the calendar itself.
-                      <button key={a.id} type="button" className="racco-cd-appt" onClick={() => navigate('/schedule')}
-                        title="Open the calendar"
-                        style={{ background: isToday ? 'var(--amber-50)' : 'var(--ink-50)', border: `1px solid ${isToday ? 'var(--amber-200)' : 'var(--border)'}` }}>
-                        <Icon name="calendar" size={15} style={{ color: isToday ? 'var(--amber-600)' : 'var(--blue-600)', flex: 'none' }} />
-                        <span style={{ minWidth: 0, flex: 1 }}>
-                          <span style={{ display: 'block', fontSize: 13, fontWeight: 700, color: 'var(--text-strong)' }}>
-                            {isToday ? 'Today' : fmtDay(a.start)} · {fmtTime(a.start)}
-                          </span>
-                          <span className="racco-cd-small" style={{ display: 'block' }}>
-                            {PURPOSE_LABEL[a.purpose] || a.purpose}{a.psychologist_name ? ` · ${a.psychologist_name}` : ''}
-                          </span>
-                        </span>
-                        <Icon name="chevron-right" size={15} style={{ color: 'var(--text-muted)', flex: 'none' }} />
-                      </button>
-                    );
-                  })}
-                  {moreUpcoming > 0 && (
-                    <button type="button" className="racco-btn racco-cd-small" onClick={() => navigate('/schedule')}
-                      style={{ all: 'unset', cursor: 'pointer', fontFamily: 'var(--font-sans)', fontSize: 12.5, fontWeight: 700, color: 'var(--text-link)', textDecoration: 'underline' }}>
-                      and {moreUpcoming} more - see calendar
-                    </button>
-                  )}
-                </div>
-              </div>
-            )}
-            {child.status === 'active' && (
-              <div>
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap', marginBottom: 8 }}>
-                  <div className="racco-eyebrow" style={{ fontSize: 10 }}>
-                    Book the next session — pick a time{slots?.psychologist ? ` with ${slots.psychologist}` : ''}
-                  </div>
-                  <Button variant="ghost" size="sm" onClick={() => navigate(hasReferral && hasPsychologist ? `/schedule?book=1&child=${child.id}` : '/schedule')}
-                    iconLeft={<Icon name="calendar" size={14} />}>
-                    Open calendar
-                  </Button>
-                </div>
-                {/* Times are only drawn when a booking could go through: the
-                    server decides in the end, but a green chip that is refused
-                    after the click is a promise broken. Otherwise one plain
-                    line says what is in the way. */}
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                  {!hasReferral && (
-                    <p className="racco-cd-small" style={{ margin: 0 }}><strong>Upload the case referral first.</strong> No session can be booked until it is on file.</p>
-                  )}
-                  {!hasPsychologist && asking && (
-                    <p className="racco-cd-small" style={{ margin: 0 }}>Waiting on {asking.psychologist_name} to accept. Times show here once they do.</p>
-                  )}
-                  {!hasPsychologist && declined && (
-                    <p className="racco-cd-small" style={{ margin: 0 }}>{declined.psychologist_name} declined, so no psychologist holds this child.{askFromEdit}</p>
-                  )}
-                  {!hasPsychologist && !asking && !declined && (
-                    <p className="racco-cd-small" style={{ margin: 0 }}>No psychologist yet, so there are no times to offer.{askFromEdit}</p>
-                  )}
-                  {canSuggestSlots && slotsFailed && (
-                    <p className="racco-cd-small" style={{ margin: 0 }}>The times could not be loaded. Open the calendar to book.</p>
-                  )}
-                  {canSuggestSlots && !slots && !slotsFailed && <p className="racco-cd-small" style={{ margin: 0 }}>Looking for open times…</p>}
-                  {canSuggestSlots && slots && slots.slots?.length === 0 && (
-                    <p className="racco-cd-small" style={{ margin: 0 }}>{slots.reason || 'There is no open time in the next two weeks.'}</p>
-                  )}
-                </div>
-                {canSuggestSlots && slots?.slots?.length > 0 && (
-                  <>
-                    <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                      {slots.slots.map((s, i) => (
-                        <button key={i} type="button" className="racco-cd-slot" onClick={() => { setPendingSlot(s); setPurpose(defaultPurpose); }}>
-                          {s.weekday.slice(0, 3)} {s.date.slice(5)} · {clockRange(s.start, s.end)}
-                        </button>
-                      ))}
-                    </div>
-                    {pendingSlot && (
-                      <div style={{ marginTop: 10, padding: '11px 13px', borderRadius: 'var(--radius-md)', background: 'var(--blue-50)', border: '1px solid var(--blue-200)', display: 'flex', flexDirection: 'column', gap: 9 }}>
-                        <span style={{ fontSize: 12.5, color: 'var(--text-strong)', fontWeight: 600 }}>
-                          Book {child.fullname} with {slots.psychologist} — {pendingSlot.weekday} {pendingSlot.date} at {clock(pendingSlot.start)}?
-                        </span>
-                        <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-                          <Select value={purpose} onChange={(e) => setPurpose(e.target.value)} style={{ maxWidth: 180 }}>
-                            <option value="pre_assessment">Pre-Assessment</option>
-                            <option value="session">Session</option>
-                            <option value="follow_up">Follow-up</option>
-                          </Select>
-                          <Button variant="primary" disabled={bookingBusy} onClick={bookSlot} iconLeft={<Icon name="calendar" size={15} />}>Book</Button>
-                          <Button variant="ghost" onClick={() => setPendingSlot(null)}>Cancel</Button>
-                        </div>
-                      </div>
-                    )}
-                  </>
-                )}
-              </div>
-            )}
-            {(child.instruments_used || []).length > 0 && (
-              <div>
-                <div className="racco-eyebrow" style={{ fontSize: 10, marginBottom: 4 }}>Instrument titles used</div>
-                <span className="racco-cd-hint" style={{ marginTop: 0, marginBottom: 8 }}>The tests (instruments) given to this child, by title.</span>
-                <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                  {child.instruments_used.map((t) => <Badge key={t} tone="brand" size="sm">{t}</Badge>)}
-                </div>
-              </div>
-            )}
-            {hasRecommendationContent && (
-              <div>
-                <div className="racco-eyebrow" style={{ fontSize: 10, marginBottom: 4 }}>Recommendation</div>
-                <p style={TYPED_TEXT}>{child.recommendation}</p>
-              </div>
-            )}
-            {child.referral_reason && (
-              <div>
-                <div className="racco-eyebrow" style={{ fontSize: 10, marginBottom: 6 }}>Referral reason</div>
-                <p style={TYPED_TEXT}>{child.referral_reason}</p>
-              </div>
-            )}
-            {child.medical_notes && (
-              <div>
-                <div className="racco-eyebrow" style={{ fontSize: 10, marginBottom: 6 }}>Medical notes</div>
-                <p style={TYPED_TEXT}>{child.medical_notes}</p>
-              </div>
-            )}
-          </div>
+          )}
         </div>
       </Drawer>
 

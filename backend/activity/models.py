@@ -7,8 +7,9 @@ class ActivityLog(models.Model):
     # A psychologist asked to take a child, and their answer
     # (children/assignment.py). Entity type "Assignment"; the id is the child's.
     REQUESTED, ACCEPTED, DECLINED, WITHDRAWN = "requested", "accepted", "declined", "withdrawn"
-    # A case study made final, and taken back to a draft (case_study/views.py).
-    # Entity type "CaseStudy"; the id is the child's.
+    # A case study made final, and taken back to a draft. The feature is gone
+    # (children 0035) but old log lines remain: entity type "CaseStudy", the
+    # id the child's.
     FINALIZED, REOPENED = "finalized", "reopened"
     # A duplicate record taken out by the ISA (children/duplicates.py). Entity
     # type "Child"; the label reads "C-0050 (duplicate of C-0049)", since the
@@ -74,6 +75,23 @@ class ActivityLog(models.Model):
     # the per-record ones would fill everybody's bell, and the administrator
     # would read the second sentence as a repeat of the first.
     KIND_MOVE_DETAIL, KIND_MOVE_COPY = "move_detail", "move_copy"
+    # The Gmail sign-up and set-up lines, and the ISA ticking a psychologist's
+    # account as verified (accounts/code_views.py, accounts/views.py). Picked out
+    # by kind, never by their words: the label carries a name the person chose.
+    KIND_SELF_SIGNUP, KIND_VERIFIED = "self_signup", "verified"
+    # The server recovery key reset the Administrator's password
+    # (accounts/isa_recovery.py). Written by no signed-in account, so the
+    # console picks it out by this kind and never by its words.
+    KIND_RECOVERY = "recovery"
+    # A second copy of a line, addressed to the social worker who holds the
+    # child, written when the RACC Officer or the ISA works on that worker's
+    # record (activity/services.py tell_record_holder). Only for lines the
+    # worker's bell would not reach on its own: booking, referral and survey
+    # lines are about an appointment, a referral or a survey and are addressed
+    # to the psychologist. The Officer and the ISA already see the original, so
+    # their feeds, the audit trail and the Users drawer leave the copy out.
+    # No choices, no migration.
+    KIND_HOLDER_COPY = "holder_copy"
     kind = models.CharField(max_length=20, blank=True, default="", db_default="")
     created_at = models.DateTimeField(auto_now_add=True)
 
