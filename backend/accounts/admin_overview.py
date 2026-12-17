@@ -38,7 +38,7 @@ from rest_framework.views import APIView
 from accounts import capabilities, isa_recovery
 from accounts.display import name_or_number, one_line
 from accounts.lockout import ADDRESS_LOCK_LABEL, NOT_AN_EMAIL, readable_sign_in_name
-from accounts.models import Role, SmsSend, User
+from accounts.models import EmailDelivery, Role, SmsSend, User
 from accounts.names import REPLACEMENT
 from accounts.permissions import IsAdministrator
 from accounts.sms import LIMITED, PROVIDERS, SENT, UNKNOWN
@@ -718,18 +718,37 @@ def _sms_health(now):
     return _health_item("sms", status, "Text messages", detail, "sms")
 
 
-def _email_health():
+def _email_health(now=None):
     from children.notifications import GMAIL, gmail_user, mail_transport
 
     transport = mail_transport()
     if transport == GMAIL:
-        return _health_item("email", "ok", "Email",
-                            f"Gmail · sends from {gmail_user()}", "email")
-    if transport == "brevo":
-        return _health_item("email", "ok", "Email",
-                            f"Brevo · sends from {settings.BREVO_SENDER_EMAIL}", "email")
-    return _health_item("email", "off", "Email",
-                        "Not set up - emails go to the server log", "email")
+        detail = f"Gmail · sends from {gmail_user()}"
+    elif transport == "brevo":
+        detail = f"Brevo · sends from {settings.BREVO_SENDER_EMAIL}"
+    else:
+        return _health_item("email", "off", "Email",
+                            "Not set up - emails go to the server log", "email")
+    # The delivery record (accounts.EmailDelivery): counts only, no address.
+    since = (now or timezone.now()) - timedelta(hours=24)
+    seen = EmailDelivery.objects.filter(created_at__gte=since).aggregate(
+        total=Count("id"),
+        sent=Count("id", filter=Q(outcome=EmailDelivery.SENT)),
+        fell_back=Count("id", filter=Q(outcome=EmailDelivery.FELL_BACK)),
+        failed=Count("id", filter=Q(outcome=EmailDelivery.FAILED)))
+    status = "ok"
+    if seen["total"]:
+        parts = [f"{seen['sent']} sent"]
+        if seen["fell_back"]:
+            parts.append(f"{seen['fell_back']} fell back to Brevo")
+        if seen["failed"]:
+            parts.append(f"{seen['failed']} failed")
+        detail += " · last 24 h: " + ", ".join(parts)
+        if seen["failed"] == seen["total"]:
+            status = "bad"
+        elif seen["failed"] or seen["fell_back"]:
+            status = "warn"
+    return _health_item("email", status, "Email", detail, "email")
 
 
 def _assistant_health():
@@ -1179,7 +1198,7 @@ class AdminOverviewView(APIView):
                 _server_health(),
                 _version_health(version, now),
                 _sms_health(now),
-                _email_health(),
+                _email_health(now),
                 _assistant_health(),
                 _uploads_health(now),
             ],

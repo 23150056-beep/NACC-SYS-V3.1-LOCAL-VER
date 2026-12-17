@@ -959,6 +959,60 @@ class EmailHealthTest(ConsoleCase):
         self.assertNotIn("secret-key", response.content.decode())
 
 
+class EmailDeliveryHealthTest(ConsoleCase):
+    GMAIL = dict(GMAIL_USER="racco1nacc@gmail.com", GMAIL_APP_PASSWORD="x", BREVO_API_KEY="")
+
+    def rows(self, outcome, n, age=timedelta(hours=1)):
+        from accounts.models import EmailDelivery
+        for _ in range(n):
+            EmailDelivery.objects.create(description="sign-up verification code",
+                                         transport="gmail", outcome=outcome,
+                                         created_at=NOW - age)
+
+    def line(self):
+        return self.health("email")
+
+    def test_no_sends_has_no_count(self):
+        with override_settings(**self.GMAIL):
+            line = self.line()
+        self.assertEqual((line["status"], line["detail"]),
+                         ("ok", "Gmail · sends from racco1nacc@gmail.com"))
+
+    def test_all_sent(self):
+        self.rows("sent", 12)
+        with override_settings(**self.GMAIL):
+            line = self.line()
+        self.assertEqual(line["status"], "ok")
+        self.assertTrue(line["detail"].endswith("last 24 h: 12 sent"))
+
+    def test_a_fall_back_warns(self):
+        self.rows("sent", 3)
+        self.rows("fell_back", 1)
+        with override_settings(**self.GMAIL):
+            line = self.line()
+        self.assertEqual(line["status"], "warn")
+        self.assertTrue(line["detail"].endswith("3 sent, 1 fell back to Brevo"))
+
+    def test_some_failed_warns_and_all_failed_is_bad(self):
+        self.rows("sent", 2)
+        self.rows("failed", 1)
+        with override_settings(**self.GMAIL):
+            self.assertEqual(self.line()["status"], "warn")
+        from accounts.models import EmailDelivery
+        EmailDelivery.objects.filter(outcome="sent").delete()
+        with override_settings(**self.GMAIL):
+            line = self.line()
+        self.assertEqual(line["status"], "bad")
+        self.assertIn("1 failed", line["detail"])
+
+    def test_rows_older_than_a_day_are_ignored(self):
+        self.rows("failed", 5, age=timedelta(hours=25))
+        with override_settings(**self.GMAIL):
+            line = self.line()
+        self.assertEqual(line["status"], "ok")
+        self.assertNotIn("last 24 h", line["detail"])
+
+
 class AssistantHealthTest(ConsoleCase):
     def test_local_by_default_and_reading_it_creates_nothing(self):
         self.assertFalse(AssistantSetting.objects.exists())

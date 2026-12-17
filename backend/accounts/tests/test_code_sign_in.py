@@ -330,8 +330,9 @@ class CodeRequestTest(Base):
         self.assertEqual(len(set(map(repr, answers))), 1, answers)
         self.assertEqual(answers[0], (202, {"detail": code_views.CODE_SENT}))
         self.assertEqual(sorted(m[0] for m in self.mail.sent),
-                         ["midway123@gmail.com", "staff1234@gmail.com"])
-        self.assertTrue(all(m[2] == "signin" for m in self.mail.sent))
+                         ["midway123@gmail.com", "nobody1234@gmail.com", "staff1234@gmail.com"])
+        # A brand-new Gmail address is mailed a sign-up code (one door).
+        self.assertEqual({m[0]: m[2] for m in self.mail.sent}["nobody1234@gmail.com"], "signup")
 
     def test_a_dotted_spelling_reaches_the_same_account(self):
         self.person("staff1234@gmail.com", Role.STAFF)
@@ -686,9 +687,13 @@ class BackgroundSendTest(Base):
             stranger = self.request_code("nobody1234@gmail.com")
         self.assertEqual((res.status_code, res.data), (stranger.status_code, stranger.data))
         self.assertEqual(self.mail.sent, [])
-        self.assertEqual(len(started), 1)
-        started[0]()
-        self.assertEqual([m[0] for m in self.mail.sent], ["staff1234@gmail.com"])
+        # Both the sign-in and the new-address sign-up code go out in the
+        # background, so the two answers cost the same.
+        self.assertEqual(len(started), 2)
+        for send in started:
+            send()
+        self.assertEqual(sorted(m[0] for m in self.mail.sent),
+                         ["nobody1234@gmail.com", "staff1234@gmail.com"])
 
     def test_signup_start_answers_before_the_mail_is_sent(self):
         started = self._capture()
@@ -721,3 +726,23 @@ class SelfSignupColumnDefaultTest(TestCase):
         field = User._meta.get_field("self_signup")
         self.assertIsNotNone(field.db_default)
         self.assertIs(field.db_default, False)
+
+
+class NotMailedLogTest(Base):
+    """A sign-up that mails nothing says why in the server log, and the answer
+    a stranger gets is the same bytes either way."""
+
+    def test_a_taken_address_is_logged_and_answers_like_a_free_one(self):
+        self.person("alreadytaken@gmail.com", Role.STAFF)
+        with self.assertLogs("accounts.code_views", level="INFO") as logs:
+            taken = self.start("alreadytaken@gmail.com")
+        self.assertIn("not mailed: an account already uses this address", "\n".join(logs.output))
+        free = self.start("freeaddress@gmail.com")
+        self.assertEqual(taken.status_code, free.status_code)
+        self.assertEqual(taken.content, free.content)
+        self.assertEqual(len(self.mail.sent), 1)
+
+    def test_a_sign_in_for_no_account_is_logged(self):
+        with self.assertLogs("accounts.code_views", level="INFO") as logs:
+            self.request_code("nobody@yahoo.com")
+        self.assertIn("not mailed", "\n".join(logs.output))

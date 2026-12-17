@@ -155,18 +155,45 @@ def _post(payload, description):
     same message goes through Brevo. Render's free web services block outbound
     SMTP, so there Gmail can only fail; the fallback keeps sign-in codes
     arriving. With no Brevo key Gmail's failure stands."""
+    to = ", ".join(_recipients(payload)) or "(nobody)"
     if mail_transport() == GMAIL:
         if _send_smtp(payload, description):
+            logger.info("Email %s to %s sent via Gmail", description, to)
+            _record(description, "gmail", "sent")
             return True
         if not settings.BREVO_API_KEY:
+            logger.error("Email %s to %s NOT sent (Gmail failed, no Brevo key)",
+                         description, to)
+            _record(description, "gmail", "failed")
             return False
         logger.warning("Gmail %s failed; sending through Brevo instead", description)
         # Brevo only sends from an address verified in it, which Gmail's
         # sender may not be.
         sender = dict(payload.get("sender") or {})
         sender["email"] = settings.BREVO_SENDER_EMAIL or sender.get("email")
-        return _send_brevo({**payload, "sender": sender}, description)
-    return _send_brevo(payload, description)
+        ok = _send_brevo({**payload, "sender": sender}, description)
+        if ok:
+            logger.info("Email %s to %s sent via Brevo after Gmail failed", description, to)
+            _record(description, "brevo", "fell_back")
+        else:
+            logger.error("Email %s to %s NOT sent (Gmail failed, Brevo refused)",
+                         description, to)
+            _record(description, "brevo", "failed")
+        return ok
+    ok = _send_brevo(payload, description)
+    if ok:
+        logger.info("Email %s to %s sent via Brevo", description, to)
+        _record(description, "brevo", "sent")
+    else:
+        logger.error("Email %s to %s NOT sent (Brevo refused)", description, to)
+        _record(description, "brevo", "failed")
+    return ok
+
+
+def _record(description, transport, outcome):
+    """One `EmailDelivery` row (no address, no text); never raises."""
+    from accounts import email_delivery
+    email_delivery.record(description, transport, outcome)
 
 
 def _send_brevo(payload, description):
@@ -492,9 +519,20 @@ def send_temporary_password_notification(user, temporary_password):
     payload = build_temporary_password_payload(user, temporary_password)
     transaction.on_commit(
         lambda: threading.Thread(
-            target=_post, args=(payload, "temporary password email"),
+            target=_post_and_close, args=(payload, "temporary password email"),
             daemon=True).start())
     return True
+
+
+def _post_and_close(payload, description):
+    """Thread target: _post, then close this thread's own database connection
+    (it writes an EmailDelivery row, and nothing else closes a daemon thread's
+    connection). Never close inside _post: request threads call it too."""
+    try:
+        return _post(payload, description)
+    finally:
+        from django.db import connection
+        connection.close()
 
 
 def _role_words(role):
@@ -629,7 +667,7 @@ def send_account_invitation(user, role, invited_by):
         return False
     transaction.on_commit(
         lambda: threading.Thread(
-            target=_post, args=(payload, "account invitation email"),
+            target=_post_and_close, args=(payload, "account invitation email"),
             daemon=True).start())
     return True
 

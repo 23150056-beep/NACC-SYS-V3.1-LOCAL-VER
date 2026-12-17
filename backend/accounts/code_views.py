@@ -45,7 +45,8 @@ User = get_user_model()
 SIGNUP_SENT = ("If that address can be registered, a code is on its way to it. "
                "Check your inbox (and Spam).")
 SIGNUP_DONE = "Account created. Sign in to finish setting up."
-CODE_SENT = "If that address has an account, a sign-in code is on its way to it."
+CODE_SENT = ("If this address can use NACC SYS, a code is on its way. "
+             "Check your inbox (and Spam).")
 SETUP_EXPIRED = "This set-up link has expired. Sign in again to get a new code."
 
 TICKET_SALT = "accounts.setup"
@@ -108,6 +109,29 @@ def _session_for(user):
             "user": UserSerializer(user).data}
 
 
+def _create_setup_account(typed, key):
+    """Create the SETUP account for a proved Gmail address, or return None when
+    an account already uses the key (or the insert loses a race). The one place
+    a self sign-up is made, for signup/confirm/ and the one-door code verify."""
+    address = typed.strip().lower()
+    try:
+        with transaction.atomic():
+            if User.objects.filter(email_key=key).exists():
+                return None
+            user = User(email=address, username=address, status=User.SETUP,
+                        role=None, email_verified=True, self_signup=True)
+            user.set_unusable_password()
+            user.save()
+    except (DatabaseError, IntegrityError):
+        logger.exception("Could not create a sign-up account")
+        return None
+    log_activity(None, ActivityLog.CREATED, ActivityLog.SECURITY,
+                 entity_type="User", entity_id=user.pk,
+                 entity_label=f"{user.email} - signed up",
+                 kind=ActivityLog.KIND_SELF_SIGNUP)
+    return user
+
+
 class SignupStartView(generics.GenericAPIView):
     """Ask for a sign-up code for a Gmail address.
 
@@ -129,13 +153,19 @@ class SignupStartView(generics.GenericAPIView):
         ip = client_ip(request)
         try:
             signup_cleanup.prune_if_due()
-            if not signup_limit.ip_is_throttled(ip):
+            if signup_limit.ip_is_throttled(ip):
+                logger.info("Sign-up for %s not mailed: too many sign-ups from this IP", key)
+            else:
                 # Charged whatever happens behind it: counting only the mails
                 # that went out would let a caller read from their own inbox
                 # how fast the budget ran out, and so whether an address is taken.
                 signup_limit.register_attempt(ip)
-                if (not signup_limit.queue_is_full()
-                        and not User.objects.filter(email_key=key).exists()):
+                if signup_limit.queue_is_full():
+                    logger.info("Sign-up for %s not mailed: the sign-up queue is full", key)
+                elif User.objects.filter(email_key=key).exists():
+                    logger.info("Sign-up for %s not mailed: an account already "
+                                "uses this address", key)
+                else:
                     # Mailed to the address as typed, which Gmail delivers to
                     # the same inbox as the normalised one; the account keeps
                     # the typed form.
@@ -169,21 +199,11 @@ class SignupConfirmView(generics.GenericAPIView):
             if not email_codes.check(key, EmailCode.SIGNUP, _posted(request, "code")):
                 signup_limit.register_confirm_failure(ip)
                 return refused
-            address = typed.strip().lower()
-            with transaction.atomic():
-                if User.objects.filter(email_key=key).exists():
-                    return refused
-                user = User(email=address, username=address, status=User.SETUP,
-                            role=None, email_verified=True, self_signup=True)
-                user.set_unusable_password()
-                user.save()
-        except (DatabaseError, IntegrityError):
-            logger.exception("Could not create a sign-up account")
+        except DatabaseError:
+            logger.exception("Could not check a sign-up code")
             return refused
-        log_activity(None, ActivityLog.CREATED, ActivityLog.SECURITY,
-                     entity_type="User", entity_id=user.pk,
-                     entity_label=f"{user.email} - signed up",
-                     kind=ActivityLog.KIND_SELF_SIGNUP)
+        if _create_setup_account(typed, key) is None:
+            return refused
         return Response({"detail": SIGNUP_DONE, "state": "created"},
                         status=status.HTTP_201_CREATED)
 
@@ -203,12 +223,32 @@ class CodeRequestView(generics.GenericAPIView):
         ip = client_ip(request)
         try:
             signup_cleanup.prune_if_due()
-            if not signup_limit.resend_is_throttled(ip):
+            if signup_limit.resend_is_throttled(ip):
+                logger.info("Sign-in code for %s not mailed: too many requests from this IP",
+                            key)
+            else:
                 signup_limit.register_resend(ip)
                 locked, _retry = is_locked(key or "", ip)
                 user = None if locked else _signin_user(key)
                 if user is not None:
                     email_codes.issue(user.email, key, EmailCode.SIGNIN, background=True)
+                elif locked:
+                    logger.info("Sign-in code for %s not mailed: sign-in is locked", key)
+                elif key and User.objects.filter(email_key=key).exists():
+                    logger.info("Sign-in code for %s not mailed: an account uses this "
+                                "address but cannot sign in by code (administrator, "
+                                "archived or pending)", key)
+                elif gmail.normalise(typed) is None:
+                    logger.info("Sign-in code for %s not mailed: no account and not "
+                                "a Gmail address", key)
+                elif signup_limit.queue_is_full():
+                    logger.info("Sign-in code for %s not mailed: the sign-up queue "
+                                "is full", key)
+                else:
+                    # A new address: the same page signs it up. Not charged to
+                    # the sign-up budget (register_attempt), see the design note.
+                    email_codes.issue(typed.strip().lower(), key, EmailCode.SIGNUP,
+                                      background=True)
         except DatabaseError:
             logger.exception("Could not send a sign-in code")
         return Response({"detail": CODE_SENT}, status=status.HTTP_202_ACCEPTED)
@@ -237,12 +277,22 @@ class CodeVerifyView(generics.GenericAPIView):
                            status=status.HTTP_400_BAD_REQUEST)
         if signup_limit.confirm_is_throttled(ip):
             return refused
+        submitted = _posted(request, "code")
+        new_address = False
         try:
             user = _signin_user(key)
-            ok = email_codes.check(key, EmailCode.SIGNIN, _posted(request, "code"))
+            if (user is None and key and gmail.normalise(typed) is not None
+                    and not User.objects.filter(email_key=key).exists()):
+                # No account at all: the code may be a sign-up code.
+                new_address = True
+                ok = email_codes.check(key, EmailCode.SIGNUP, submitted)
+            else:
+                ok = email_codes.check(key, EmailCode.SIGNIN, submitted)
         except DatabaseError:
             logger.exception("Could not check a sign-in code")
             return refused
+        if new_address and ok:
+            user = _create_setup_account(typed, key)
         if not ok or user is None:
             register_sign_in_failure(lock_name, ip)
             signup_limit.register_confirm_failure(ip)
