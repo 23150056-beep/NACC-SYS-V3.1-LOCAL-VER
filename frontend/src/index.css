@@ -897,6 +897,15 @@ tr:focus-visible {
   .racco-profile-head { padding: 0 16px 14px; }
   .racco-profile-avatar { margin-top: -38px; }
 }
+/* Three tabs with icons need ~340px; a 320px phone gives the row ~268. Below
+   400 the icons go and the tabs share the width, so "Notifications" is never
+   cut off behind a sideways scroll. `!important` because Icon sets its own
+   display inline. */
+@media (max-width: 399px) {
+  .racco-profile-tabs { padding: 0 6px; gap: 0; }
+  .racco-profile-tab { flex: 1 1 auto; justify-content: center; padding: 12px 8px; }
+  .racco-profile-tab svg { display: none !important; }
+}
 @media (max-width: 560px) {
   .racco-profile-stats {
     grid-template-columns: minmax(0, 1fr);
