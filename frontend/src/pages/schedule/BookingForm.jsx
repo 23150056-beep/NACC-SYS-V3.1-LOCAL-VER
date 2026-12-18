@@ -178,11 +178,21 @@ export default function BookingForm({
     if (!inPanel || !booking) return undefined;
     const opener = document.activeElement;
     return () => {
-      const marked = returnFocus?.current
-        ? document.querySelector(`[data-return-focus="${returnFocus.current}"]`) : null;
-      const target = marked || (opener && opener.isConnected && opener !== document.body
-        ? opener : document.querySelector('[data-schedule-book]'));
-      target?.focus?.();
+      const find = () => {
+        const marked = returnFocus?.current
+          ? document.querySelector(`[data-return-focus="${returnFocus.current}"]`) : null;
+        return marked || (opener && opener.isConnected && opener !== document.body ? opener : null);
+      };
+      const focusIt = () => {
+        const t = find() || document.querySelector('[data-schedule-book]');
+        t?.focus?.();
+      };
+      focusIt();
+      // The Needs list re-renders after a booking and its row may go: look
+      // again once the list has settled, only if focus was lost to the page.
+      setTimeout(() => {
+        if (!document.activeElement || document.activeElement === document.body) focusIt();
+      }, 300);
     };
     // Once per opening of the panel, not on every keystroke.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -200,6 +210,10 @@ export default function BookingForm({
   closer.current = closePanel;
 
   if (!booking) return null;
+  // A psychologist who is not in the picker (not yet verified) still holds
+  // the child: name them so the select does not read blank.
+  const heldBy = children.find((x) => String(x.id) === String(booking.child));
+  const unlistedName = (heldBy && String(heldBy.psychologist) === String(booking.psychologist) && heldBy.psychologist_name) || 'Psychologist';
   const title = booking.id ? 'Move appointment' : 'Book appointment';
   const footer = (
 
@@ -215,7 +229,7 @@ export default function BookingForm({
   );
   const body = (
     <>
-          <div ref={bookingError}>{error && <Alert tone="danger" icon={<Icon name="alert-triangle" size={18} />}>{String(error)}</Alert>}</div>
+          <div ref={bookingError} role="alert">{error && <Alert tone="danger" icon={<Icon name="alert-triangle" size={18} />}>{String(error)}</Alert>}</div>
           {booking.id ? (
             <FormField label="Child">
               <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '10px 13px', borderRadius: 'var(--radius-md)', background: 'var(--ink-50)', border: '1px solid var(--border)', color: 'var(--text-strong)', fontWeight: 700, fontSize: 14 }}>
@@ -253,6 +267,9 @@ export default function BookingForm({
             >
               <Select value={booking.psychologist} onChange={(e) => setBooking({ ...booking, psychologist: e.target.value })}>
                 <option value="">— Select psychologist —</option>
+                {booking.psychologist && !psychologists.some((p) => String(p.id) === String(booking.psychologist)) && (
+                  <option value={booking.psychologist}>{unlistedName} (not offered for booking)</option>
+                )}
                 {psychologists.map((p) => {
                   const opt = pickerOption(p, picker.rows, booking.psychologist);
                   return <option key={p.id} value={p.id} disabled={opt.disabled}>{opt.text}</option>;
