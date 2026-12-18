@@ -25,6 +25,14 @@ const CAL_FORMATS = {
 };
 
 const NO_EVENTS = [];
+/* What a shaded day says, in words (colour is never the only signal). `short`
+   is for cells too narrow for the long form. */
+const SHADE_WORDS = {
+  open: (n) => ({ full: `${n} open`, short: String(n) }),
+  full: () => ({ full: 'Full', short: 'Full' }),
+  leave: () => ({ full: 'Away', short: 'Away' }),
+  off: () => ({ full: 'Day off', short: 'Off' }),
+};
 const SCROLL_TO = new Date(1970, 0, 1, 8, 0, 0);
 
 /* Agenda rows are plain text; the status shows as a dot and a word. */
@@ -82,7 +90,7 @@ function CalendarToolbar({ label, date, view, views, onNavigate, onView }) {
 
 export default function ScheduleCalendar({
   appointments, leave, calPsy, isPsych, user, calDate, setCalDate, calView, setCalView,
-  canBook, setSel, startBooking, setError, hiddenStatuses, onlyMine, onOpenDay,
+  canBook, setSel, startBooking, setError, hiddenStatuses, onlyMine, onOpenDay, shading,
 }) {
   /* Who is away on which day, for the calendar. A psychologist's calendar is
      their own, so only their own leave; with one psychologist picked it is
@@ -101,9 +109,18 @@ export default function ScheduleCalendar({
     return map;
   }, [leave, isPsych, user?.id, calPsy]);
   const shadeAway = isPsych || !!calPsy;
-  const dayPropGetter = useCallback((date) => (
-    shadeAway && awayByDay.has(isoOf(date)) ? { style: { background: AWAY_STRIPES } } : {}
-  ), [awayByDay, shadeAway]);
+  /* One psychologist's month, shaded by what the server says about each day. A
+     past day gets nothing. */
+  const dayState = shading?.dayState;
+  const shaded = useCallback((date) => {
+    const s = shading?.active && calView === 'month' && dayState ? dayState(isoOf(date)) : null;
+    return s && s.state !== 'past' ? s : null;
+  }, [shading?.active, calView, dayState]);
+  const dayPropGetter = useCallback((date) => {
+    const s = shaded(date);
+    const out = shadeAway && awayByDay.has(isoOf(date)) ? { style: { background: AWAY_STRIPES } } : {};
+    return s ? { ...out, className: `racco-shade racco-shade-${s.state}` } : out;
+  }, [awayByDay, shadeAway, shaded]);
   const allEvents = useMemo(() => filterAppointments(appointments, { calPsy, hiddenStatuses, onlyMine })
     .map((a) => {
     const start = new Date(a.start);
@@ -142,11 +159,13 @@ export default function ScheduleCalendar({
         const away = awayByDay.get(isoOf(date));
         const who = away ? [...new Set(away.map((a) => a.name))] : [];
         const day = byDay.get(isoOf(date)) || [];
+        const shade = shaded(date);
+        const word = shade ? SHADE_WORDS[shade.state](shade.count) : null;
         const dots = day.slice(0, 6);
         return (
           <div style={{ padding: '0 3px' }}>
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 4 }}>
-            {who.length > 0 ? (
+            {who.length > 0 && !(shade && shade.state === 'leave') ? (
               <span
                 className="racco-away-tag"
                 title={`Away: ${who.join(', ')}${away[0].reason ? ` (${away[0].reason})` : ''}`}
@@ -155,9 +174,19 @@ export default function ScheduleCalendar({
               </span>
             ) : <span />}
             {drilldownView
-              ? <button type="button" className="rbc-button-link" onClick={onDrillDown}>{label}</button>
-              : <span>{label}</span>}
+              ? (
+                <button
+                  type="button" className="rbc-button-link" onClick={onDrillDown}
+                  aria-label={word ? `${label}, ${word.full}, ${format(date, 'EEEE, MMMM d')}` : undefined}
+                >{label}</button>
+              ) : <span>{label}</span>}
           </div>
+          {word && (
+            <div className={`racco-shade-word racco-shade-word-${shade.state}`} title={`${word.full}, ${format(date, 'EEEE, MMMM d')}`}>
+              <span className="racco-shade-long">{word.full}</span>
+              <span className="racco-shade-short" aria-hidden="true">{word.short}</span>
+            </div>
+          )}
             {day.length > 0 && (
               <button
                 type="button"
@@ -176,7 +205,7 @@ export default function ScheduleCalendar({
         );
       },
     },
-  }), [awayByDay, shadeAway, byDay, onOpenDay]);
+  }), [awayByDay, shadeAway, byDay, onOpenDay, shaded]);
 
   // Whose diary an event belongs to, shown only when more than one is on screen.
   const manyPsychologists = useMemo(
@@ -245,8 +274,17 @@ export default function ScheduleCalendar({
             style={{ fontFamily: 'var(--font-sans)', fontSize: 13, height: '100%' }}
           />
         </div>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '6px 12px', fontSize: 11.5, fontWeight: 600, color: 'var(--text-muted)', borderTop: '1px solid var(--border)' }}>
-          <span aria-hidden="true" style={{ width: 9, height: 9, borderRadius: 3, background: AWAY_STRIPES, border: '1px solid var(--amber-500)' }} />Striped days: away on leave
+        <div className="racco-shade-legend">
+          <span><span aria-hidden="true" className="racco-shade-swatch" style={{ background: AWAY_STRIPES, borderColor: 'var(--amber-500)' }} />Striped days: away on leave</span>
+          {shading?.active && calView === 'month' && (
+            <>
+              <span><span aria-hidden="true" className="racco-shade-swatch racco-shade-open" />Green: times open</span>
+              <span><span aria-hidden="true" className="racco-shade-swatch racco-shade-full" />Red: full</span>
+              <span><span aria-hidden="true" className="racco-shade-swatch racco-shade-leave" />Amber: away</span>
+              <span><span aria-hidden="true" className="racco-shade-swatch racco-shade-off" />Grey: day off</span>
+              <span>Each day also says which.</span>
+            </>
+          )}
         </div>
       </div>
   );

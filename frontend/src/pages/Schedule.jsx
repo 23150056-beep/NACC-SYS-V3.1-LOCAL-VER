@@ -25,6 +25,8 @@ import AwayBanner from './schedule/AwayBanner';
 import TodayTab from './schedule/TodayTab';
 import NeedsBookingTab from './schedule/NeedsBookingTab';
 import useNeedsBooking from './schedule/useNeedsBooking';
+import useMonthShading from './schedule/useMonthShading';
+import WhoIsFree from './schedule/WhoIsFree';
 import useOutcomeConfirm from './schedule/OutcomeConfirm';
 import { PanelBody, PanelTabs } from './schedule/SchedulePanel';
 import AvailabilityPanel, { PsychologistPage, RemoveDialogs } from './schedule/AvailabilityPanel';
@@ -109,8 +111,13 @@ export default function Schedule() {
   const panelParam = linkParams.get('panel');
   const needsActive = canNeedsBooking && panelParam === 'needs';
   const needs = useNeedsBooking({ enabled: canNeedsBooking, active: needsActive, version: needsVersion });
-  // A booking changes both the calendar and who still needs one.
-  const loadAll = useCallback(() => { setNeedsVersion((v) => v + 1); return load(); }, [load]);
+  /* Shading only where the calendar shows ONE psychologist's month: a
+     psychologist's own, or the one picked. */
+  const shadeFor = isPsych ? (user?.id ? String(user.id) : '') : calPsy;
+  const shading = useMonthShading({ psychologist: shadeFor, date: calDate, enabled: calView === 'month' && !!shadeFor });
+  const { invalidate: invalidateShading } = shading;
+  // A booking changes the calendar, who still needs one and what is open.
+  const loadAll = useCallback(() => { setNeedsVersion((v) => v + 1); invalidateShading(); return load(); }, [load, invalidateShading]);
   const outcome = useOutcomeConfirm({ load: loadAll, tellIfNoText, onDone: () => setSel(null) });
   const tabs = useMemo(() => [
     ...(wide ? [] : [{ key: 'calendar', label: 'Calendar' }]),
@@ -288,7 +295,7 @@ export default function Schedule() {
     try {
       await api.post('/availability/combine/', { ids: day.ids });
       toast.success(`${day.day} now has one window`);
-      load();
+      loadAll();
     } catch (err) {
       toast.error(firstError(err.response?.data, 'Could not combine those windows.'));
     } finally { setCombining(false); }
@@ -360,12 +367,15 @@ export default function Schedule() {
         openEditPattern={openEditPattern} openEditBlock={openEditBlock} askRemoveBlock={askRemoveBlock}
       />
     ) : (
+      <>
+      {canNeedsBooking && <WhoIsFree onPick={setOpenPsy} version={needsVersion} />}
       <AvailabilityPanel
         blocks={blocks} leave={leave} psychologists={psychologists} user={user} isPsych={isPsych} role={role} combining={combining}
         openCreateBlock={openCreateBlock} combineDay={combineDay} setOpenPsy={setOpenPsy} openEditBlock={openEditBlock}
         askRemoveBlock={askRemoveBlock} openEditPattern={openEditPattern} setRemoving={setRemoving}
         setRemovingLeave={setRemovingLeave} setError={setError} setLeaveForm={setLeaveForm}
       />
+      </>
     )
   ) : null;
   const strip = <PanelTabs tabs={tabs} active={activePanel} onSelect={(k) => setPanel(k)} idBase="racco-sched" hasPanel={wide || activePanel !== 'calendar'} />;
@@ -387,7 +397,7 @@ export default function Schedule() {
             appointments={appointments} leave={leave} calPsy={calPsy} isPsych={isPsych} user={user}
             calDate={calDate} setCalDate={setCalDate} calView={calView} setCalView={setCalView}
             canBook={canBook} setSel={setSel} startBooking={startBooking} setError={setError}
-            hiddenStatuses={hiddenStatuses} onlyMine={onlyMine} onOpenDay={openDay}
+            hiddenStatuses={hiddenStatuses} onlyMine={onlyMine} onOpenDay={openDay} shading={shading}
           />
         )}
         {wide && (
@@ -411,17 +421,17 @@ export default function Schedule() {
 
       <LeaveForm
         leaveForm={leaveForm} setLeaveForm={setLeaveForm} error={error} setError={setError}
-        once={once} saving={saving} load={load}
+        once={once} saving={saving} load={loadAll}
       />
       <RemoveDialogs
         removingLeave={removingLeave} setRemovingLeave={setRemovingLeave}
-        removing={removing} setRemoving={setRemoving} load={load}
+        removing={removing} setRemoving={setRemoving} load={loadAll}
       />
       {!wide && bookingForm(false)}
       <AvailabilityForm
         blockForm={blockForm} setBlockForm={setBlockForm} blocks={blocks} psychologists={psychologists}
         isPsych={isPsych} user={user} error={error} setError={setError}
-        conflictId={conflictId} setConflictId={setConflictId} once={once} saving={saving} load={load}
+        conflictId={conflictId} setConflictId={setConflictId} once={once} saving={saving} load={loadAll}
         combineDay={combineDay} combining={combining} openEditBlock={openEditBlock}
       />
       <AppointmentCard
