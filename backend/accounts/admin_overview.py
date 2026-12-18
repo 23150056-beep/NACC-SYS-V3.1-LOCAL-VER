@@ -940,6 +940,10 @@ _TAILS = {
     ActivityLog.KIND_REACTIVATE: re.compile(r" — account reactivated$"),
     ActivityLog.KIND_VERIFIED: re.compile(r" - verified$"),
 }
+# Somebody's own password changes (accounts/password_views.py): a SECURITY line
+# written by the signed-in person, worded by its kind and by the fixed tail the
+# writer adds, never by the name in front of it.
+_PASSWORD_TAIL = re.compile(r" - (?P<what>made a password|changed their password|removed their password)$")
 _REQUEST_TAIL = re.compile(r" — access request " + _ASKED + "$")
 
 NOT_A_SECURITY_EVENT = "Verified own mobile number"
@@ -1005,6 +1009,10 @@ def _security_text(row):
         # so the fixed sentence is shown, not whatever the label holds.
         if row.kind == ActivityLog.KIND_RECOVERY:
             return "recovery", isa_recovery.LABEL
+        if row.kind == ActivityLog.KIND_PASSWORD:
+            found = _PASSWORD_TAIL.search(label)
+            who = row.actor_label or "An account"
+            return "password", f"{who} {found['what'] if found else 'changed their password'}"
         if label == "Changed own password":
             return "password", label
         if label == "Linked Google account for sign-in":

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { wakeServer } from '../api/client';
-import { requestSignInCode, verifySignInCode } from '../api/auth';
+import { requestSignInCode, verifySignInCode, savePassword } from '../api/auth';
 import { firstError } from '../utils/errors';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
@@ -10,8 +10,10 @@ import AuthLayout from '../components/AuthLayout';
 import PasswordChangeGate from '../components/PasswordChangeGate';
 import CodeEntry from '../components/auth/CodeEntry';
 import StepIndicator from '../components/auth/StepIndicator';
-import { linkButtonStyle, useCountdown } from '../components/auth/codeHelpers';
+import { useCountdown } from '../components/auth/codeHelpers';
+import PasswordFields, { passwordLooksValid } from '../components/auth/PasswordFields';
 import AccountSetup from './login/AccountSetup';
+import './login/login.css';
 
 // What the sign-in says when it takes a while. On the hosted demo the server
 // sleeps when nobody has used it for a while and waking it takes up to a
@@ -72,11 +74,12 @@ function returnPath(from) {
   return from;
 }
 
+const NO_MATCH = "That email and password don't match. Never made a password? Use Email me a code instead.";
+
 export default function Login() {
   const { user, login, signInWithTokens } = useAuth();
   const toast = useToast();
   const navigate = useNavigate();
-  // One answer for the code, password and forced-password-change doors.
   const after = returnPath(useLocation().state?.from);
   // "Go to sign in" after sign-up carries the address, so it is not retyped.
   const [searchParams] = useSearchParams();
@@ -89,17 +92,22 @@ export default function Login() {
   const [resending, setResending] = useState(false);
   const [note, setNote] = useState('');
   const [wait, startWait] = useCountdown();
+  const [showHow, setShowHow] = useState(false);
   // Held in memory only, between a correct code and the set-up form.
   const [ticket, setTicket] = useState(null);
-  // 'email'    - the default door: type an address, get a code
-  // 'code'     - type the code
-  // 'setup'    - a new account picks its role and adds its details
-  // 'password' - the ISA's and older accounts' form
-  // 'help'     - "resets are admin-issued" info panel
-  // 'forced'   - the just-logged-in account has a temporary password to replace
+  // "Forgot password?" is the same code request, remembered: after the code
+  // the person is asked for a new password instead of going straight in.
+  const [reset, setReset] = useState(false);
+  const [resetTicket, setResetTicket] = useState(null);
+  const [newPw, setNewPw] = useState({ password: '', confirm: '' });
+  const [newPwErrors, setNewPwErrors] = useState({});
+  // 'email'  - the one card: email, password, or "email me a code"
+  // 'code'   - type the code
+  // 'setup'  - a new account picks its role and adds its details
+  // 'newpw'  - signed in after a forgotten password; make a new one (or skip)
+  // 'forced' - the just-logged-in account has a temporary password to replace
   const [view, setView] = useState('email');
-  // The error toasts this page raised for sign-in attempts. A new attempt or a
-  // success clears them, so an old failure is never shown beside the outcome.
+  const emailRef = useRef(null);
   const failureToasts = useRef([]);
   const clearFailures = () => {
     failureToasts.current.forEach((id) => toast.dismiss(id));
@@ -107,14 +115,10 @@ export default function Login() {
   };
   const failed = (message) => { failureToasts.current.push(toast.error(message)); };
 
-  // Wake the server while the person types, so their sign-in finds it up.
   useEffect(() => { wakeServer(); }, []);
 
-  // The temporary-password card is up because THIS tab signed in. If the
-  // session is signed out from another tab meanwhile, user goes null and there
-  // is nothing left to change the password of: back to the form.
   useEffect(() => {
-    if (view === 'forced' && !user) setView('password');
+    if ((view === 'forced' || view === 'newpw') && !user) setView('email');
   }, [view, user]);
 
   const welcome = (u, firstTime = false) => {
@@ -123,13 +127,23 @@ export default function Login() {
     navigate(after);
   };
 
-  const sendCode = async (isResend = false) => {
-    setError('');
+  // An error from this card is kept until the next outcome replaces it, never
+  // cleared at the click: the card would shrink under the pointer.
+  const needEmail = () => {
+    const message = 'Type your Gmail address above first.';
+    setError(message);
+    emailRef.current?.querySelector('input')?.focus();
+  };
+
+  const sendCode = async (isResend = false, asReset = reset) => {
+    if (busy || resending) return;
+    if (!email.trim()) { needEmail(); return; }
     clearFailures();
     if (isResend) setResending(true); else setBusy(true);
     try {
       const data = await requestSignInCode(email.trim());
-      // The answer is the same for every address, so it is shown as given.
+      setError('');
+      setReset(asReset);
       setNote(data?.detail || 'If this address can use NACC SYS, a code is on its way. Check your inbox (and Spam).');
       setCode('');
       startWait();
@@ -144,25 +158,29 @@ export default function Login() {
     }
   };
 
-  const submitEmail = (e) => {
-    e.preventDefault();
-    if (!busy && email.trim()) sendCode(false);
-  };
-
   const submitCode = async (e) => {
     e.preventDefault();
     if (busy || code.length !== 6) return;
-    setError('');
     clearFailures();
     setBusy(true);
     try {
       const data = await verifySignInCode(email.trim(), code);
       if (data?.state === 'setup_required') {
         setTicket(data.setup_ticket);
+        setError('');
         setView('setup');
         return;
       }
-      welcome(signInWithTokens(data));
+      const u = signInWithTokens(data);
+      setError('');
+      if (reset && data.password_ticket) {
+        setResetTicket(data.password_ticket);
+        setNewPw({ password: '', confirm: '' });
+        setNewPwErrors({});
+        setView('newpw');
+        return;
+      }
+      welcome(u);
     } catch (err) {
       const message = err.response?.status === 429
         ? (err.response.data?.detail || 'Too many failed attempts. Try again later.')
@@ -176,33 +194,61 @@ export default function Login() {
 
   const submit = async (e) => {
     e.preventDefault();
-    setError('');
+    if (busy) return;
+    if (!email.trim() || !password) {
+      setError(!email.trim() ? 'Type your Gmail address above first.' : 'Type your password, or use Email me a code instead.');
+      return;
+    }
     clearFailures();
     setBusy(true);
     try {
-      const u = await login(email, password);
+      const u = await login(email.trim(), password);
+      setError('');
       if (u?.must_change_password) {
-        // Do not enter the app yet — the account was issued a temporary
-        // password and must set its own before anything else works.
         setView('forced');
         return;
       }
       welcome(u);
     } catch (err) {
+      const data = err.response?.data;
       if (err.response?.status === 429) {
-        const message = err.response.data?.detail || 'Too many failed login attempts. Try again later.';
+        const message = data?.detail || 'Too many failed login attempts. Try again later.';
         setError(message);
         failed(message);
-      } else if (err.response?.status === 401 && ['unknown_role', 'no_role'].includes(err.response.data?.code)
-                 && err.response.data?.detail) {
-        // Raised only AFTER the password was accepted (LoginSerializer.get_token),
-        // so its sentence tells nothing to someone who does not know the password.
-        setError(err.response.data.detail);
-        failed(err.response.data.detail);
+      } else if (err.response?.status === 401 && ['unknown_role', 'no_role'].includes(data?.code) && data?.detail) {
+        // Raised only AFTER the password was accepted, so it tells nothing to
+        // someone who does not know the password.
+        setError(data.detail);
+        failed(data.detail);
       } else {
-        setError('Invalid username or password.');
-        failed('Sign-in failed. Check your credentials.');
+        setError(NO_MATCH);
       }
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const saveNewPassword = async (e) => {
+    e.preventDefault();
+    if (busy || !passwordLooksValid(newPw.password, newPw.confirm)) return;
+    setBusy(true);
+    setNewPwErrors({});
+    try {
+      const data = await savePassword({
+        new_password: newPw.password, confirm: newPw.confirm, ticket: resetTicket,
+      });
+      const u = signInWithTokens(data);
+      setResetTicket(null);
+      toast.success('Your new password is saved.');
+      welcome(u);
+    } catch (err) {
+      const body = err.response?.data || {};
+      const first = (v) => (Array.isArray(v) ? String(v[0]) : v ? String(v) : undefined);
+      const fields = { password: first(body.new_password), confirm: first(body.confirm) };
+      if (!fields.password && !fields.confirm) {
+        fields.password = first(body.detail) || first(body.ticket) || 'The password could not be saved. Try again, or skip for now.';
+      }
+      setNewPwErrors(fields);
     } finally {
       setBusy(false);
     }
@@ -215,58 +261,50 @@ export default function Login() {
         title="Set a new password"
         subtitle="This account has a temporary password issued by an administrator. Choose a new password to continue."
         onDone={() => { clearFailures(); toast.success('Password updated. Welcome!'); navigate(after); }}
-        // The change ends the session, so the way on is the sign-in form -
-        // not this card, which stayed up after the change went through. The
-        // email stays filled in; the temporary password no longer works.
-        onSignedOut={() => { setPassword(''); setError(''); setView('password'); }}
+        // The change ends the session, so the way on is the sign-in form.
+        onSignedOut={() => { setPassword(''); setError(''); setView('email'); }}
       />
     );
   }
 
   const heading = {
-    email: 'Sign in or create your account',
+    email: 'Sign in to NACC SYS',
     code: 'Enter your code',
     setup: 'Set up your account',
-    password: 'Sign in with a password',
-    help: 'Need a password reset?',
+    newpw: 'Make a new password',
   }[view];
 
   const subheading = {
-    email: 'We will email a 6-digit code to your Gmail. No password needed.',
+    email: 'Use your password, or have a code emailed to your Gmail.',
     code: 'Check your Gmail inbox (and Spam).',
     setup: 'Choose your role and add your details. You only do this once.',
-    help: 'Password resets are handled by your administrator.',
+    newpw: 'You are signed in. A password lets you sign in without waiting for a code.',
   }[view] || '';
 
-  // Where a slow sign-in speaks (SlowSignIn, above). The links stay in the
-  // flow and give the box its height; the note lies over them in the same
-  // grid cell, and the links are hidden rather than removed while signing in,
-  // so nothing changes size at the click or at 3 s. The live region is pinned
-  // to the top of the cell so that, empty, it never lies over the links.
-  const footer = (view === 'email' || view === 'password')
+  const footer = view === 'email'
     ? (
       <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)' }}>
-        <div style={{ gridArea: '1 / 1', visibility: busy ? 'hidden' : 'visible' }}>
-          New to NACC SYS? Use the same button - you set up your account after the code.
+        <div style={{ gridArea: '1 / 1', visibility: busy ? 'hidden' : 'visible', minHeight: 'calc(2 * 1.5em)' }}>
+          NACC SYS never asks for your password or a code by email.
         </div>
         <div role="status" aria-live="polite" style={{ gridArea: '1 / 1', alignSelf: 'start' }}>
           {busy && <SlowSignIn />}
         </div>
       </div>
     )
-    : (
-      <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 8 }}>
-        <button type="button"
-                onClick={() => { setTicket(null); setCode(''); setError(''); setView('email'); }}
-                style={linkButtonStyle}>
-          ← Back to sign in
-        </button>
-      </div>
-    );
+    : view === 'newpw'
+      ? null
+      : (
+        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 8 }}>
+          <button type="button" className="racco-signin-link"
+                  onClick={() => { setTicket(null); setReset(false); setCode(''); setError(''); setView('email'); }}>
+            ← Back to sign in
+          </button>
+        </div>
+      );
 
-  const stack = { marginTop: 'clamp(12px, 2vh, 22px)', display: 'flex', flexDirection: 'column' };
   const errorBox = error && (
-    <div role="alert" aria-live="assertive">
+    <div role="alert" aria-live="assertive" id="racco-signin-error">
       <Alert tone="danger" icon={<Icon name="alert-triangle" size={18} />}>{error}</Alert>
     </div>
   );
@@ -274,39 +312,81 @@ export default function Login() {
   return (
     <AuthLayout title={heading} heading={heading} subheading={subheading} footer={footer}>
       {view === 'email' && (
-        <div className="racco-auth-stack" style={stack}>
-          <StepIndicator steps={['Email', 'Code']} current={1} />
-          {errorBox}
-          <form onSubmit={submitEmail} className="racco-auth-stack"
-                style={{ display: 'flex', flexDirection: 'column' }}>
-            <FormField label="Your Gmail address"
-                       hint="Gmail addresses only. Anyone else is added by the ISA.">
-              <Input type="email" value={email} onChange={(e) => setEmail(e.target.value)}
-                     placeholder="name@gmail.com" leading={<Icon name="mail" size={16} />}
-                     autoComplete="username" autoFocus required />
-            </FormField>
+        <div className="racco-signin-stack" style={{ marginTop: 'clamp(12px, 2vh, 22px)' }}>
+          <form onSubmit={submit} className="racco-signin-form" noValidate>
+            <div ref={emailRef}>
+              <FormField label="Email">
+                <Input type="email" value={email} onChange={(e) => setEmail(e.target.value)}
+                       placeholder="name@gmail.com" leading={<Icon name="mail" size={16} />}
+                       autoComplete="username" autoFocus
+                       aria-describedby={error ? 'racco-signin-error' : undefined} />
+              </FormField>
+            </div>
+            {/* Caps Lock is the commonest cause of a password that "stopped
+                working". The handlers sit on this wrapper: Input spreads its
+                extra props after its own onBlur, so passing one in would
+                replace the one that clears the focus ring. */}
+            <div onKeyUp={(e) => setCapsLock(e.getModifierState?.('CapsLock') || false)}
+                 onBlur={() => setCapsLock(false)}>
+              <FormField label="Password">
+                <PasswordInput value={password} onChange={(e) => setPassword(e.target.value)}
+                               placeholder="••••••••" autoComplete="current-password"
+                               aria-describedby={error ? 'racco-signin-error' : undefined} />
+              </FormField>
+              {capsLock && (
+                <div role="status" style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 8, fontSize: 12.5, fontWeight: 600, color: 'var(--warning-700)' }}>
+                  <Icon name="arrow-big-up" size={15} /> Caps Lock is on.
+                </div>
+              )}
+            </div>
+            <div className="racco-signin-row">
+              <button type="button" className="racco-signin-link" aria-disabled={busy || undefined}
+                      onClick={() => sendCode(false, true)}>Forgot password?</button>
+            </div>
             <Button type="submit" variant="primary" size="lg" fullWidth
-                    style={{ height: 'clamp(42px, 5.8vh, 50px)' }}
-                    disabled={busy || !email.trim()}
-                    iconRight={busy ? null : <Icon name="arrow-right" size={18} />}>
-              {busy ? 'Sending code…' : 'Email me a code'}
+                    style={{ height: 'clamp(44px, 5.8vh, 50px)' }}
+                    disabled={busy} iconRight={busy ? null : <Icon name="arrow-right" size={18} />}>
+              {busy ? 'Signing in…' : 'Sign in'}
             </Button>
           </form>
-          <button type="button" onClick={() => { setError(''); setView('password'); }}
-                  style={{ ...linkButtonStyle, alignSelf: 'center' }}>
-            Administrator? Sign in with password
-          </button>
+          {errorBox}
+          <div className="racco-signin-divider" aria-hidden="true">or</div>
+          <Button type="button" variant="secondary" size="lg" fullWidth disabled={busy}
+                  style={{ minHeight: 44 }}
+                  iconLeft={<Icon name="mail" size={18} />}
+                  onClick={() => sendCode(false, false)}>
+            Email me a code instead
+          </Button>
+          <p className="racco-signin-helper">
+            New here, or never made a password? We&rsquo;ll email a 6-digit code to your
+            Gmail. No password needed.
+          </p>
+          <div className="racco-signin-how">
+            <button type="button" aria-expanded={showHow} aria-controls="racco-signin-how-body"
+                    onClick={() => setShowHow((v) => !v)}>
+              <Icon name={showHow ? 'chevron-down' : 'chevron-right'} size={16} /> How signing in works
+            </button>
+            {showHow && (
+              <ul id="racco-signin-how-body">
+                <li>Have a password? Type it above and press Sign in.</li>
+                <li>No password, or would rather not use it? Press &ldquo;Email me a code instead&rdquo;. We mail a 6-digit code to your Gmail.</li>
+                <li>New to NACC SYS? Use the code button; you set up your account after the code.</li>
+                <li>You can make or change a password later on My Profile.</li>
+                <li>Forgot your password? Press &ldquo;Forgot password?&rdquo; above. We email a code, then you make a new one.</li>
+              </ul>
+            )}
+          </div>
         </div>
       )}
 
       {view === 'code' && (
-        <div className="racco-auth-stack" style={stack}>
-          <StepIndicator steps={['Email', 'Code']} current={2} />
+        <div className="racco-signin-stack" style={{ marginTop: 'clamp(12px, 2vh, 22px)' }}>
+          <StepIndicator steps={reset ? ['Email', 'Code', 'New password'] : ['Email', 'Code']} current={2} />
           <CodeEntry
             email={email.trim()} code={code} onCode={setCode} onSubmit={submitCode}
             busy={busy} error={error} wait={wait} resending={resending} note={note}
             onResend={() => sendCode(true)}
-            onChangeEmail={() => { setCode(''); setError(''); setNote(''); setView('email'); }}
+            onChangeEmail={() => { setCode(''); setError(''); setNote(''); setReset(false); setView('email'); }}
             submitLabel="Continue" busyLabel="Checking…"
           />
           {busy && <div role="status" aria-live="polite" style={{ fontSize: 13, color: 'var(--text-muted)' }}><SlowSignIn /></div>}
@@ -314,7 +394,7 @@ export default function Login() {
       )}
 
       {view === 'setup' && (
-        <div className="racco-auth-stack" style={stack}>
+        <div className="racco-signin-stack" style={{ marginTop: 'clamp(12px, 2vh, 22px)' }}>
           <AccountSetup
             ticket={ticket} email={email.trim()}
             onDone={(data) => { setTicket(null); welcome(signInWithTokens(data), true); }}
@@ -323,68 +403,24 @@ export default function Login() {
         </div>
       )}
 
-      {view === 'password' && (
-        <div className="racco-auth-stack" style={stack}>
-          {errorBox}
-          <form onSubmit={submit} className="racco-auth-stack"
-                style={{ display: 'flex', flexDirection: 'column' }}>
-            <FormField label="Username">
-              <Input type="email" value={email} onChange={(e) => setEmail(e.target.value)}
-                     placeholder="you@racco1.gov.ph" leading={<Icon name="user" size={16} />}
-                     autoComplete="username" required />
-            </FormField>
-            {/* Caps Lock is the commonest cause of a password that
-                "stopped working", and a masked field hides the evidence.
-                The handlers sit on this wrapper rather than on <Input>:
-                Input spreads its extra props AFTER its own onBlur, so an
-                onBlur passed in would replace the one that clears the focus
-                ring and leave every field lit up. keyup and focusout both
-                bubble, so the wrapper sees them either way. */}
-            <div onKeyUp={(e) => setCapsLock(e.getModifierState?.('CapsLock') || false)}
-                 onBlur={() => setCapsLock(false)}>
-              <FormField label="Password">
-                <PasswordInput
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value.replace(/\s/g, ''))}
-                  placeholder="••••••••"
-                  autoComplete="current-password"
-                  required
-                />
-              </FormField>
-              {capsLock && (
-                <div role="status" style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 8, fontSize: 12.5, fontWeight: 600, color: 'var(--warning-700)' }}>
-                  <Icon name="arrow-big-up" size={15} /> Caps Lock is on.
-                </div>
-              )}
-            </div>
-            <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: -6 }}>
-              <button type="button" onClick={() => { setError(''); setView('help'); }}
-                      style={{ ...linkButtonStyle, fontSize: 12.5 }}>Forgot password?</button>
-            </div>
-            <Button type="submit" variant="primary" size="lg" fullWidth
-                    style={{ height: 'clamp(42px, 5.8vh, 50px)' }}
-                    disabled={busy} iconRight={busy ? null : <Icon name="arrow-right" size={18} />}>
-              {busy ? 'Logging in…' : 'Log In'}
-            </Button>
-          </form>
-          <button type="button" onClick={() => { setError(''); setView('email'); }}
-                  style={{ ...linkButtonStyle, alignSelf: 'center' }}>
-            Use an emailed code instead
-          </button>
-        </div>
-      )}
-
-      {view === 'help' && (
-        <div className="racco-auth-stack" style={stack}>
-          <Alert tone="info" icon={<Icon name="info" size={18} />}>
-            There is no self-service reset. Ask your administrator for a temporary
-            password, log in with it, and you will be asked to set a new password
-            of your own before continuing.
-          </Alert>
-          <Button type="button" variant="secondary" size="lg" fullWidth
-                  style={{ height: 'clamp(42px, 5.8vh, 50px)' }}
-                  onClick={() => setView('password')}>← Back to log in</Button>
-        </div>
+      {view === 'newpw' && (
+        <form onSubmit={saveNewPassword} className="racco-signin-form" noValidate
+              style={{ marginTop: 'clamp(12px, 2vh, 22px)' }}>
+          <PasswordFields password={newPw.password} confirm={newPw.confirm} autoFocus
+                          onPassword={(v) => { setNewPw((x) => ({ ...x, password: v })); setNewPwErrors({}); }}
+                          onConfirm={(v) => { setNewPw((x) => ({ ...x, confirm: v })); setNewPwErrors({}); }}
+                          errors={newPwErrors} disabled={busy} />
+          <Button type="submit" variant="primary" size="lg" fullWidth
+                  style={{ height: 'clamp(44px, 5.8vh, 50px)' }}
+                  disabled={busy || !passwordLooksValid(newPw.password, newPw.confirm)}>
+            {busy ? 'Saving…' : 'Save password'}
+          </Button>
+          <Button type="button" variant="secondary" size="lg" fullWidth disabled={busy}
+                  style={{ minHeight: 44 }}
+                  onClick={() => { setResetTicket(null); welcome(user); }}>
+            Skip for now
+          </Button>
+        </form>
       )}
     </AuthLayout>
   );

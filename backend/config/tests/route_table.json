@@ -9,6 +9,16 @@
   "sw_other": "verb",
   "sw_own": "verb"
  },
+ "DELETE api/auth/me/password/": {
+  "anonymous": "refused",
+  "isa": "invalid",
+  "norole": "refused",
+  "officer": "invalid",
+  "probe": "invalid",
+  "psy": "invalid",
+  "sw_other": "invalid",
+  "sw_own": "invalid"
+ },
  "DELETE api/auth/me/phone/": {
   "anonymous": "refused",
   "isa": "past",
@@ -360,6 +370,16 @@
   "sw_own": "past"
  },
  "GET api/auth/me/email-notifications/": {
+  "anonymous": "refused",
+  "isa": "past",
+  "norole": "refused",
+  "officer": "past",
+  "probe": "past",
+  "psy": "past",
+  "sw_other": "past",
+  "sw_own": "past"
+ },
+ "GET api/auth/me/password/": {
   "anonymous": "refused",
   "isa": "past",
   "norole": "refused",
@@ -1468,6 +1488,26 @@
   "psy": "invalid",
   "sw_other": "invalid",
   "sw_own": "invalid"
+ },
+ "POST api/auth/me/password/": {
+  "anonymous": "refused",
+  "isa": "invalid",
+  "norole": "refused",
+  "officer": "invalid",
+  "probe": "invalid",
+  "psy": "invalid",
+  "sw_other": "invalid",
+  "sw_own": "invalid"
+ },
+ "POST api/auth/me/password/code/": {
+  "anonymous": "refused",
+  "isa": "invalid",
+  "norole": "refused",
+  "officer": "past",
+  "probe": "past",
+  "psy": "past",
+  "sw_other": "past",
+  "sw_own": "past"
  },
  "POST api/auth/me/phone/": {
   "anonymous": "refused",

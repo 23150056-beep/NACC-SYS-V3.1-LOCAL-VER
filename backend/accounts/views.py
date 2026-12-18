@@ -18,7 +18,7 @@ from accounts.google_auth import (
     verify_google_credential,
 )
 from accounts.display import display_name
-from accounts import email_notifications, verification
+from accounts import email_notifications, gmail, verification
 from accounts.lockout import client_ip, clear_failures, is_locked
 from accounts.lockout_log import locked_message, register_sign_in_failure
 from accounts.lifecycle import LOST_RACE, USER_LIFECYCLE, is_active_for
@@ -66,7 +66,10 @@ class LoginView(TokenObtainPairView):
         # turns the same request away with a 400, and a 400 is no failed
         # attempt, so nothing is counted against anyone.
         typed = _posted(request, "email")
-        email = typed if isinstance(typed, str) else ""
+        # Keyed by the inbox, not the spelling, so this door and the code door
+        # share one lock per address (a non-address is lowercased as typed).
+        email = (gmail.email_key(typed) or "") if isinstance(typed, str) else ""
+        shown = typed.strip().lower() if isinstance(typed, str) else ""
         ip = client_ip(request)
 
         # Locked means locked — don't even attempt authentication, correct
@@ -79,14 +82,14 @@ class LoginView(TokenObtainPairView):
         try:
             response = super().post(request, *args, **kwargs)
         except AuthenticationFailed:
-            self._register_failure(email, ip)
+            self._register_failure(email, ip, shown)
             raise
 
         clear_failures(email, ip)
         return response
 
-    def _register_failure(self, email, ip):
-        register_sign_in_failure(email, ip)
+    def _register_failure(self, email, ip, shown=None):
+        register_sign_in_failure(email, ip, shown)
 
 
 class GoogleLoginView(generics.GenericAPIView):

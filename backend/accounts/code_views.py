@@ -22,6 +22,8 @@ import logging
 
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import update_last_login
+from django.contrib.auth.password_validation import validate_password
+from django.core.exceptions import ValidationError as DjangoValidationError
 from django.core import signing
 from django.db import DatabaseError, IntegrityError, transaction
 from rest_framework import generics, permissions, status
@@ -51,6 +53,13 @@ SETUP_EXPIRED = "This set-up link has expired. Sign in again to get a new code."
 
 TICKET_SALT = "accounts.setup"
 TICKET_MAX_AGE = 30 * 60
+
+# After a code sign-in the person holds a second note: "this person just read a
+# code from this inbox", good for making or changing a password and nothing else
+# (accounts/password_views.py). Fifteen minutes, and dead once the password hash
+# moves.
+PASSWORD_TICKET_SALT = "accounts.password"
+PASSWORD_TICKET_MAX_AGE = 15 * 60
 
 # Who a code can sign in: an account that exists and is not an administrator.
 # The ISA keeps the password door, so a mail outage cannot lock out the one
@@ -96,6 +105,31 @@ def _read_ticket(ticket):
     except (signing.BadSignature, ValueError):
         return None
     if user is None or claimed != user.get_session_auth_hash():
+        return None
+    return user
+
+
+def sign_password_ticket(user):
+    return signing.TimestampSigner(salt=PASSWORD_TICKET_SALT).sign(
+        f"{user.pk}:{user.get_session_auth_hash()}")
+
+
+def read_password_ticket(ticket):
+    """The ACTIVE, non-administrator account a password ticket was issued for,
+    or None. Bad signature, old age, a changed password hash and an account that
+    cannot take a code all read the same."""
+    if not isinstance(ticket, str) or not ticket:
+        return None
+    try:
+        raw = signing.TimestampSigner(salt=PASSWORD_TICKET_SALT).unsign(
+            ticket, max_age=PASSWORD_TICKET_MAX_AGE)
+        pk, _, claimed = raw.partition(":")
+        user = User.objects.select_related("role").filter(
+            pk=int(pk), status=User.ACTIVE).first()
+    except (signing.BadSignature, ValueError):
+        return None
+    if (user is None or claimed != user.get_session_auth_hash()
+            or not user.role_id or user.role.role_name == Role.ADMINISTRATOR):
         return None
     return user
 
@@ -306,6 +340,8 @@ class CodeVerifyView(generics.GenericAPIView):
                             status=status.HTTP_200_OK)
         update_last_login(None, user)
         data = _session_for(user)
+        if user.role_id and user.role.role_name != Role.ADMINISTRATOR:
+            data["password_ticket"] = sign_password_ticket(user)
         log_activity(user, ActivityLog.LOGIN, ActivityLog.SECURITY)
         return Response(data, status=status.HTTP_200_OK)
 
@@ -373,6 +409,18 @@ class SetupView(generics.GenericAPIView):
         except InvalidPhilippineMobile as exc:
             errors["phone"] = str(exc)
 
+        # An optional password, made now so the person need not use a code next
+        # time. Both blank means code only. Its strength is judged later, once
+        # the account holds the names the similarity rule compares against.
+        password, confirm = data.get("password"), data.get("password_confirm")
+        if (password not in (None, "") or confirm not in (None, "")):
+            if not isinstance(password, str) or not isinstance(confirm, str):
+                errors["password"] = ["Enter a password."]
+            elif password != confirm:
+                errors["password"] = ["The two passwords do not match."]
+            else:
+                values["password"] = password
+
         return values, errors
 
     def post(self, request):
@@ -404,6 +452,14 @@ class SetupView(generics.GenericAPIView):
             if values["phone"]:
                 user.phone, user.phone_verified = values["phone"], False
             user.status = User.ACTIVE
+            if "password" in values:
+                try:
+                    validate_password(values["password"], user)
+                except DjangoValidationError as exc:
+                    return Response({"password": list(exc.messages)},
+                                    status=status.HTTP_400_BAD_REQUEST)
+                # Before the session is minted: `pwd` follows the hash.
+                user.set_password(values["password"])
             user.save()
 
         update_last_login(None, user)

@@ -672,6 +672,65 @@ def send_account_invitation(user, role, invited_by):
     return True
 
 
+PASSWORD_NOTICE_WORDS = {
+    "made": ("added", "A password was added to your NACC SYS account. You can now "
+             "sign in with it, or with an emailed code."),
+    "changed": ("changed", "The password of your NACC SYS account was changed."),
+    "removed": ("removed", "The password was removed from your NACC SYS account. "
+                "You sign in with an emailed code."),
+}
+
+
+def build_password_notice_payload(user, what):
+    """The email that says a password was added, changed or removed on the
+    account (`what` is made, changed or removed). Goes to the account's own
+    address. Carries no password, no code, no link and nothing about any child."""
+    from accounts.email_notifications import SAFETY
+
+    word, sentence = PASSWORD_NOTICE_WORDS[what]
+    plain_name = entered_name(user, "there")
+    address = getattr(user, "email", "") or ""
+    subject = f"Your NACC SYS password was {word}"
+    warning = "Not you? Tell the ISA."
+    html_body = (
+        f'<div style="font-family:Segoe UI,Roboto,Helvetica,Arial,sans-serif;'
+        f'max-width:480px;color:{_INK};">'
+        f'<h2 style="margin:0 0 12px;">{html.escape(subject)}</h2>'
+        f'<p style="margin:0 0 10px;">Hello {html.escape(plain_name)},</p>'
+        f'<p style="margin:0 0 10px;color:{_MUTED};">{html.escape(sentence)}</p>'
+        f'<p style="margin:0 0 14px;font-weight:700;">{html.escape(warning)}</p>'
+        f'<p style="margin:0;font-size:12px;color:{_MUTED};">{html.escape(SAFETY)}</p>'
+        f'</div>')
+    text_body = (f"{subject}\n\nHello {plain_name},\n\n{sentence}\n\n{warning}\n\n"
+                 f"{SAFETY}\n\nAutomated message from NACC SYS. Replies are not monitored.")
+    return {
+        "sender": {"name": settings.BREVO_SENDER_NAME,
+                   "email": settings.BREVO_SENDER_EMAIL},
+        "to": [{"email": address, "name": plain_name}],
+        "subject": subject,
+        "htmlContent": html_body,
+        "textContent": text_body,
+    }
+
+
+def send_password_notice(user, what):
+    """Queue the password notice after the transaction commits. True only when
+    queued; False for no address or no mail service (the console line says
+    what would have gone). Never switchable off: it is a security notice."""
+    if not getattr(user, "email", ""):
+        return False
+    payload = build_password_notice_payload(user, what)
+    if not mail_configured():
+        logger.warning("EMAIL (console) password_notice to %s: %s",
+                       user.email, payload["subject"])
+        return False
+    transaction.on_commit(
+        lambda: threading.Thread(
+            target=_post_and_close, args=(payload, "password notice email"),
+            daemon=True).start())
+    return True
+
+
 def send_verification_code(email, code):
     """Mail a sign-up verification code, and say whether it was accepted.
 
@@ -720,7 +779,7 @@ def build_login_code_payload(email, code, purpose):
     signing_up = purpose == "signup"
     subject = "Confirm your email for NACC SYS" if signing_up else f"Your NACC SYS code: {code}"
     what = ("confirm your email address and finish signing up" if signing_up
-            else "sign in")
+            else "make your password" if purpose == "password" else "sign in")
     ignore = ("If you did not ask for this, ignore this email - nobody can sign "
               "in without the code.")
     safe_code = html.escape(code)

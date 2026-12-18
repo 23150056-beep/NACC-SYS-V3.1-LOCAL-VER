@@ -23,3 +23,23 @@ export const finishSetup = (body) =>
 
 export const verifyPsychologist = (userId) =>
   api.post(`/users/${userId}/verify/`).then((r) => r.data);
+
+/* A password made inside NACC SYS (accounts/password_views). All of these but
+ * the first four are the caller's own account: no id is ever sent. A write
+ * answers a fresh {access, refresh, user} for this tab, because changing the
+ * password ends the sessions that used the old one. */
+
+/** {has_password, can_remove, needs: 'current' | 'code'} */
+export const getPasswordStatus = () =>
+  api.get('/auth/me/password/').then((r) => r.data);
+
+/** Mails a code that proves the inbox before a first password is made. */
+export const requestPasswordCode = () =>
+  api.post('/auth/me/password/code/').then((r) => r.data);
+
+/** body: {new_password, confirm} plus one of current_password, ticket, code. */
+export const savePassword = (body) =>
+  api.post('/auth/me/password/', body).then((r) => r.data);
+
+export const removePassword = (currentPassword) =>
+  api.delete('/auth/me/password/', { data: { current_password: currentPassword } }).then((r) => r.data);

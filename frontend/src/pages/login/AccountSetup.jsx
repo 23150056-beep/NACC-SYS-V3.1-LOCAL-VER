@@ -5,6 +5,8 @@ import { finishSetup } from '../../api/auth';
 import { firstError } from '../../utils/errors';
 import { useConfirm } from '../../context/ConfirmContext';
 import { CLAIMABLE_AT_SIGNUP } from '../../config/roles';
+import PasswordFields, { passwordLooksValid } from '../../components/auth/PasswordFields';
+import './login.css';
 
 /* The one-time step for a new account, between the code and the app.
  *
@@ -30,6 +32,9 @@ export default function AccountSetup({ ticket, email, onDone, onExpired }) {
   const [errors, setErrors] = useState({});
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [wantsPw, setWantsPw] = useState(false);
+  const [pw, setPw] = useState({ password: '', confirm: '' });
+  const [pwErrors, setPwErrors] = useState({});
   const set = (k) => (e) => {
     setForm((f) => ({ ...f, [k]: e.target.value }));
     setErrors((x) => ({ ...x, [k]: undefined }));
@@ -45,6 +50,11 @@ export default function AccountSetup({ ticket, email, onDone, onExpired }) {
     if (!form.first_name.trim()) local.first_name = 'Enter your first name.';
     if (!form.last_name.trim()) local.last_name = 'Enter your last name.';
     if (Object.keys(local).length) { setErrors(local); return; }
+    if (wantsPw && !passwordLooksValid(pw.password, pw.confirm)) {
+      setPwErrors({ password: 'Make a password that meets every rule below, or untick the box.' });
+      return;
+    }
+    setPwErrors({});
     const ok = await confirm({
       title: 'Finish setting up?',
       description: `Your account will be set up as ${role === 'Staff' ? 'a Social Worker' : 'a Psychologist'}. You cannot change this yourself afterwards; ask the ISA if it is wrong.`,
@@ -56,12 +66,16 @@ export default function AccountSetup({ ticket, email, onDone, onExpired }) {
       const data = await finishSetup({
         setup_ticket: ticket, role, ...Object.fromEntries(
           Object.entries(form).map(([k, v]) => [k, typeof v === 'string' ? v.trim() : v])),
+        ...(wantsPw ? { password: pw.password, password_confirm: pw.confirm } : {}),
       });
       onDone(data);
     } catch (err) {
       const body = err.response?.data;
       // Field messages go beside their fields; anything else reads at the top.
       if (body && typeof body === 'object' && !body.detail) {
+        const one = (v) => (Array.isArray(v) ? String(v[0]) : v ? String(v) : undefined);
+        const pwFields = { password: one(body.password), confirm: one(body.password_confirm) };
+        if (pwFields.password || pwFields.confirm) { setPwErrors(pwFields); setBusy(false); return; }
         const fields = {};
         for (const k of Object.keys(form)) {
           const v = body[k];
@@ -139,6 +153,24 @@ export default function AccountSetup({ ticket, email, onDone, onExpired }) {
         <Input type="tel" value={form.phone} onChange={set('phone')} placeholder="09171234567"
                autoComplete="tel" leading={<Icon name="phone" size={16} />} />
       </FormField>
+      <div className="racco-signin-optional">
+        <label className="racco-signin-check">
+          <input type="checkbox" checked={wantsPw}
+                 onChange={(e) => { setWantsPw(e.target.checked); setPwErrors({}); }}
+                 />
+          <span>Also make a password? (optional)
+            <small>With a password you can sign in without waiting for a code. You can also do this later on My Profile.</small>
+          </span>
+        </label>
+        {wantsPw && (
+          <div style={{ marginTop: 10 }}>
+            <PasswordFields password={pw.password} confirm={pw.confirm} disabled={busy}
+                            onPassword={(v) => { setPw((x) => ({ ...x, password: v })); setPwErrors({}); }}
+                            onConfirm={(v) => { setPw((x) => ({ ...x, confirm: v })); setPwErrors({}); }}
+                            errors={pwErrors} />
+          </div>
+        )}
+      </div>
       {isPsy && (
         <Alert tone="info" icon={<Icon name="shield-check" size={18} />}>
           You can sign in and work straight away. Social workers can send you cases

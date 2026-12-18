@@ -696,6 +696,40 @@ no password, no approval queue for new people.** The flow:
   "Administrator? Sign in with password". `Signup.jsx` is gone.
   `accounts/tests/test_one_door.py`.
 
+- **A password is optional, made inside NACC SYS** (owner, 18 Dec 2026; design
+  `docs/superpowers/specs/2026-12-18-password-or-code-sign-in-design.md`,
+  `accounts/password_views.py`, `accounts/tests/test_password_option.py`). The
+  emailed code always works (not for the Administrator); a password is a second
+  door for someone who cannot or does not want to use it. Made at set-up
+  (`auth/setup/` takes optional `password` + `password_confirm`, judged by
+  `validate_password(password, user)` after the names are on the account, errors
+  `{"password": [...]}`, set before the session is minted) or later from My
+  Profile. **`code/verify/` adds `password_ticket`** to an ACTIVE non-admin
+  answer: `TimestampSigner(salt="accounts.password")` over `<id>:<session auth
+  hash>`, 15 minutes, good for `POST /api/auth/me/password/` only, dead once the
+  hash moves, never issued for an Administrator (`read_password_ticket`). The
+  routes, own account only, no id: `GET auth/me/password/` -> `{has_password,
+  can_remove, needs}`; `POST auth/me/password/code/` mails an `EmailCode`
+  purpose `password` (400 for the ISA; accounts 0028, choices only);
+  `POST auth/me/password/ {new_password, confirm, current_password | ticket |
+  code}` (with a usable password: current or ticket; without: ticket or code;
+  the new password is judged BEFORE the proof so a weak one does not burn a
+  code; a wrong current password or code counts in the sign-in lockout);
+  `DELETE auth/me/password/ {current_password}` (400 for the ISA, who always
+  signs in with a password; clears `must_change_password`). **Every write
+  answers `{access, refresh, user}`**: the hash change ends every session, this
+  tab's included. Each write is one SECURITY line of `ActivityLog.kind`
+  `password` (no migration, no choices), worded by kind in the ISA's security
+  log ("<name> made a password / changed their password / removed their
+  password"), and one notice email to the account's own address after commit
+  (`children.notifications.send_password_notice`: no child, no password, no
+  link, the usual safety line, "Not you? Tell the ISA.", not switchable off).
+  **The password door matches Gmail spellings now**: `LoginSerializer.validate`
+  resolves what was typed through `gmail.email_key()` to the stored address, and
+  `LoginView` keys its lock by that key, so both doors share one lock per inbox.
+  A SETUP account, a code-only account and a wrong password all answer the same
+  401.
+
 - **One account per inbox** (`accounts/gmail.py`, `User.email_key`, unique).
   `j.doe@gmail.com`, `jdoe@gmail.com`, `jdoe+x@googlemail.com` are one account:
   the key drops dots and a `+tag` and folds googlemail.com. The account stores
@@ -767,9 +801,9 @@ no password, no approval queue for new people.** The flow:
   two request doors, or `manage.py prune_signups [--dry-run]`).
 - **Failures count once, for both doors**: `lockout_log.register_sign_in_failure`
   is what `LoginView` and the code door both call, so the lockout line is written
-  the one way the console recognises. The code door keys by the normalised
-  address; the password door by the typed one, lowercased, so two spellings of
-  one Gmail address share a lock only within a door. The sign-up and set-up lines carry
+  the one way the console recognises. Both doors key the lock by the normalised
+  address (`gmail.email_key`), so two spellings of one Gmail address share one
+  lock across the code door and the password door (since 18 Dec 2026). The sign-up and set-up lines carry
   `ActivityLog.kind` `self_signup` and are worded by kind, never by their words;
   they are a bulk kind in the ISA's security log (newest five, the rest counted).
 - **The access-request queue is gone** (owner, 16 Dec 2026; design
@@ -879,6 +913,12 @@ screen with no tabs.
   (a code door that skipped a role in `EVERY_ROLE` would strand it now that the
   Google button is off the screens); `SIGNS_IN_WITH_GOOGLE` is still the list
   for the old Google endpoints.
+  **A password is the optional second door** (18 Dec 2026): the sign-in page is
+  one card, Email + Password + "Email me a code instead". Anyone may make one
+  at set-up or from My Profile (`/api/auth/me/password/`, the code-verify
+  `password_ticket`, "Forgot password?" = code, then a new password with the
+  ticket); the password door matches Gmail spellings and shares the code door's
+  lock. See "Getting an account" for the routes and rules.
 - **The ISA has a way back: the server reset key** (owner, 16 Dec 2026; design
   `docs/superpowers/specs/2026-12-16-isa-recovery-and-officer-emails-design.md`,
   `accounts/isa_recovery.py`). `ISA_RECOVERY_PASSWORD` (12+ characters) is

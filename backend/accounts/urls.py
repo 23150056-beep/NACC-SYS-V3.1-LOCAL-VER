@@ -5,6 +5,7 @@ from accounts.casework import CaseworkOverviewView, SocialWorkersView
 from accounts.code_views import (
     CodeRequestView, CodeVerifyView, SetupView, SignupConfirmView, SignupStartView,
 )
+from accounts.password_views import MyPasswordCodeView, MyPasswordView
 from accounts.token_auth import PasswordBoundTokenRefreshView
 from accounts.views import (
     LoginView, MeView, ChangePasswordView, UserViewSet, RoleListView, PsychologistListView,
@@ -42,6 +43,10 @@ urlpatterns = [
     path("auth/me/profile/", MyProfileView.as_view(), name="my-profile"),
     # Your own mobile number and its verification. No id, same rule.
     path("auth/me/phone/", MyPhoneView.as_view(), name="my-phone"),
+    # Make, change or remove your own password; the code that confirms it.
+    path("auth/me/password/", MyPasswordView.as_view(), name="my-password"),
+    path("auth/me/password/code/", MyPasswordCodeView.as_view(),
+         name="my-password-code"),
     # Which emails you get - one switch each. No id, same rule.
     path("auth/me/email-notifications/", MyEmailNotificationsView.as_view(),
          name="my-email-notifications"),

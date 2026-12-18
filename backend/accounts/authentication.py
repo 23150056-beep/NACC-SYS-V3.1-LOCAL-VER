@@ -13,6 +13,7 @@ from accounts.token_claims import CLAIM, STALE, matches, refuse_unknown_role
 _ALLOWED_WHILE_MUST_CHANGE_PASSWORD = {
     "/api/auth/change-password/",
     "/api/auth/me/",
+    "/api/auth/me/password/",
     "/api/auth/refresh/",
 }
 

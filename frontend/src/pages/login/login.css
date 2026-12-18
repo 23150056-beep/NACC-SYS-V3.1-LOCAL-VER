@@ -1,0 +1,64 @@
+/* Sign-in, set-up and the "How you sign in" card. Class names are scoped
+ * with racco-signin- / racco-pw- so nothing here leaks into other screens. */
+
+.racco-signin-form,
+.racco-signin-stack { display: flex; flex-direction: column; gap: clamp(9px, 1.6vh, 16px); min-width: 0; }
+
+.racco-signin-row { display: flex; justify-content: flex-end; margin-top: -4px; }
+
+.racco-signin-link {
+  background: none; border: none; padding: 0 4px; cursor: pointer; min-height: 44px;
+  display: inline-flex; align-items: center;
+  font-family: var(--font-sans); font-size: 13px; font-weight: 700; color: var(--blue-600);
+}
+
+.racco-signin-divider {
+  display: flex; align-items: center; gap: 12px; margin: 2px 0;
+  font-size: 12.5px; font-weight: 700; color: var(--text-muted); text-transform: lowercase;
+}
+.racco-signin-divider::before,
+.racco-signin-divider::after { content: ''; flex: 1; height: 1px; background: var(--border); }
+
+.racco-signin-helper { font-size: 13px; line-height: 1.5; color: var(--text-muted); text-align: center; margin: 0; }
+
+.racco-signin-how > button {
+  width: 100%; min-height: 44px; display: flex; align-items: center; justify-content: center; gap: 6px;
+  background: none; border: none; cursor: pointer;
+  font-family: var(--font-sans); font-size: 13px; font-weight: 700; color: var(--blue-600);
+}
+.racco-signin-how ul { margin: 4px 0 0; padding-left: 20px; display: flex; flex-direction: column; gap: 6px;
+  font-size: 13px; line-height: 1.5; color: var(--text-muted); }
+
+/* The Show/Hide eye is a small icon inside the field; give it a 44px target
+ * without making the field taller. */
+.racco-signin-form button[aria-pressed],
+.racco-pw-fields button[aria-pressed],
+.racco-signin-modal button[aria-pressed] {
+  min-width: 44px; min-height: 44px; justify-content: center; margin: -8px -12px -8px 0;
+}
+
+.racco-pw-fields { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.racco-pw-error { font-size: 12px; font-weight: 600; color: var(--red-600); margin-top: -4px; }
+.racco-pw-rules { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.racco-pw-rules li { display: flex; align-items: center; gap: 7px; font-size: 12.5px; color: var(--text-muted); }
+.racco-pw-rules li.is-ok { color: var(--success-700, #15803d); font-weight: 600; }
+
+.racco-signin-optional { border: 1px solid var(--border); border-radius: var(--radius-md); padding: 12px; min-width: 0; }
+.racco-signin-check { display: flex; align-items: flex-start; gap: 10px; min-height: 44px; cursor: pointer;
+  font-size: 14px; font-weight: 700; color: var(--text-strong); }
+.racco-signin-check input { width: 22px; height: 22px; margin: 0; flex: none; }
+.racco-signin-check small { display: block; font-weight: 500; font-size: 12.5px; color: var(--text-muted); margin-top: 2px; }
+
+/* My Profile "How you sign in" */
+.racco-signin-method { display: flex; align-items: flex-start; gap: 12px; flex-wrap: wrap; padding: 12px 0; min-width: 0; }
+.racco-signin-method + .racco-signin-method { border-top: 1px solid var(--divider-row); }
+.racco-signin-method-text { flex: 1 1 200px; min-width: 0; }
+.racco-signin-method-title { font-weight: 700; font-size: 14px; color: var(--text-strong); }
+.racco-signin-method-note { font-size: 12.5px; line-height: 1.5; color: var(--text-muted); margin-top: 2px; }
+.racco-signin-method-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.racco-signin-method-actions .racco-btn { min-height: 44px; }
+.racco-signin-modal { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+
+@media (max-width: 360px) {
+  .racco-signin-method-actions { width: 100%; }
+}

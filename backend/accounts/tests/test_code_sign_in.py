@@ -371,7 +371,7 @@ class CodeVerifyTest(Base):
         self.request_code("staff1234@gmail.com")
         res = self.verify(self.mail.last_code, "staff1234@gmail.com")
         self.assertEqual(res.status_code, 200, res.data)
-        self.assertEqual(set(res.data), {"refresh", "access", "user"})
+        self.assertEqual(set(res.data), {"refresh", "access", "user", "password_ticket"})
         self.assertEqual(res.data["user"]["email"], "staff1234@gmail.com")
         token = RefreshToken(res.data["refresh"])
         self.assertEqual(token["role"], Role.STAFF)
@@ -536,7 +536,7 @@ class SetupTest(Base):
         self.setup(self.ticket_for())
         self.request_code()
         res = self.verify(self.mail.last_code)
-        self.assertEqual(set(res.data), {"refresh", "access", "user"})
+        self.assertEqual(set(res.data), {"refresh", "access", "user", "password_ticket"})
 
     def test_a_ticket_is_good_for_one_set_up(self):
         self.sign_up()

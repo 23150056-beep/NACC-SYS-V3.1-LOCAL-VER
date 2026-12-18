@@ -11,8 +11,11 @@ from activity.models import ActivityLog
 from activity.services import log_activity
 
 
-def register_sign_in_failure(email, ip):
-    """Record one failed attempt; returns what `register_failure` does."""
+def register_sign_in_failure(email, ip, name=None):
+    """Record one failed attempt; returns what `register_failure` does.
+
+    `email` keys the lock; `name`, when given, is what the audit line shows
+    (the address as typed), so the ISA can find the person in Users."""
     locked, retry_after, engaged = register_failure(email, ip)
     # No authenticated actor caused either line — the system locked the
     # account or the address out. log_activity accepts actor=None (logged
@@ -23,7 +26,7 @@ def register_sign_in_failure(email, ip):
         log_activity(
             None, ActivityLog.UPDATED, ActivityLog.SECURITY,
             entity_type="User",
-            entity_label=(f"Login locked for {readable_sign_in_name(email)} "
+            entity_label=(f"Login locked for {readable_sign_in_name(name or email)} "
                           f"after repeated failures"))
     if "address" in engaged:
         # Every sign-in from this address is refused from here on, the

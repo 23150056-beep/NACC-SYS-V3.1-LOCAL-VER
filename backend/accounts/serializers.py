@@ -357,6 +357,20 @@ class LoginSerializer(TokenObtainPairSerializer):
         return stamp(token, user)
 
     def validate(self, attrs):
+        # The password door finds an inbox, not a spelling: jdoe@gmail.com
+        # signs in j.doe@gmail.com, as the code door already does. An address
+        # no account uses is left as typed and fails like any wrong password.
+        typed = attrs.get(self.username_field)
+        key = gmail.email_key(typed)
+        # An account that stores exactly what was typed wins: a row left
+        # without a key by the collision backfill must still sign in as itself.
+        exact = isinstance(typed, str) and User.objects.filter(
+            email__iexact=typed.strip()).exists()
+        if key and not exact:
+            stored = (User.objects.filter(email_key=key)
+                      .values_list("email", flat=True).first())
+            if stored:
+                attrs = {**attrs, self.username_field: stored}
         data = super().validate(attrs)
         # Runs before the user payload is built so the response reflects the
         # cleared flag and the old admin is locked out before this response

@@ -12,6 +12,7 @@ import {
 import { eventText, eventDestination } from '../utils/activity';
 import { exactDate, shortDate, timeAgo } from '../utils/time';
 import api from '../api/client';
+import HowYouSignIn from '../components/auth/HowYouSignIn';
 import {
   getMyPhone, requestPhoneCode, confirmPhoneCode, removeMyPhone,
 } from '../api/sms';
@@ -339,6 +340,8 @@ export default function MyProfile() {
               one has consequences: a verified number starts receiving
               messages, and an unverified one silently receives nothing. The
               state has to be legible at a glance. */}
+          <HowYouSignIn />
+
           <Card padding="20px" eyebrow="Notifications" title="Mobile number">
             {phone === null ? (
               <div style={{ marginTop: 10 }}><Skeleton height={58} radius="var(--radius-md)" /></div>

@@ -97,6 +97,10 @@ class ActivityLog(models.Model):
     # their feeds, the audit trail and the Users drawer leave the copy out.
     # No choices, no migration.
     KIND_HOLDER_COPY = "holder_copy"
+    # Somebody made, changed or removed their OWN password
+    # (accounts/password_views.py). The label opens with their name, so the
+    # console words the line by this kind. No choices, no migration.
+    KIND_PASSWORD = "password"
     kind = models.CharField(max_length=20, blank=True, default="", db_default="")
     created_at = models.DateTimeField(auto_now_add=True)
 

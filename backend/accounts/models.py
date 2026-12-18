@@ -286,7 +286,10 @@ class EmailCode(models.Model):
 
     SIGNUP = "signup"
     SIGNIN = "signin"
-    PURPOSES = [(SIGNUP, "Sign up"), (SIGNIN, "Sign in")]
+    # A signed-in person proving they can read their own inbox before making a
+    # password (accounts/password_views.py).
+    PASSWORD = "password"
+    PURPOSES = [(SIGNUP, "Sign up"), (SIGNIN, "Sign in"), (PASSWORD, "Make a password")]
 
     email_key = models.CharField(max_length=254)
     purpose = models.CharField(max_length=10, choices=PURPOSES)
