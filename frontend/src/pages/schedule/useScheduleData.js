@@ -50,6 +50,14 @@ export default function useScheduleData() {
   ], 'Could not load the calendar. Check your connection and refresh.').then(() => setFirstLoaded(true)),
   [isPsych, range.from, range.to, toast, revalidateChildren]);
   useEffect(() => { load(); }, [load]);
+  // A page left open past midnight: today's list is read again when the day turns.
+  useEffect(() => {
+    let day = todayIso();
+    const tick = () => { const t = todayIso(); if (t !== day) { day = t; load(); } };
+    const id = setInterval(tick, 60000);
+    document.addEventListener('visibilitychange', tick);
+    return () => { clearInterval(id); document.removeEventListener('visibilitychange', tick); };
+  }, [load]);
 
   return {
     user, role, isPsych, appointments, todayAppointments, blocks, children, psychologists, leave,

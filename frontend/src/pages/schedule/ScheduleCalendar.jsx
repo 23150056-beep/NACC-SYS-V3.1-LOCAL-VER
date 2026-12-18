@@ -82,7 +82,7 @@ function CalendarToolbar({ label, date, view, views, onNavigate, onView }) {
 
 export default function ScheduleCalendar({
   appointments, leave, calPsy, isPsych, user, calDate, setCalDate, calView, setCalView,
-  canBook, setSel, setBooking, setError, hiddenStatuses, onlyMine, onOpenDay,
+  canBook, setSel, startBooking, setError, hiddenStatuses, onlyMine, onOpenDay,
 }) {
   /* Who is away on which day, for the calendar. A psychologist's calendar is
      their own, so only their own leave; with one psychologist picked it is
@@ -236,7 +236,7 @@ export default function ScheduleCalendar({
               // Carrying the clicked time through was how somebody landed on
               // 14:20 in a window that closes at noon and only found out on
               // pressing Book.
-              setBooking({
+              startBooking({
                 child: '', psychologist: '',
                 date: format(slot.start, 'yyyy-MM-dd'), time: '',
                 purpose: 'session', duration: SESSION_MINUTES, notes: '',

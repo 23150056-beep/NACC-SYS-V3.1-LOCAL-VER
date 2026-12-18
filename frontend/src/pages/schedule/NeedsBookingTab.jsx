@@ -25,7 +25,7 @@ function FindATime({ row, onPick }) {
   return (
     <>
       <Button size="sm" variant="secondary" aria-expanded={open} aria-controls={regionId} onClick={toggle}
-        iconLeft={<Icon name="clock" size={14} />}>Find a time</Button>
+        data-return-focus={`needs-${row.child_id}`} iconLeft={<Icon name="clock" size={14} />}>Find a time</Button>
       {open && (
         <div id={regionId} role="region" aria-label={`Times for ${row.child_name}`} className="racco-needs-times">
           {st.loading && <p className="racco-panel-empty" role="status">Looking for times…</p>}
@@ -39,7 +39,7 @@ function FindATime({ row, onPick }) {
           {st.slots && st.slots.length > 0 && (
             <div className="racco-needs-slots" role="group" aria-label="Open times">
               {st.slots.slice(0, 3).map((s) => (
-                <Button key={`${s.date}-${s.start}`} size="sm" variant="primary" onClick={() => onPick(row, s)}>
+                <Button key={`${s.date}-${s.start}`} size="sm" variant="primary" data-return-focus={`needs-${row.child_id}`} onClick={() => onPick(row, s)}>
                   {weekdayDate(s.date)}, {clock(s.start)}
                 </Button>
               ))}
@@ -57,7 +57,7 @@ function Name({ row }) {
 
 /* Why a row cannot be booked yet, and where to put it right. */
 function whyNot(r) {
-  if (!r.has_referral) return { text: 'No case referral on file.', to: `/children?upload=1&child=${r.child_id}`, label: 'File the referral' };
+  if (!r.has_referral) return { text: 'No case referral on file.', to: `/reports?upload=1&child=${r.child_id}`, label: 'File the referral' };
   return { text: 'No psychologist yet.', to: `/children?edit=${r.child_id}`, label: 'Ask a psychologist' };
 }
 

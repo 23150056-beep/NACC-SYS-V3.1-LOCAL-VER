@@ -14,8 +14,8 @@ export default function useNeedsBooking({ enabled, active, version }) {
       .then((rows) => { if (mine === seq.current) setState({ rows, error: false }); })
       .catch(() => { if (mine === seq.current) setState((s) => ({ rows: s.rows, error: true })); });
   }, [enabled]);
-  useEffect(() => { refresh(); }, [refresh, version]);
-  useEffect(() => { if (active) refresh(); }, [active, refresh]);
+  // On mount, after a booking (version) and each time the tab is shown.
+  useEffect(() => { refresh(); }, [refresh, version, active]);
   return { ...state, refresh, count: state.rows ? state.rows.filter((r) => r.bookable).length : 0 };
 }
 

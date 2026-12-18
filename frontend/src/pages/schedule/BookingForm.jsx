@@ -18,6 +18,7 @@ import { PURPOSES, SLOT_EMPTY, workingWeekdays } from './scheduleHelpers';
 export default function BookingForm({
   booking, setBooking, error, setError, once, saving, load, setSel, tellIfNoText,
   childList, psychologists, blocks, isPsych, user, inPanel = false,
+  openKey = 0, discardRef = null, returnFocus = null,
 }) {
   const toast = useToast();
   const confirm = useConfirm();
@@ -155,38 +156,45 @@ export default function BookingForm({
     }
   };
 
-  /* Asked before the panel closes with something typed in: a choice of
-     child, day or time, or notes. The psychologist is left out - picking a
-     child fills it in. */
-  const opened = useRef(booking);
-  useEffect(() => {
-    if (!booking) opened.current = null;
-    else if (!opened.current) opened.current = booking;
-  }, [booking]);
-  const dirty = !!booking && !!(booking.time || booking.notes
-    || booking.date !== (opened.current?.date ?? booking.date)
-    || booking.child !== (opened.current?.child ?? booking.child));
+  /* Asked before the panel closes, or is replaced by another opening, with
+     something changed from what it opened with: child, day, time, purpose or
+     notes. The psychologist is left out - picking a child fills it in. The
+     opening values are taken during render, once per opening (`openKey`). */
+  const snap = useRef({ key: null, values: null });
+  if (!booking) snap.current = { key: null, values: null };
+  else if (snap.current.key !== openKey) snap.current = { key: openKey, values: booking };
+  const was = snap.current.values;
+  const dirty = !!booking && !!was && ['child', 'date', 'time', 'purpose', 'notes']
+    .some((k) => (booking[k] ?? '') !== (was[k] ?? ''));
   const headingRef = useRef(null);
-  const closer = useRef(null);
   // The panel is not a dialog, so focus is kept by hand: onto the heading on
-  // open, and back to whatever opened it when the form goes.
+  // each opening, and back to where the person came from when the form goes.
+  useEffect(() => {
+    if (!inPanel || !booking) return;
+    headingRef.current?.focus();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [inPanel, openKey, !!booking]);
   useEffect(() => {
     if (!inPanel || !booking) return undefined;
     const opener = document.activeElement;
-    headingRef.current?.focus();
     return () => {
-      const target = opener && opener.isConnected && opener !== document.body
-        ? opener : document.querySelector('[data-schedule-book]');
+      const marked = returnFocus?.current
+        ? document.querySelector(`[data-return-focus="${returnFocus.current}"]`) : null;
+      const target = marked || (opener && opener.isConnected && opener !== document.body
+        ? opener : document.querySelector('[data-schedule-book]'));
       target?.focus?.();
     };
-    // Once per opening, not on every keystroke.
+    // Once per opening of the panel, not on every keystroke.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [inPanel, !!booking]);
+  const askDiscard = async () => !dirty || !!(await confirm({
+    description: 'Close without saving? What you chose here will be lost.',
+    confirmLabel: 'Yes, close it',
+  }));
+  if (discardRef) discardRef.current = inPanel ? askDiscard : null;
+  const closer = useRef(null);
   const closePanel = async () => {
-    if (dirty && !(await confirm({
-      description: 'Close without saving? What you chose here will be lost.',
-      confirmLabel: 'Yes, close it',
-    }))) return;
+    if (!(await askDiscard())) return;
     setBooking(null);
   };
   closer.current = closePanel;

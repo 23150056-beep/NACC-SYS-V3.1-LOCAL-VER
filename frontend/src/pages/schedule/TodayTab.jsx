@@ -30,7 +30,7 @@ function Row({ a, now, user, role, onPick, askOutcome }) {
   const start = new Date(a.start);
   const end = new Date(start.getTime() + (a.duration_minutes || SESSION_MINUTES) * 60000);
   const purpose = PURPOSES.find((p) => p.v === a.purpose)?.label || a.purpose;
-  const quick = a.status === 'scheduled' && start <= now && !a.name_hidden && canRecordOutcome(a, user, role);
+  const quick = a.status === 'scheduled' && start <= now && canRecordOutcome(a, user, role);
   return (
     <li className="racco-today-row">
       <button type="button" className="racco-btn racco-today-open" onClick={() => onPick(a)}>
@@ -99,7 +99,7 @@ export default function TodayTab({
         </div>
       </div>
       {nextLine && (
-        <div role="status" className="racco-today-next"><Icon name="clock" size={15} />{nextLine}</div>
+        <div className="racco-today-next"><Icon name="clock" size={15} />{nextLine}</div>
       )}
       {away.length > 0 && (
         <div className="racco-today-away">

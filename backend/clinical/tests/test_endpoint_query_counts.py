@@ -300,7 +300,7 @@ class CaseworkDeskQueryCountTest(_World):
 class NeedsBookingQueryCountTest(_World):
     """GET /api/schedule/needs-booking/: the Calendar's list reads the care-gap
     rule once, so the count does not grow with the children."""
-    CEILING = 12
+    EXACT = {"s@x.ph": 11, "o@x.ph": 11, "a@x.ph": 8}
 
     def setUp(self):
         super().setUp()
@@ -322,5 +322,5 @@ class NeedsBookingQueryCountTest(_World):
                                      case_type="Adoption", social_worker=self.staff)
             many, response = self.count(who, url)
             self.assertEqual(few, many, f"grew with the rows for {who.email}")
-            self.assertLessEqual(many, self.CEILING)
+            self.assertEqual(self.EXACT[who.email], many, "the query count moved")
             self.assertGreaterEqual(len(response.data), 3)

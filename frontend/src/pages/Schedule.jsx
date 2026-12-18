@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import api from '../api/client';
 import { useToast } from '../context/ToastContext';
@@ -60,7 +60,6 @@ export default function Schedule() {
   const [combining, setCombining] = useState(false);
   const [sel, setSel] = useState(null);
   const [error, setError] = useState('');
-  const outcome = useOutcomeConfirm({ load, tellIfNoText, onDone: () => setSel(null) });
   const [removing, setRemoving] = useState(null);  // the weekly pattern awaiting confirmation
   const [calPsy, setCalPsy] = useState('');        // '' = everyone
   const [leaveForm, setLeaveForm] = useState(null);
@@ -112,6 +111,7 @@ export default function Schedule() {
   const needs = useNeedsBooking({ enabled: canNeedsBooking, active: needsActive, version: needsVersion });
   // A booking changes both the calendar and who still needs one.
   const loadAll = useCallback(() => { setNeedsVersion((v) => v + 1); return load(); }, [load]);
+  const outcome = useOutcomeConfirm({ load: loadAll, tellIfNoText, onDone: () => setSel(null) });
   const tabs = useMemo(() => [
     ...(wide ? [] : [{ key: 'calendar', label: 'Calendar' }]),
     { key: 'today', label: 'Today' },
@@ -129,6 +129,13 @@ export default function Schedule() {
   }, [linkParams, setLinkParams]);
   // A click on a calendar day shows that day in the Today tab.
   const openDay = useCallback((date) => { setDay(date); setPanel('today', { keepDay: true }); }, [setPanel]);
+  // A day picked in the calendar belongs to the month it was picked in.
+  const dayRef = useRef(null);
+  dayRef.current = day;
+  useEffect(() => {
+    const d = dayRef.current;
+    if (d && (d.getFullYear() !== calDate.getFullYear() || d.getMonth() !== calDate.getMonth())) setDay(null);
+  }, [calDate]);
   const calPsyName = psychologists.find((p) => String(p.id) === String(calPsy))?.name
     || blocks.find((b) => String(b.psychologist) === String(calPsy))?.psychologist_name
     || leave.find((l) => String(l.psychologist) === String(calPsy))?.psychologist_name || '';
@@ -149,11 +156,26 @@ export default function Schedule() {
     /* eslint-disable-next-line */
   }, []);
 
+  /* Every way of opening the booking form goes through here. With the form
+     already open beside the calendar there is no scrim, so a second opener
+     asks first when something was typed (the form says whether it was). Each
+     opening bumps `openKey`, which moves focus to the form's heading and
+     tells the form what "unchanged" means. `returnFocus` names the control
+     the person came from, so closing puts focus back on it. */
+  const [openKey, setOpenKey] = useState(0);
+  const discard = useRef(null);
+  const returnFocus = useRef('');
+  const startBooking = async (next) => {
+    if (booking && discard.current && !(await discard.current())) return;
+    returnFocus.current = document.activeElement?.closest?.('[data-return-focus]')?.dataset.returnFocus || '';
+    setOpenKey((k) => k + 1);
+    setBooking(next);
+  };
   const openBooking = (childId = '', preset = {}) => {
     setError('');
     // No default day or time: the month is shown and somebody picks. A prefilled 09:00 was the reason everybody booked
     // 09:00 and the second one was refused.
-    setBooking({
+    return startBooking({
       child: childId ? String(childId) : '', psychologist: '',
       date: '', time: '', purpose: 'session', duration: SESSION_MINUTES, notes: '',
       ...preset,
@@ -212,7 +234,7 @@ export default function Schedule() {
     const day = /^\d{4}-\d{2}-\d{2}/.test(appt.start || '')
       ? appt.start.slice(0, 10)
       : `${at.getFullYear()}-${pad(at.getMonth() + 1)}-${pad(at.getDate())}`;
-    setBooking({
+    startBooking({
       id: appt.id,
       // Moving keeps the child, so it is shown the way the calendar shows it
       // rather than as a pick from the named list.
@@ -310,6 +332,7 @@ export default function Schedule() {
   const bookingForm = (inPanel) => (
     <BookingForm
       booking={booking} setBooking={setBooking} error={error} setError={setError} inPanel={inPanel}
+      openKey={openKey} discardRef={discard} returnFocus={returnFocus}
       once={once} saving={saving} load={loadAll} setSel={setSel} tellIfNoText={tellIfNoText}
       childList={children} psychologists={psychologists} blocks={blocks} isPsych={isPsych} user={user}
     />
@@ -345,7 +368,7 @@ export default function Schedule() {
       />
     )
   ) : null;
-  const strip = <PanelTabs tabs={tabs} active={activePanel} onSelect={(k) => setPanel(k)} idBase="racco-sched" />;
+  const strip = <PanelTabs tabs={tabs} active={activePanel} onSelect={(k) => setPanel(k)} idBase="racco-sched" hasPanel={wide || activePanel !== 'calendar'} />;
   const showCalendar = wide || activePanel === 'calendar';
 
   return (
@@ -363,7 +386,7 @@ export default function Schedule() {
           <ScheduleCalendar
             appointments={appointments} leave={leave} calPsy={calPsy} isPsych={isPsych} user={user}
             calDate={calDate} setCalDate={setCalDate} calView={calView} setCalView={setCalView}
-            canBook={canBook} setSel={setSel} setBooking={setBooking} setError={setError}
+            canBook={canBook} setSel={setSel} startBooking={startBooking} setError={setError}
             hiddenStatuses={hiddenStatuses} onlyMine={onlyMine} onOpenDay={openDay}
           />
         )}
