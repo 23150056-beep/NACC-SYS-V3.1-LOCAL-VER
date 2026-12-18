@@ -551,8 +551,8 @@ availability window never does either. Those sessions were agreed with
 somebody; both screens report the count and change nothing.
 
 **The redesign, phase 1** (owner, 18 Dec 2026; design
-`docs/superpowers/specs/2026-12-18-calendar-booking-redesign-design.md`, phase
-3 still to build). Frontend only. `Schedule.jsx` is now the composition and
+`docs/superpowers/specs/2026-12-18-calendar-booking-redesign-design.md`, all
+three phases built). Frontend only. `Schedule.jsx` is now the composition and
 shared state; the parts live in `pages/schedule/` (`useScheduleData`,
 `ScheduleToolbar`, `ScheduleCalendar`, `BookingForm`, `AvailabilityForm`,
 `LeaveForm`, `AppointmentCard`, `AvailabilityPanel`, `DayList`, `AwayBanner`,
@@ -624,6 +624,39 @@ design note). `DayList` is gone; the day click opens that day in Today.
   opener, else `[data-schedule-book]`. A psychologist not in `/psychologists/`
   (unverified) shows as "<name> (not offered for booking)" rather than a blank
   select. The refusal sits in an always-mounted `role="alert"` wrapper.
+
+**Phase 3: shading, who is free, drag, live refresh** (owner, 18 Dec 2026;
+"Phase 3 decisions" in the design note). No backend change.
+- **Shading** (`useMonthShading.js`): Month view only, and only when ONE
+  psychologist is shown (their own calendar, the filter, `?psy=`). One
+  `/availability/month/` per (psychologist, month) with NO child - `Diary`
+  treats no child as referral-ok, pinned by
+  `test_with_no_child_every_day_matches_the_slot_endpoint`. Cells say "N open"
+  / "Full" / "Away" / "Day off" (the word is `aria-hidden`; it is in the day
+  button's name after the visible text), past days nothing, a legend below.
+  Months before this one or past 12 ahead are never asked (a 400 each).
+  `loadAll` invalidates it; a failed refetch shows nothing rather than the old
+  picture.
+- **Who is free** (`WhoIsFree.jsx`, Availability tab, `KEEPS_RECORDS`): one
+  `/availability/psychologists/` with no child or day, open first, "Next open:
+  <day>" or the server's label, "(not offered for booking)" for anyone missing
+  from `/psychologists/`; a row sets `?psy=`. Non-open rows are a dashed
+  border, never dimmed text (opacity failed axe contrast).
+- **Drag** (`useDragMove.js`, react-big-calendar's own dragAndDrop addon):
+  Week and Day only, no resize. `canDragReschedule` = the card's
+  `canReschedule` (one helper for both) plus a future start. A drop asks,
+  PATCHes `start` with the stored `duration_minutes`, and moves nothing on
+  screen before the 200; a refusal is the server's sentence in a toast. The
+  card's Reschedule stays the keyboard path.
+- **Live refresh** (`useLiveRefresh.js`): every 60 s while visible and on
+  becoming visible, a quiet re-read (no toasts, no alert lines) of the range,
+  today, leave, availability, the shading and Needs booking when its tab is
+  open. Paused until the first load lands and while the booking form, a
+  drawer, the card, an outcome question, any `useConfirm` dialog
+  (`confirmIsOpen()`) or a drag is open. "Updated N min ago" in the toolbar,
+  not a live region. `window.__RACCO_LIVE_REFRESH_MS` shortens it for a
+  browser test. Week scroll is kept (a Playwright click on an off-screen
+  event scrolls the grid itself; click a visible one when checking).
 
 **The calendar screen** (`pages/Schedule.jsx`, tested in a browser as a SW, a
 psychologist and the ISA on 2 Oct 2026):
