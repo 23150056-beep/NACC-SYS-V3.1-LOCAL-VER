@@ -511,7 +511,15 @@ class MonthEquivalenceTest(MonthBase):
         for day in month.data["days"]:
             single = self.client.get("/api/availability/slots/", {
                 "psychologist": self.psy.id, "date": day["date"]})
+            self.assertEqual(200, single.status_code, day["date"])
             self.assertEqual(single.data["slots"], day["slots"], day["date"])
+        # The child's own clash (busy with the other psychologist on Dec 16 at
+        # 10:00) is left out when no child is named, and present when one is.
+        with_child = self.client.get("/api/availability/month/", {
+            "month": "2026-12", "psychologist": self.psy.id, "child": self.child.id})
+        mine = {d["date"]: d["slots"] for d in month.data["days"]}
+        theirs = {d["date"]: d["slots"] for d in with_child.data["days"]}
+        self.assertNotEqual(mine["2026-12-16"], theirs["2026-12-16"])
         states = {d["state"] for d in month.data["days"]}
         self.assertEqual({"open", "full", "leave", "off"}, states)
 

@@ -37,16 +37,13 @@ export default function useDragMove({ load, tellIfNoText }) {
     setDragging(true);
     stop.current?.();
     const end = () => setTimeout(release, 0);
-    const keys = (e) => { if (e.key === 'Escape') end(); };
     document.addEventListener('pointerup', end, true);
     document.addEventListener('mouseup', end, true);
     document.addEventListener('touchend', end, true);
-    document.addEventListener('keydown', keys, true);
     stop.current = () => {
       document.removeEventListener('pointerup', end, true);
       document.removeEventListener('mouseup', end, true);
       document.removeEventListener('touchend', end, true);
-      document.removeEventListener('keydown', keys, true);
     };
   }, [release]);
   useEffect(() => () => stop.current?.(), []);

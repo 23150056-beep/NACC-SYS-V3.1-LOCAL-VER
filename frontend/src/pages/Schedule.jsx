@@ -127,13 +127,13 @@ export default function Schedule() {
      are all somebody mid-task, so those ticks are skipped. */
   const liveRefresh = () => {
     invalidateShading();
-    return Promise.all([load({ quiet: true }), needsActive ? needs.refresh() : null]);
+    return Promise.all([load({ quiet: true }), needsActive ? needs.refresh({ quiet: true }) : null]);
   };
   const liveWords = useLiveRefresh({
     refresh: liveRefresh,
     updatedAt,
     paused: () => !!(booking || blockForm || leaveForm || removing || removingLeave || sel || saving
-      || confirmIsOpen() || drag.dragging),
+      || confirmIsOpen() || drag.dragging || outcome.open || !firstLoaded),
   });
   const outcome = useOutcomeConfirm({ load: loadAll, tellIfNoText, onDone: () => setSel(null) });
   const tabs = useMemo(() => [
@@ -385,7 +385,7 @@ export default function Schedule() {
       />
     ) : (
       <>
-      {canNeedsBooking && <WhoIsFree onPick={setOpenPsy} version={needsVersion} />}
+      {canNeedsBooking && <WhoIsFree onPick={setOpenPsy} version={needsVersion} offered={psychologists} />}
       <AvailabilityPanel
         blocks={blocks} leave={leave} psychologists={psychologists} user={user} isPsych={isPsych} role={role} combining={combining}
         openCreateBlock={openCreateBlock} combineDay={combineDay} setOpenPsy={setOpenPsy} openEditBlock={openEditBlock}

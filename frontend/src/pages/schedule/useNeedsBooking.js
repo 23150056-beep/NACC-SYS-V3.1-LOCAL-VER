@@ -7,12 +7,12 @@ import { getNeedsBooking } from '../../api/schedule';
 export default function useNeedsBooking({ enabled, active, version }) {
   const [state, setState] = useState({ rows: null, error: false });
   const seq = useRef(0);
-  const refresh = useCallback(() => {
+  const refresh = useCallback(({ quiet = false } = {}) => {
     if (!enabled) return Promise.resolve();
     const mine = ++seq.current;
     return getNeedsBooking()
       .then((rows) => { if (mine === seq.current) setState({ rows, error: false }); })
-      .catch(() => { if (mine === seq.current) setState((s) => ({ rows: s.rows, error: true })); });
+      .catch(() => { if (mine === seq.current && !quiet) setState((s) => ({ rows: s.rows, error: true })); });
   }, [enabled]);
   // On mount, after a booking (version) and each time the tab is shown.
   useEffect(() => { refresh(); }, [refresh, version, active]);

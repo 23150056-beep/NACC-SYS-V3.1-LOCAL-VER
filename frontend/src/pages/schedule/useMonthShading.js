@@ -10,12 +10,14 @@ export function monthsOnScreen(date) {
   // The server refuses a month already over, so it is not asked.
   const now = new Date();
   const thisMonth = monthKey(now.getFullYear(), now.getMonth());
+  const last = new Date(now.getFullYear(), now.getMonth() + 12, 1);
+  const lastMonth = monthKey(last.getFullYear(), last.getMonth());
   const y = date.getFullYear();
   const m = date.getMonth();
   return [-1, 0, 1].map((n) => {
     const d = new Date(y, m + n, 1);
     return monthKey(d.getFullYear(), d.getMonth());
-  }).filter((k) => k >= thisMonth);
+  }).filter((k) => k >= thisMonth && k <= lastMonth);
 }
 
 /* Open / full / away / day off for each day of the months on screen, for ONE
@@ -64,6 +66,7 @@ export default function useMonthShading({ psychologist, date, enabled }) {
         })
         .catch(() => {
           if (mine !== generation.current) return;
+          stale.current.delete(key);
           cache.current.set(key, null);
         });
     });

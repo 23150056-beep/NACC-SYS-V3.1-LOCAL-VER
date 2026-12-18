@@ -59,7 +59,7 @@ export default function useScheduleData() {
       !isPsych && (() => api.get('/psychologists/').then(keep(setPsychologists))),
     ], 'Could not load the calendar. Check your connection and refresh.').then((results) => {
       if (mine === seq.current) {
-        if (!quiet) setFirstLoaded(true);
+        setFirstLoaded(true);
         if (results.every((r) => r.status === 'fulfilled')) setUpdatedAt(Date.now());
       }
       return results;

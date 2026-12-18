@@ -17,7 +17,7 @@ function writtenDay(iso) {
    The rows come in the server's order. A row is a button that narrows the
    calendar to that person. A failed read says so and offers Try again; nobody
    is greyed on a guess. */
-export default function WhoIsFree({ onPick, version = 0 }) {
+export default function WhoIsFree({ onPick, version = 0, offered = null }) {
   const [state, setState] = useState({ rows: null, error: false });
   const seq = useRef(0);
   const load = useCallback(() => {
@@ -28,7 +28,11 @@ export default function WhoIsFree({ onPick, version = 0 }) {
   }, []);
   useEffect(() => { load(); return () => { seq.current += 1; }; }, [load, version]);
 
-  const { rows, error } = state;
+  const { error } = state;
+  // Open first (stable), then the rest; a person the page does not offer for
+  // booking (not in /psychologists/) is named as such.
+  const rows = state.rows && [...state.rows].sort((a, b) => (b.state === 'open') - (a.state === 'open'));
+  const notOffered = (p) => !!offered && !offered.some((o) => String(o.id) === String(p.id));
   return (
     <section aria-label="Who is free" style={{ marginBottom: 14 }}>
       <div className="racco-eyebrow" style={{ fontSize: 10, marginBottom: 8 }}>Who is free</div>
@@ -46,11 +50,11 @@ export default function WhoIsFree({ onPick, version = 0 }) {
             <button
               key={p.id} type="button" className="racco-btn"
               onClick={() => onPick({ id: p.id, name: p.name })}
-              style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '8px 12px', borderRadius: 'var(--radius-lg)', border: '1px solid var(--border)', background: 'var(--surface)', cursor: 'pointer', font: 'inherit', textAlign: 'left', width: '100%' }}
+              style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '8px 12px', borderRadius: 'var(--radius-lg)', border: '1px solid var(--border)', background: 'var(--surface)', cursor: 'pointer', font: 'inherit', textAlign: 'left', width: '100%', opacity: p.state === 'open' ? 1 : 0.7 }}
             >
               <UserAvatar userId={p.id} name={p.name} tone="brand" size="sm" />
               <span style={{ flex: 1, minWidth: 0 }}>
-                <span style={{ display: 'block', fontWeight: 700, fontSize: 13.5, color: 'var(--text-strong)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{p.name}</span>
+                <span style={{ display: 'block', fontWeight: 700, fontSize: 13.5, color: 'var(--text-strong)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{p.name}{notOffered(p) ? ' (not offered for booking)' : ''}</span>
                 <span style={{ display: 'block', fontSize: 12, color: 'var(--text-muted)' }}>
                   {p.state === 'open' && p.next_open ? `Next open: ${writtenDay(p.next_open)}` : (p.label || 'Not open for booking')}
                 </span>

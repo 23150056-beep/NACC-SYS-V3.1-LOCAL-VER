@@ -186,7 +186,7 @@ export default function ScheduleCalendar({
               ) : <span>{label}</span>}
           </div>
           {word && (
-            <div className={`racco-shade-word racco-shade-word-${shade.state}`} title={`${word.full}, ${format(date, 'EEEE, MMMM d')}`}>
+            <div aria-hidden="true" className={`racco-shade-word racco-shade-word-${shade.state}`} title={`${word.full}, ${format(date, 'EEEE, MMMM d')}`}>
               <span className="racco-shade-long">{word.full}</span>
               <span className="racco-shade-short" aria-hidden="true">{word.short}</span>
             </div>
@@ -295,7 +295,6 @@ export default function ScheduleCalendar({
             <>
               <span><span aria-hidden="true" className="racco-shade-swatch racco-shade-open" />Green: times open</span>
               <span><span aria-hidden="true" className="racco-shade-swatch racco-shade-full" />Red: full</span>
-              <span><span aria-hidden="true" className="racco-shade-swatch racco-shade-leave" />Amber: away</span>
               <span><span aria-hidden="true" className="racco-shade-swatch racco-shade-off" />Grey: day off</span>
               <span>Each day also says which.</span>
             </>

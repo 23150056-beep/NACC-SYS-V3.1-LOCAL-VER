@@ -66,5 +66,5 @@ export default function useOutcomeConfirm({ load, tellIfNoText, onDone }) {
     );
   })();
 
-  return { ask: (appointment, action) => setConfirmStatus({ appointment, action }), dialog };
+  return { ask: (appointment, action) => setConfirmStatus({ appointment, action }), dialog, open: !!confirmStatus };
 }
