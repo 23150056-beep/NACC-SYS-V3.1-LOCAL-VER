@@ -1,6 +1,7 @@
 import api from '../../api/client';
 import { useToast } from '../../context/ToastContext';
 import { useConfirm } from '../../context/ConfirmContext';
+import { weekdayDate } from '../../utils/time';
 import { firstError } from '../../utils/errors';
 import { Alert, Button, Drawer, FormField, Icon, Input } from '../../ui';
 
@@ -11,16 +12,17 @@ export default function LeaveForm({
   const confirm = useConfirm();
   const saveLeave = (e) => {
     e.preventDefault();
+    if (saving) return undefined;
     return once(() => saveLeaveNow());
   };
   const saveLeaveNow = async () => {
     setError('');
-    if (!leaveForm.starts_on || !leaveForm.ends_on) { setError('Pick both dates.'); return; }
+    if (!leaveForm.starts_on || !leaveForm.ends_on) { setError('Pick both dates.'); toast.info('Pick both dates.'); return; }
     if (!(await confirm({
       description: 'Nothing can be booked or moved onto these days once the leave is recorded. '
         + 'Sessions already booked inside it are not cancelled.',
       confirmLabel: 'Yes, record the leave',
-      details: [['From', leaveForm.starts_on], ['To', leaveForm.ends_on], ['Reason', leaveForm.reason]],
+      details: [['From', weekdayDate(leaveForm.starts_on)], ['To', weekdayDate(leaveForm.ends_on)], ['Reason', leaveForm.reason]],
     }))) return;
     try {
       await api.post('/unavailability/', {
@@ -42,7 +44,7 @@ export default function LeaveForm({
           title="Record leave"
           onClose={() => setLeaveForm(null)}
           footer={(
-            <Button type="submit" variant="primary" fullWidth disabled={saving} iconLeft={<Icon name="plane" size={16} />}>
+            <Button type="submit" variant="primary" fullWidth aria-disabled={saving} iconLeft={<Icon name="plane" size={16} />}>
               Record it
             </Button>
           )}

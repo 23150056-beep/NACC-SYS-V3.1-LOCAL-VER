@@ -3,7 +3,7 @@ import { format, parse } from 'date-fns';
 import api from '../../api/client';
 import { useToast } from '../../context/ToastContext';
 import { useConfirm } from '../../context/ConfirmContext';
-import { clock } from '../../utils/time';
+import { clock, weekdayDate } from '../../utils/time';
 import { SESSION_MINUTES } from '../../utils/child';
 import { firstError } from '../../utils/errors';
 import { Alert, Button, Drawer, FormField, Icon, Input, Select } from '../../ui';
@@ -101,8 +101,18 @@ export default function BookingForm({
   }, [error, booking]);
   useEffect(() => { if (!booking) setDroppedDay(''); }, [booking]);
 
+  // What is still missing, in words. The button stays focusable and says it
+  // here, in a toast, when pressed; it used to be `disabled` and said nothing.
+  const missing = !booking ? ''
+    : !booking.child ? 'Choose a child'
+      : (!isPsych && !booking.psychologist) ? 'Choose a psychologist'
+        : !booking.date ? 'Choose a day'
+          : !dayInfo ? 'Checking that day…'
+            : !booking.time ? 'Choose a time' : '';
   const book = (e) => {
     e.preventDefault();
+    if (saving) return undefined;
+    if (missing) { toast.info(missing); return undefined; }
     return once(() => bookIt());
   };
   const bookIt = async () => {
@@ -120,7 +130,7 @@ export default function BookingForm({
         ? `This moves ${who || 'the child'}'s appointment to the new time.`
         : `This books an appointment for ${who || 'the child'}.`,
       confirmLabel: booking.id ? 'Yes, move it' : 'Yes, book it',
-      details: [['Child', who], ['Date', booking.date], ['Time', clock(booking.time)],
+      details: [['Child', who], ['Date', weekdayDate(booking.date)], ['Time', clock(booking.time)],
         ['Purpose', PURPOSES.find((p) => p.v === booking.purpose)?.label]],
     }))) return;
     try {
@@ -154,12 +164,8 @@ export default function BookingForm({
             // Says what is still missing rather than sitting there grey.
             <Button
               type="submit" variant="primary" fullWidth
-              disabled={saving || !booking.child || !booking.date || !booking.time || !dayInfo || (!isPsych && !booking.psychologist)}
-              title={!booking.child ? 'Choose a child'
-                : (!isPsych && !booking.psychologist) ? 'Choose a psychologist'
-                  : !booking.date ? 'Choose a day'
-                    : !dayInfo ? 'Checking that day…'
-                      : !booking.time ? 'Choose a time' : booking.id ? 'Move it' : 'Book it'}
+              aria-disabled={saving || !!missing}
+              title={missing || (booking.id ? 'Move it' : 'Book it')}
               iconLeft={<Icon name="calendar" size={16} />}
             >
               {booking.time ? `${booking.id ? 'Move to' : 'Book'} ${clock(booking.time)}` : (booking.id ? 'Move' : 'Book')}

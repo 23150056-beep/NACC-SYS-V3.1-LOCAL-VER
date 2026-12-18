@@ -1,7 +1,7 @@
 import api from '../../api/client';
 import { useToast } from '../../context/ToastContext';
 import { useConfirm } from '../../context/ConfirmContext';
-import { clockRange } from '../../utils/time';
+import { clockRange, weekdayDate } from '../../utils/time';
 import { firstError } from '../../utils/errors';
 import { Alert, Button, Drawer, FormField, Icon, Input, Select, TimeInput } from '../../ui';
 import {
@@ -77,8 +77,11 @@ export default function AvailabilityForm({
     holderOfDate(forPsychologist(blocks, isPsych ? user?.id : f.psychologist), date)));
   const touch = (patch) => setBlockForm((f) => ({ ...f, ...patch, touched: true }));
 
+  const needsPsychologist = !!blockForm && !isPsych && !blockForm.id && !blockForm.psychologist;
   const saveBlock = (e) => {
     e.preventDefault();
+    if (saving) return undefined;
+    if (needsPsychologist) { toast.info('Choose a psychologist'); return undefined; }
     return once(() => saveBlockNow());
   };
   const saveBlockNow = async () => {
@@ -134,7 +137,7 @@ export default function AvailabilityForm({
         removed.length ? ['Removed', removed.map((wd) => `${WEEKDAYS[wd]}s`).join(', ')] : null,
         blockForm.id ? ['Hours', clockRange(blockForm.start_time, blockForm.end_time)] : null,
         ['Sessions that day', String(base.capacity)],
-        ['Date', blockForm.mode === 'date' ? blockForm.date : null],
+        ['Date', blockForm.mode === 'date' ? weekdayDate(blockForm.date) : null],
       ].filter(Boolean),
     }))) return;
     let outside = 0;
@@ -199,7 +202,8 @@ export default function AvailabilityForm({
           onClose={() => setBlockForm(null)}
           footer={(
             <Button type="submit" variant="primary" fullWidth
-              disabled={saving || (!isPsych && !blockForm.id && !blockForm.psychologist)}
+              aria-disabled={saving || needsPsychologist}
+              title={needsPsychologist ? 'Choose a psychologist' : undefined}
               iconLeft={<Icon name="save" size={16} />}>
               {editingBlock ? 'Save Changes' : 'Save Availability'}
             </Button>

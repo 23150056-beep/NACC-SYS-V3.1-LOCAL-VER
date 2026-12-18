@@ -1214,3 +1214,6 @@ input::-ms-clear {
    on a narrow card. */
 .racco-pa-track-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px 14px; }
 @media (max-width: 519px) { .racco-pa-track-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+/* A button that is blocked but still focusable (aria-disabled) looks blocked. */
+.racco-btn[aria-disabled="true"] { opacity: 0.5 !important; cursor: not-allowed !important; }

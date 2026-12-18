@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import api from '../api/client';
 import { useToast } from '../context/ToastContext';
@@ -53,7 +53,6 @@ export default function Schedule() {
   const [combining, setCombining] = useState(false);
   const [sel, setSel] = useState(null);
   const [error, setError] = useState('');
-  const [openPsy, setOpenPsy] = useState(null); // { id, name } — full-page availability view (admin/staff)
   const [removing, setRemoving] = useState(null);  // the weekly pattern awaiting confirmation
   const [calPsy, setCalPsy] = useState('');        // '' = everyone
   const [leaveForm, setLeaveForm] = useState(null);
@@ -69,6 +68,27 @@ export default function Schedule() {
   const canFilterMine = HOLDS_RECORDS.includes(role);
   const [wantAppt, setWantAppt] = useState(null);   // an appointment a link asked for
   const [linkParams, setLinkParams] = useSearchParams();
+
+  /* The psychologist whose availability is open lives in the address
+     (`?psy=<id>`), so Back returns to the calendar and a link reopens it.
+     Opening one also narrows the calendar to them, so the dropdown, the
+     calendar and the page say the same thing. The name is read from what the
+     page already holds. */
+  const psyParam = /^\d+$/.test(linkParams.get('psy') || '') ? linkParams.get('psy') : null;
+  const openPsy = useMemo(() => {
+    if (!psyParam) return null;
+    const known = psychologists.find((p) => String(p.id) === psyParam)?.name
+      || blocks.find((b) => String(b.psychologist) === psyParam)?.psychologist_name
+      || leave.find((l) => String(l.psychologist) === psyParam)?.psychologist_name
+      || (String(user?.id) === psyParam ? (user.fullname || 'You') : '');
+    return { id: psyParam, name: known || 'Psychologist' };
+  }, [psyParam, psychologists, blocks, leave, user]);
+  const setOpenPsy = useCallback((p) => {
+    const next = new URLSearchParams(linkParams);
+    if (p) next.set('psy', String(p.id)); else next.delete('psy');
+    setLinkParams(next);
+  }, [linkParams, setLinkParams]);
+  useEffect(() => { if (psyParam && !isPsych) setCalPsy(psyParam); }, [psyParam, isPsych]);
 
   // Quietly warms today's brief cache in the background. prefetchBriefs()
   // already swallows its own errors (including a 503 when the assistant is
@@ -266,9 +286,10 @@ export default function Schedule() {
             hiddenStatuses={hiddenStatuses} onlyMine={onlyMine}
           />
           <AvailabilityPanel
-            blocks={blocks} leave={leave} user={user} isPsych={isPsych} role={role} combining={combining}
+            blocks={blocks} leave={leave} psychologists={psychologists} user={user} isPsych={isPsych} role={role} combining={combining}
             openCreateBlock={openCreateBlock} combineDay={combineDay} setOpenPsy={setOpenPsy} openEditBlock={openEditBlock}
-            askRemoveBlock={askRemoveBlock}
+            askRemoveBlock={askRemoveBlock} openEditPattern={openEditPattern} setRemoving={setRemoving}
+            setRemovingLeave={setRemovingLeave} setError={setError} setLeaveForm={setLeaveForm}
           />
         </>
       )}
@@ -293,7 +314,7 @@ export default function Schedule() {
         combineDay={combineDay} combining={combining} openEditBlock={openEditBlock}
       />
       <AppointmentCard
-        sel={sel} setSel={setSel} isPsych={isPsych} role={role} canBook={canBook}
+        sel={sel} setSel={setSel} user={user} role={role} canBook={canBook}
         load={load} tellIfNoText={tellIfNoText} openReschedule={openReschedule}
       />
     </div>

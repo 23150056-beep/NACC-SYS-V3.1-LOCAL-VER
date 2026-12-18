@@ -4,11 +4,12 @@ import { useToast } from '../../context/ToastContext';
 import { exactDate } from '../../utils/time';
 import { lengthNote, scheduleName } from '../../utils/child';
 import { Badge, Button, ConfirmDialog, Icon, Modal } from '../../ui';
-import { OUTCOME_CONFIRM, PURPOSES, STATUS_TONE } from './scheduleHelpers';
+import { RECORDS_OWN_SESSION_OUTCOMES } from '../../config/roles';
+import { PURPOSES, STATUS_TONE, confirmCopy } from './scheduleHelpers';
 
 /* The appointment's card and the question each outcome asks before it acts. */
 export default function AppointmentCard({
-  sel, setSel, isPsych, role, canBook, load, tellIfNoText, openReschedule,
+  sel, setSel, user, role, canBook, load, tellIfNoText, openReschedule,
 }) {
   const toast = useToast();
   // { appointment, action } — the outcome awaiting confirmation. All three of
@@ -25,18 +26,22 @@ export default function AppointmentCard({
     try {
       const answer = await api.post(`/appointments/${a.id}/${actionName}/`);
       tellIfNoText(answer.data);
-      toast.success(`Appointment ${{ complete: 'completed', cancel: 'cancelled', no_show: 'marked no-show' }[actionName]}`);
+      const fix = a.status !== 'scheduled';
+      toast.success(`Appointment ${{ complete: fix ? 'corrected to completed' : 'completed', cancel: 'cancelled', no_show: fix ? 'corrected to no-show' : 'marked no-show' }[actionName]}`);
       setConfirmStatus(null); setSel(null); load();
     } catch (err) {
       toast.error(err.response?.data?.detail || 'Could not update.');
+      // The session moved on while the card was open (400, 409): what is on
+      // screen is out of date, so close it and read the calendar again.
+      if ([400, 409].includes(err.response?.status)) { setConfirmStatus(null); setSel(null); load(); }
     } finally { setStatusBusy(false); }
   };
 
   return (
     <>
       {confirmStatus && (() => {
-        const copy = OUTCOME_CONFIRM[confirmStatus.action];
         const a = confirmStatus.appointment;
+        const copy = confirmCopy(confirmStatus.action, a.status);
         return (
           <ConfirmDialog
             onClose={() => setConfirmStatus(null)}
@@ -70,6 +75,17 @@ export default function AppointmentCard({
         const started = new Date(sel.start) <= new Date();
         const outcomeTitle = started ? undefined : 'This session has not happened yet.';
         const scheduled = sel.status === 'scheduled';
+        // Whoever may record this session's outcome: the ISA on any, and the
+        // session's own psychologist (a Staff account that holds it as its
+        // psychologist too). The same rule as the server's, so a button is
+        // offered only where it would be allowed.
+        const recordsOutcome = role === 'Administrator'
+          || (RECORDS_OWN_SESSION_OUTCOMES.includes(role) && String(sel.psychologist) === String(user?.id));
+        const needsStart = (fn) => () => {
+          if (!started) { toast.info('This session has not happened yet.'); return; }
+          fn();
+        };
+        const recorded = sel.status === 'completed' || sel.status === 'no_show';
         return (
           <Modal
             onClose={() => setSel(null)} width={420}
@@ -77,15 +93,15 @@ export default function AppointmentCard({
             subtitle={`${exactDate(sel.start)}${lengthNote(sel.duration_minutes)}`}
             footer={scheduled && !sel.name_hidden ? (
               <>
-                {(isPsych || role === 'Administrator') && (
-                  <Button variant="primary" disabled={!started} title={outcomeTitle}
-                    onClick={() => setConfirmStatus({ appointment: sel, action: 'complete' })} iconLeft={<Icon name="check" size={15} />}>
+                {recordsOutcome && (
+                  <Button variant="primary" aria-disabled={!started} title={outcomeTitle}
+                    onClick={needsStart(() => setConfirmStatus({ appointment: sel, action: 'complete' }))} iconLeft={<Icon name="check" size={15} />}>
                     Completed
                   </Button>
                 )}
-                {(isPsych || role === 'Administrator') && (
-                  <Button variant="secondary" disabled={!started} title={outcomeTitle}
-                    onClick={() => setConfirmStatus({ appointment: sel, action: 'no_show' })} iconLeft={<Icon name="alert-triangle" size={15} />}>
+                {recordsOutcome && (
+                  <Button variant="secondary" aria-disabled={!started} title={outcomeTitle}
+                    onClick={needsStart(() => setConfirmStatus({ appointment: sel, action: 'no_show' }))} iconLeft={<Icon name="alert-triangle" size={15} />}>
                     No-show
                   </Button>
                 )}
@@ -97,7 +113,19 @@ export default function AppointmentCard({
                 )}
                 <Button variant="danger" onClick={() => setConfirmStatus({ appointment: sel, action: 'cancel' })} iconLeft={<Icon name="x" size={15} />}>Cancel</Button>
               </>
-            ) : null}
+            ) : (recorded && recordsOutcome && !sel.name_hidden ? (
+              /* An outcome can be corrected (completed <-> no-show) and either
+                 called off; a cancelled session is final. Only its own
+                 psychologist or the ISA, as the server decides. */
+              <>
+                <Button variant="secondary"
+                  onClick={() => setConfirmStatus({ appointment: sel, action: sel.status === 'completed' ? 'no_show' : 'complete' })}
+                  iconLeft={<Icon name={sel.status === 'completed' ? 'alert-triangle' : 'check'} size={15} />}>
+                  {sel.status === 'completed' ? 'Correct to No-show' : 'Correct to Completed'}
+                </Button>
+                <Button variant="danger" onClick={() => setConfirmStatus({ appointment: sel, action: 'cancel' })} iconLeft={<Icon name="x" size={15} />}>Cancel as a correction</Button>
+              </>
+            ) : null)}
           >
             <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
               <Badge tone={STATUS_TONE[sel.status]} dot>{sel.status.replace('_', '-')}</Badge>

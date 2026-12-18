@@ -1,5 +1,4 @@
-import { format } from 'date-fns';
-import { clockRange } from '../../utils/time';
+import { clockRange, weekdayDate } from '../../utils/time';
 
 export const WEEKDAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 export const PURPOSES = [
@@ -47,6 +46,38 @@ export const OUTCOME_CONFIRM = {
     cancelLabel: 'Not yet',
   },
 };
+
+/* Correcting a recorded outcome says what it replaces. `from` is the status the
+   session has now (completed or no-show); a scheduled one uses OUTCOME_CONFIRM
+   as it is. Cancelling is final, so that wording names what is given up. */
+const STATUS_WORD = { completed: 'completed', no_show: 'a no-show' };
+export function confirmCopy(action, from) {
+  const base = OUTCOME_CONFIRM[action];
+  if (!from || from === 'scheduled') return base;
+  const was = STATUS_WORD[from] || from;
+  if (action === 'cancel') {
+    return {
+      ...base,
+      title: 'Cancel this recorded session?',
+      consequence: `It is recorded as ${was} now. Cancelling replaces that, and a cancelled session cannot be marked completed again — you would book a new one instead.`,
+      confirmLabel: 'Yes, cancel it',
+    };
+  }
+  if (action === 'complete') {
+    return {
+      ...base,
+      title: 'Correct this to completed?',
+      consequence: 'It is recorded as a no-show now. This changes it to a session that went ahead, and it shows on the child’s record.',
+      confirmLabel: 'Yes, correct it',
+    };
+  }
+  return {
+    ...base,
+    title: 'Correct this to a no-show?',
+    consequence: 'It is recorded as completed now. This changes it to a session the child did not attend, and it stays on their record.',
+    confirmLabel: 'Yes, correct it',
+  };
+}
 export const SLOT_EMPTY = {
   fontSize: 12.5, color: 'var(--text-muted)', padding: '9px 12px',
   border: '1px dashed var(--border)', borderRadius: 'var(--radius-control)',
@@ -138,13 +169,14 @@ export function crowdedDays(blocks) {
 export const isoOf = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 export const todayIso = () => isoOf(new Date());
 
-/* "Mondays", or "Sat 10 Oct 2026" for a window on one date. The list used to
+/* "Mondays", or "Sat, Oct 10, 2026" for a window on one date. The list used to
    add an "s" to whichever it had, and read "2026-10-10s". */
-export const blockDay = (b) => {
-  if (!b.date) return `${WEEKDAYS[b.weekday]}s`;
-  const [y, m, d] = String(b.date).split('-').map(Number);
-  return format(new Date(y, m - 1, d), 'EEE d MMM yyyy');
-};
+export const blockDay = (b) => (b.date ? weekdayDate(b.date) : `${WEEKDAYS[b.weekday]}s`);
+
+/* A leave row's days, written out: one day or "from -> to". */
+export const leaveSpan = (l) => (l.starts_on === l.ends_on
+  ? weekdayDate(l.starts_on)
+  : `${weekdayDate(l.starts_on)} → ${weekdayDate(l.ends_on)}`);
 
 /* Every day a leave row covers, inclusive at both ends - the server's own
    rule (scheduling/models.py Unavailability). Capped so a mistyped year cannot
