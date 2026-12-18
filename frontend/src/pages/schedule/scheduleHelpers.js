@@ -224,6 +224,16 @@ export function weekDays(date = new Date()) {
 export const canRecordOutcome = (appt, user, role) => role === 'Administrator'
   || (RECORDS_OWN_SESSION_OUTCOMES.includes(role) && String(appt.psychologist) === String(user?.id));
 
+/* Whether this role may reschedule this session: a scheduled one whose child
+   the asker can see by name. The card's Reschedule button and the calendar's
+   drag both ask this, so a drag is offered only where the button is. The
+   server still decides every move. */
+export const canReschedule = (appt, canBook) => !!canBook && appt.status === 'scheduled' && !appt.name_hidden;
+
+/* A session can be dragged to a new time when it can be rescheduled and has
+   not started. */
+export const canDragReschedule = (appt, canBook, now = new Date()) => canReschedule(appt, canBook) && new Date(appt.start) > now;
+
 /* The sessions the toolbar's filters leave showing: one psychologist, the
    statuses not hidden, and "Only my children". The calendar and the Today tab
    both read it, so they cannot disagree about what is on screen. */

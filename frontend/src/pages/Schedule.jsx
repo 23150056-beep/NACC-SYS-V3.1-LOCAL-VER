@@ -27,6 +27,7 @@ import NeedsBookingTab from './schedule/NeedsBookingTab';
 import useNeedsBooking from './schedule/useNeedsBooking';
 import useMonthShading from './schedule/useMonthShading';
 import WhoIsFree from './schedule/WhoIsFree';
+import useDragMove from './schedule/useDragMove';
 import useOutcomeConfirm from './schedule/OutcomeConfirm';
 import { PanelBody, PanelTabs } from './schedule/SchedulePanel';
 import AvailabilityPanel, { PsychologistPage, RemoveDialogs } from './schedule/AvailabilityPanel';
@@ -118,6 +119,8 @@ export default function Schedule() {
   const { invalidate: invalidateShading } = shading;
   // A booking changes the calendar, who still needs one and what is open.
   const loadAll = useCallback(() => { setNeedsVersion((v) => v + 1); invalidateShading(); return load(); }, [load, invalidateShading]);
+  const drag = useDragMove({ load: loadAll, tellIfNoText });
+  // `drag.dragging` is true while a session is being dragged; live refresh waits on it.
   const outcome = useOutcomeConfirm({ load: loadAll, tellIfNoText, onDone: () => setSel(null) });
   const tabs = useMemo(() => [
     ...(wide ? [] : [{ key: 'calendar', label: 'Calendar' }]),
@@ -397,7 +400,7 @@ export default function Schedule() {
             appointments={appointments} leave={leave} calPsy={calPsy} isPsych={isPsych} user={user}
             calDate={calDate} setCalDate={setCalDate} calView={calView} setCalView={setCalView}
             canBook={canBook} setSel={setSel} startBooking={startBooking} setError={setError}
-            hiddenStatuses={hiddenStatuses} onlyMine={onlyMine} onOpenDay={openDay} shading={shading}
+            hiddenStatuses={hiddenStatuses} onlyMine={onlyMine} onOpenDay={openDay} shading={shading} drag={drag}
           />
         )}
         {wide && (

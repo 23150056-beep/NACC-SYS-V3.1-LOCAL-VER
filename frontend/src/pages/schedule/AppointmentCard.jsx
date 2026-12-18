@@ -2,7 +2,7 @@ import { useToast } from '../../context/ToastContext';
 import { exactDate } from '../../utils/time';
 import { lengthNote, scheduleName } from '../../utils/child';
 import { Badge, Button, Icon, Modal } from '../../ui';
-import { PURPOSES, STATUS_TONE, canRecordOutcome } from './scheduleHelpers';
+import { PURPOSES, STATUS_TONE, canRecordOutcome, canReschedule } from './scheduleHelpers';
 
 /* The appointment's card and the question each outcome asks before it acts. */
 export default function AppointmentCard({
@@ -46,7 +46,7 @@ export default function AppointmentCard({
                     No-show
                   </Button>
                 )}
-                {canBook && (
+                {canReschedule(sel, canBook) && (
                   <Button variant="secondary" onClick={() => openReschedule(sel)}
                     iconLeft={<Icon name="calendar" size={15} />}>
                     Reschedule

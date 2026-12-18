@@ -1,14 +1,16 @@
 import { useCallback, useEffect, useMemo, useRef } from 'react';
 import { Calendar, dateFnsLocalizer } from 'react-big-calendar';
+import withDragAndDrop from 'react-big-calendar/lib/addons/dragAndDrop';
 import { format, parse, startOfWeek, getDay } from 'date-fns';
 import { enUS } from 'date-fns/locale';
 import 'react-big-calendar/lib/css/react-big-calendar.css';
+import 'react-big-calendar/lib/addons/dragAndDrop/styles.css';
 import './calendarToolbar.css';
 import { Icon } from '../../ui';
 import { clock } from '../../utils/time';
 import { SESSION_MINUTES, scheduleName, shortName } from '../../utils/child';
 import {
-  AWAY_STRIPES, PURPOSES, STATUS_COLOR, STATUS_LABEL, daysOfLeave, filterAppointments, isoOf, psychologistColor,
+  AWAY_STRIPES, PURPOSES, STATUS_COLOR, STATUS_LABEL, daysOfLeave, filterAppointments, isoOf, psychologistColor, canDragReschedule,
 } from './scheduleHelpers';
 
 const localizer = dateFnsLocalizer({ format, parse, startOfWeek, getDay, locales: { 'en-US': enUS } });
@@ -24,7 +26,9 @@ const CAL_FORMATS = {
   agendaTimeRangeFormat: ({ start, end }) => `${clock(start)} – ${clock(end)}`,
 };
 
+const DnDCalendar = withDragAndDrop(Calendar);
 const NO_EVENTS = [];
+const NEVER = () => false;
 /* What a shaded day says, in words (colour is never the only signal). `short`
    is for cells too narrow for the long form. */
 const SHADE_WORDS = {
@@ -90,7 +94,7 @@ function CalendarToolbar({ label, date, view, views, onNavigate, onView }) {
 
 export default function ScheduleCalendar({
   appointments, leave, calPsy, isPsych, user, calDate, setCalDate, calView, setCalView,
-  canBook, setSel, startBooking, setError, hiddenStatuses, onlyMine, onOpenDay, shading,
+  canBook, setSel, startBooking, setError, hiddenStatuses, onlyMine, onOpenDay, shading, drag,
 }) {
   /* Who is away on which day, for the calendar. A psychologist's calendar is
      their own, so only their own leave; with one psychologist picked it is
@@ -212,6 +216,12 @@ export default function ScheduleCalendar({
     () => new Set(allEvents.map((e) => e.resource.psychologist)).size > 1,
     [allEvents],
   );
+  // Drag is a pointer shortcut for Week and Day; Reschedule on the card stays
+  // the keyboard way. Length is kept, so nothing resizes.
+  const draggableAccessor = useCallback(
+    (ev) => (calView === 'week' || calView === 'day') && !!drag && canDragReschedule(ev.resource, canBook),
+    [calView, drag, canBook],
+  );
   const eventStyleGetter = useCallback((event) => (calView === 'agenda' ? {} : {
     style: {
       backgroundColor: STATUS_COLOR[event.resource.status] || 'var(--blue-600)',
@@ -239,7 +249,7 @@ export default function ScheduleCalendar({
   return (
       <div ref={rootRef} style={{ background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 'var(--radius-card)', boxShadow: 'var(--shadow-card)', overflow: 'hidden' }}>
         <div style={{ height: 'max(520px, calc(100vh - 280px))' }}>
-          <Calendar
+          <DnDCalendar
             localizer={localizer}
             formats={CAL_FORMATS}
             events={events}
@@ -248,6 +258,11 @@ export default function ScheduleCalendar({
             views={['month', 'week', 'day', 'agenda']}
             scrollToTime={SCROLL_TO}
             enableAutoScroll
+            draggableAccessor={draggableAccessor}
+            resizableAccessor={NEVER}
+            resizable={false}
+            onEventDrop={drag?.onEventDrop}
+            onDragStart={drag?.onDragStart}
             popup
             eventPropGetter={eventStyleGetter}
             dayPropGetter={dayPropGetter}
