@@ -2305,7 +2305,7 @@ button: "Pre-Assessment" with Not started / Started · Consent / In progress ·
   Pre-Assessed, In Progress, Completed - and Completed is any completed
   pre-assessment; "Answered" is retired. The Dashboard and rail tiles are
   "Pre-assessed" (`by_pre_assessment`, `pre_assessed_per_psychologist`,
-  counted by `pre_assessment_status()` so they agree with Records); the
+  counted by `pre_assessment_status()` so they agree with Records); the Pre-assessed tile's "N in progress" line also counts `reassessing` (a Completed child with a live re-assessment open, `live_open_pre_assessments`, 18 Dec 2026), so it agrees with Monitoring - the three buckets still sum to active; the
   Monitoring column is "Case type". Closure reasons no longer read the stage and
   were renamed to "Sessions ..." (see "Closing a case"). KEPT on purpose: the
   "Needs Counseling" result category. **The assistant's "by case stage"

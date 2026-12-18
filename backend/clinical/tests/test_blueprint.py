@@ -85,7 +85,7 @@ class CaseTrackerTest(BlueprintBase):
         self._auth("a@racco1.gov.ph")
         resp = self.client.get("/api/reports/dashboard/")
         self.assertEqual(resp.data["census"]["by_pre_assessment"],
-                         {"not_started": 0, "in_progress": 0, "completed": 1})
+                         {"not_started": 0, "in_progress": 0, "completed": 1, "reassessing": 0})
         self.assertNotIn("by_case_status", resp.data["census"])
         row = resp.data["pre_assessed_per_psychologist"][0]
         self.assertEqual(row["name"], display_name(self.psy))
@@ -97,7 +97,7 @@ class CaseTrackerTest(BlueprintBase):
         self._auth("a@racco1.gov.ph")
         resp = self.client.get("/api/reports/dashboard/")
         self.assertEqual(resp.data["census"]["by_pre_assessment"],
-                         {"not_started": 0, "in_progress": 1, "completed": 0})
+                         {"not_started": 0, "in_progress": 1, "completed": 0, "reassessing": 0})
         self.assertEqual(resp.data["pre_assessed_per_psychologist"], [])
 
     def test_dashboard_counts_a_reassessment_after_a_completed_one_as_completed(self):
@@ -109,10 +109,20 @@ class CaseTrackerTest(BlueprintBase):
         self._auth("a@racco1.gov.ph")
         resp = self.client.get("/api/reports/dashboard/")
         self.assertEqual(resp.data["census"]["by_pre_assessment"],
-                         {"not_started": 0, "in_progress": 0, "completed": 1})
+                         {"not_started": 0, "in_progress": 0, "completed": 1, "reassessing": 1})
         row = resp.data["pre_assessed_per_psychologist"][0]
         self.assertEqual(row["name"], display_name(self.psy))
         self.assertEqual(row["count"], 1)
+
+    def test_dashboard_ignores_an_abandoned_open_pre_assessment_older_than_the_completed_one(self):
+        PreAssessment.objects.create(
+            child=self.child, psychologist=self.psy, status=PreAssessment.IN_PROGRESS)
+        PreAssessment.objects.create(
+            child=self.child, psychologist=self.psy, status=PreAssessment.COMPLETED)
+        self._auth("a@racco1.gov.ph")
+        resp = self.client.get("/api/reports/dashboard/")
+        self.assertEqual(resp.data["census"]["by_pre_assessment"],
+                         {"not_started": 0, "in_progress": 0, "completed": 1, "reassessing": 0})
 
 
 class CaseReferralTest(BlueprintBase):

@@ -82,7 +82,8 @@ export function CensusCard({ wide = false }) {
     { label: 'Care gaps', value: gaps.length, hint: `${dueToday} need today`, color: 'var(--red-700)', to: '/' },
   ] : [
     { label: 'Active', value: census.active ?? 0, hint: 'children in care', color: 'var(--success-700)', to: '/children' },
-    { label: 'Pre-assessed', value: byPa.completed ?? 0, hint: `${byPa.in_progress ?? 0} in progress`, color: 'var(--blue-600)', to: '/monitoring' },
+    // A live re-assessment (the child is already Completed) counts as in progress, as Monitoring shows it.
+    { label: 'Pre-assessed', value: byPa.completed ?? 0, hint: `${(byPa.in_progress ?? 0) + (byPa.reassessing ?? 0)} in progress`, color: 'var(--blue-600)', to: '/monitoring' },
     { label: 'Archived', value: census.inactive ?? 0, hint: 'terminated cases', color: 'var(--text-body)', to: '/children' },
     { label: 'Care gaps', value: gaps.length, hint: `${dueToday} need today`, color: 'var(--red-700)', to: '/' },
   ];

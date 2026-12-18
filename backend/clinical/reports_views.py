@@ -12,7 +12,7 @@ from accounts.models import Role
 from accounts.scoping import (hide_earlier_history, role_of as _role, scope_to_visible,
                               visible_pre_assessments)
 from accounts.permissions import CanViewResults, KeepsRecords
-from children.models import Child, TerminationRecord
+from children.models import Child, TerminationRecord, live_open_pre_assessments
 from children.serializers import ChildSerializer
 from clinical import reports
 from clinical.models import (
@@ -473,8 +473,15 @@ class DashboardView(generics.GenericAPIView):
         # "active/adoption, active/foster care" view) + where each child is in
         # the pre-assessment (Child.pre_assessment_status, the same rule Records uses, read
         # through the carry-history prefetch above: any completed one is Completed).
+        # `reassessing` is NOT a fourth bucket: it counts the Completed children
+        # who also have a live re-assessment open (what Monitoring shows as
+        # "In progress"), so the three buckets still sum to `active`.
+        # Uses live_open_pre_assessments on the prefetched rows - the same rule
+        # pre_assessment_progress() reads - because progress() would query each
+        # child's step times.
         census_by_case_type = {}
-        by_pre_assessment = {"not_started": 0, "in_progress": 0, "completed": 0}
+        by_pre_assessment = {"not_started": 0, "in_progress": 0, "completed": 0,
+                            "reassessing": 0}
         pre_assessed_per_psy = {}
         for c in active_rows:
             ct = c.case_type or "Unspecified"
@@ -487,6 +494,8 @@ class DashboardView(generics.GenericAPIView):
             else:
                 state = "not_started"
             by_pre_assessment[state] += 1
+            if state == "completed" and live_open_pre_assessments(c.pre_assessments.all()):
+                by_pre_assessment["reassessing"] += 1
             if state == "completed" and c.assigned_psychologist_id:
                 name = display_name(c.assigned_psychologist)
                 pre_assessed_per_psy[name] = pre_assessed_per_psy.get(name, 0) + 1
