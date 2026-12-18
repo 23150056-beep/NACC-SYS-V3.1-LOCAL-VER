@@ -111,3 +111,19 @@ export const stepEntry = (entries, key) => (entries || []).find((e) => e.step ==
 
 // Child.pre_assessment_progress states that mean a row is open.
 export const paIsOpen = (progress) => progress?.state === 'started' || progress?.state === 'in_progress';
+
+/* One reading of the census's `by_pre_assessment` for every tile, so they agree
+ * with Monitoring. `reassessing` children are inside `completed` but have a live
+ * re-assessment open: they count as not finished, never as finished too.
+ * notFinished + finished is the active count. Missing keys are 0 ({} is the
+ * CensusContext default). */
+export function preAssessmentCounts(byPa) {
+  const n = (k) => Number(byPa?.[k]) || 0;
+  const reassessing = n('reassessing');
+  return {
+    notFinished: n('not_started') + n('in_progress') + reassessing,
+    finished: Math.max(0, n('completed') - reassessing),
+    inProgress: n('in_progress') + reassessing,
+    reassessing,
+  };
+}

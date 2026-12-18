@@ -2322,10 +2322,13 @@ button: "Pre-Assessment" with Not started / Started · Consent / In progress ·
 - **"In Pre-Assessment" on the psychologist's Dashboard** (owner, 15 Nov 2026).
   The tile that was "In counseling", then "Pre-assessed", reads "In
   Pre-Assessment" and counts active children whose pre-assessment is NOT
-  finished (`by_pre_assessment.not_started + in_progress`), with the finished
-  count in its hint: on the "Pre-assessments waiting on someone" card (which
+  finished (`not_started + in_progress + reassessing`; since 18 Dec 2026 a
+  live re-assessment counts here, as Monitoring counts it), with the finished
+  count in its hint (`completed - reassessing`, plus "N re-assessing"): on the "Pre-assessments waiting on someone" card (which
   the ISA sees too) and on the psychologist's rail tile. The SW's and ISA's
   rail tile and the team list still say "Pre-assessed" and count finished ones.
+  All three read `preAssessmentCounts` in `utils/preAssessment.js`, never
+  their own arithmetic.
 
 ## The pre-assessment tracker: times on each step
 

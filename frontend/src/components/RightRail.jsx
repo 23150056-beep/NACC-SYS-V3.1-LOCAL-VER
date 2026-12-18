@@ -7,6 +7,7 @@ import { useActivity } from '../context/ActivityContext';
 import { Icon } from '../ui';
 import { ACTION_META, eventDestination, eventText } from '../utils/activity';
 import { PURPOSE_LABEL, scheduleName } from '../utils/child';
+import { preAssessmentCounts } from '../utils/preAssessment';
 import { clock, clockRange, shortRange, timeAgo } from '../utils/time';
 
 /* Ambient context: the numbers, the day and the stream, in a third column.
@@ -71,19 +72,21 @@ export function CensusCard({ wide = false }) {
   const navigate = useNavigate();
   const { isPsych, census, gaps, today, dueToday } = useRailData();
   const byPa = census.by_pre_assessment || {};
+  const pa = preAssessmentCounts(byPa);
+  const reNote = pa.reassessing ? ` · ${pa.reassessing} re-assessing` : '';
 
   /* Four numbers, and each one is a link to the screen that explains it —
    * a count you cannot act on is decoration. */
   const railStats = isPsych ? [
     { label: 'My active', value: census.active ?? 0, hint: 'children assigned', color: 'var(--success-700)', to: '/children' },
-    // The psychologist's tile counts who is still in pre-assessment (owner, 15 Nov 2026).
-    { label: 'In Pre-Assessment', value: (byPa.not_started ?? 0) + (byPa.in_progress ?? 0), hint: `${byPa.completed ?? 0} completed`, color: 'var(--blue-600)', to: '/monitoring' },
+    // Not finished = not started + in progress + re-assessing, as Monitoring counts it (owner, 15 Nov 2026; 18 Dec 2026).
+    { label: 'In Pre-Assessment', value: pa.notFinished, hint: `${pa.finished} completed${reNote}`, color: 'var(--blue-600)', to: '/monitoring' },
     { label: 'Today', value: today.length, hint: 'appointments', color: 'var(--text-body)', to: '/schedule' },
     { label: 'Care gaps', value: gaps.length, hint: `${dueToday} need today`, color: 'var(--red-700)', to: '/' },
   ] : [
     { label: 'Active', value: census.active ?? 0, hint: 'children in care', color: 'var(--success-700)', to: '/children' },
     // A live re-assessment (the child is already Completed) counts as in progress, as Monitoring shows it.
-    { label: 'Pre-assessed', value: byPa.completed ?? 0, hint: `${(byPa.in_progress ?? 0) + (byPa.reassessing ?? 0)} in progress`, color: 'var(--blue-600)', to: '/monitoring' },
+    { label: 'Pre-assessed', value: byPa.completed ?? 0, hint: `${pa.inProgress} in progress`, color: 'var(--blue-600)', to: '/monitoring' },
     { label: 'Archived', value: census.inactive ?? 0, hint: 'terminated cases', color: 'var(--text-body)', to: '/children' },
     { label: 'Care gaps', value: gaps.length, hint: `${dueToday} need today`, color: 'var(--red-700)', to: '/' },
   ];

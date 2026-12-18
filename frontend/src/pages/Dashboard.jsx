@@ -10,6 +10,7 @@ import AdminConsole from './dashboard/AdminConsole';
 import CaseworkDesk from './dashboard/CaseworkDesk';
 import { CardHead, cardStyle } from './dashboard/consoleParts';
 import { OVERSEES_CASEWORK } from '../config/roles';
+import { preAssessmentCounts } from '../utils/preAssessment';
 import { caseRef, initialsOf } from '../utils/child';
 import { gapMeta, gapTarget } from '../config/careGaps';
 
@@ -61,6 +62,7 @@ export default function Dashboard() {
   const firstName = name.split(' ')[0] || 'there';
 
   const census = stats.census || {};
+  const paCounts = preAssessmentCounts(census.by_pre_assessment);
   const gaps = stats.care_gaps || [];
   const caseMix = Object.entries(census.by_case_type || {}).sort((a, b) => b[1] - a[1]);
   const mixMax = caseMix.length ? caseMix[0][1] : 1;
@@ -195,9 +197,9 @@ export default function Dashboard() {
             { label: 'In progress', n: stats.pending_pre_assessments ?? 0, hint: 'Started, waiting on interview or instrument titles', fg: 'var(--warning-700)' },
             /* "In Pre-Assessment" (owner, 15 Nov 2026; it was "In counseling",
                then "Pre-assessed"): every active child whose pre-assessment is
-               not finished - not started plus in progress - with the finished
-               count in the hint. */
-            { label: 'In Pre-Assessment', n: ((census.by_pre_assessment || {}).not_started ?? 0) + ((census.by_pre_assessment || {}).in_progress ?? 0), hint: `Not finished yet · ${(census.by_pre_assessment || {}).completed ?? 0} completed`, fg: 'var(--blue-700)' },
+               not finished (not started + in progress + re-assessing, as
+               Monitoring counts it), with the finished count in the hint. */
+            { label: 'In Pre-Assessment', n: paCounts.notFinished, hint: `Not finished yet · ${paCounts.finished} completed${paCounts.reassessing ? ` · ${paCounts.reassessing} re-assessing` : ''}`, fg: 'var(--blue-700)' },
           ].map((b) => (
             <div key={b.label} style={{ background: 'var(--surface)', padding: '13px 14px', display: 'flex', flexDirection: 'column', gap: 5 }}>
               <span style={{ fontFamily: 'var(--font-sans)', fontWeight: 800, fontSize: 'var(--text-3xs)', letterSpacing: '0.08em', textTransform: 'uppercase', color: b.fg }}>{b.label}</span>
