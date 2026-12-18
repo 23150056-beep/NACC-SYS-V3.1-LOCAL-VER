@@ -348,3 +348,50 @@ assistant's `list_care_gaps` all read through `alerts_for`. So:
     extracted to one helper that both the card and the row import.
   - These buttons take the same confirm and the same server action as the
     card.
+
+## Phase 3 decisions (18 Dec 2026, before building)
+
+- **No backend change for shading.** `month` already answers without a child:
+  `Diary.load` treats `child=None` as `referral_ok`, so no day is held back
+  by the referral and `blocked` is false. Access is unchanged (a psychologist
+  asks about themselves only, so their own calendar shades; anyone else is a
+  404). The route table and the pinned five queries stay as they are. A test
+  is still added: with no child, every day's `slots` equals `/slots/` for
+  that day (the existing equivalence test covers a child; this one pins the
+  case the Calendar now relies on).
+- **Shading is the Month view only**, when exactly one psychologist is shown
+  (the psychologist's own calendar, or one picked in the filter, or `?psy=`).
+  Each cell gets a state class (open / full / away / off / past) and a
+  written word: "8 open", "Full", "Away", "Day off". The word is part of the
+  day button's accessible name, after the visible text. A legend line under
+  the calendar says what the shades mean. The month answer is cached per
+  (psychologist, month) for the page and dropped on every booking, move,
+  cancel and live refresh. The panel's booking form keeps its own month
+  request; the two are not shared, so neither can show the other's stale key.
+- **Who is free** lives at the top of the Availability tab for
+  `KEEPS_RECORDS`: one `/availability/psychologists/` call with no child and
+  no day. The picker's `blocked` path cannot happen without a child. Rows are
+  in the picker's order, open first. Each row reads "Next open: Mon, Dec 21,
+  8:00 AM" (`next_open` with its first time from the month answer is NOT
+  fetched; the day alone, written out, is enough) or the server's label. A row
+  is a button that filters the calendar to that psychologist (`?psy=`). On an
+  error the section says it could not load and offers Try again; nothing is
+  greyed.
+- **Drag** uses `react-big-calendar/lib/addons/dragAndDrop` (already in the
+  installed package; no new dependency) in Week and Day only. Resize off.
+  `draggableAccessor` is the card's own Reschedule rule extracted to one
+  helper (`canReschedule`), plus status scheduled, start in the future and
+  not `name_hidden`. A drop asks through `useConfirm`, then PATCHes `start`
+  with the stored `duration_minutes`; nothing moves on screen until the 200.
+  A refusal shows the server's sentence in a toast (an error toast is already
+  `role="alert"`) and the event stays where it was. Live refresh pauses while
+  a drag is in progress. If the addon adds an axe violation that cannot be
+  fixed in our CSS, drag ships off and that is reported.
+- **Live refresh** re-reads appointments, today's sessions, upcoming leave,
+  the shading month and (when its tab is open) Needs booking, every 60 s while
+  `document.visibilityState` is visible and once on becoming visible. It skips
+  a tick while the booking form, an availability or leave drawer, the card,
+  a confirm dialog or a drag is open, and runs on the next tick after. One
+  request set at a time; a reply older than the newest is dropped. The
+  toolbar shows "Updated 2 min ago" in small grey text (not a live region),
+  and the calendar must not jump: the view, date and scroll stay put.
