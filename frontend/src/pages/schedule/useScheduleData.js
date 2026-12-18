@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import api from '../../api/client';
 import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
@@ -26,6 +26,10 @@ export default function useScheduleData() {
   const [calDate, setCalDate] = useState(() => new Date());
   const [calView, setCalView] = useState('month');
   const [firstLoaded, setFirstLoaded] = useState(false);
+  // When everything was last read in full, for the toolbar's "Updated ...".
+  const [updatedAt, setUpdatedAt] = useState(null);
+  // Only the newest read may write: a slow older one is dropped.
+  const seq = useRef(0);
 
 
   // Which appointments to hold in memory. The page used to ask for EVERY
@@ -40,15 +44,27 @@ export default function useScheduleData() {
   }, [calDate]);
 
 
-  const load = useCallback(() => loadAll(toast, [
-    () => api.get(`/appointments/?from=${range.from}&to=${range.to}`).then((r) => setAppointments(r.data)),
-    () => { const t = todayIso(); return api.get(`/appointments/?from=${t}&to=${t}`).then((r) => setTodayAppointments(r.data)); },
-    () => api.get('/availability/').then((r) => setBlocks(r.data)),
-    () => api.get('/unavailability/?upcoming=true').then((r) => setLeave(r.data)),
-    () => revalidateChildren(),
-    !isPsych && (() => api.get('/psychologists/').then((r) => setPsychologists(r.data))),
-  ], 'Could not load the calendar. Check your connection and refresh.').then(() => setFirstLoaded(true)),
-  [isPsych, range.from, range.to, toast, revalidateChildren]);
+  // `quiet` is the timed refresh: no error toast (the next tick tries again)
+  // and the stamp stays as it was when something failed.
+  const load = useCallback(({ quiet = false } = {}) => {
+    const mine = ++seq.current;
+    const keep = (set) => (r) => { if (mine === seq.current) set(r.data); };
+    const silent = { error: () => {} };
+    return loadAll(quiet ? silent : toast, [
+      () => api.get(`/appointments/?from=${range.from}&to=${range.to}`).then(keep(setAppointments)),
+      () => { const t = todayIso(); return api.get(`/appointments/?from=${t}&to=${t}`).then(keep(setTodayAppointments)); },
+      () => api.get('/availability/').then(keep(setBlocks)),
+      () => api.get('/unavailability/?upcoming=true').then(keep(setLeave)),
+      () => revalidateChildren(),
+      !isPsych && (() => api.get('/psychologists/').then(keep(setPsychologists))),
+    ], 'Could not load the calendar. Check your connection and refresh.').then((results) => {
+      if (mine === seq.current) {
+        if (!quiet) setFirstLoaded(true);
+        if (results.every((r) => r.status === 'fulfilled')) setUpdatedAt(Date.now());
+      }
+      return results;
+    });
+  }, [isPsych, range.from, range.to, toast, revalidateChildren]);
   useEffect(() => { load(); }, [load]);
   // A page left open past midnight: today's list is read again when the day turns.
   useEffect(() => {
@@ -61,6 +77,6 @@ export default function useScheduleData() {
 
   return {
     user, role, isPsych, appointments, todayAppointments, blocks, children, psychologists, leave,
-    calDate, setCalDate, calView, setCalView, firstLoaded, load,
+    calDate, setCalDate, calView, setCalView, firstLoaded, load, updatedAt,
   };
 }

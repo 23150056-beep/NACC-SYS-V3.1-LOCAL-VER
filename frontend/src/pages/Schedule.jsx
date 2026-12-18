@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import api from '../api/client';
 import { useToast } from '../context/ToastContext';
-import { useConfirm } from '../context/ConfirmContext';
+import { useConfirm, confirmIsOpen } from '../context/ConfirmContext';
 import { SESSION_MINUTES, scheduleName } from '../utils/child';
 import { clockRange } from '../utils/time';
 import { PAGE } from '../ui';
@@ -28,6 +28,7 @@ import useNeedsBooking from './schedule/useNeedsBooking';
 import useMonthShading from './schedule/useMonthShading';
 import WhoIsFree from './schedule/WhoIsFree';
 import useDragMove from './schedule/useDragMove';
+import useLiveRefresh from './schedule/useLiveRefresh';
 import useOutcomeConfirm from './schedule/OutcomeConfirm';
 import { PanelBody, PanelTabs } from './schedule/SchedulePanel';
 import AvailabilityPanel, { PsychologistPage, RemoveDialogs } from './schedule/AvailabilityPanel';
@@ -40,7 +41,7 @@ export default function Schedule() {
   const confirm = useConfirm();
   const {
     user, role, isPsych, appointments, todayAppointments, blocks, children, psychologists, leave,
-    setCalDate, calDate, calView, setCalView, firstLoaded, load,
+    setCalDate, calDate, calView, setCalView, firstLoaded, load, updatedAt,
   } = useScheduleData();
   /* The server queues the custodian's text after answering, so "limit" in the
      answer is the only way to learn it was held back (a limit on texts: the
@@ -121,6 +122,19 @@ export default function Schedule() {
   const loadAll = useCallback(() => { setNeedsVersion((v) => v + 1); invalidateShading(); return load(); }, [load, invalidateShading]);
   const drag = useDragMove({ load: loadAll, tellIfNoText });
   // `drag.dragging` is true while a session is being dragged; live refresh waits on it.
+  /* The timed refresh: everything the page shows, read quietly. The booking
+     form, the availability and leave drawers, the card, a dialog and a drag
+     are all somebody mid-task, so those ticks are skipped. */
+  const liveRefresh = () => {
+    invalidateShading();
+    return Promise.all([load({ quiet: true }), needsActive ? needs.refresh() : null]);
+  };
+  const liveWords = useLiveRefresh({
+    refresh: liveRefresh,
+    updatedAt,
+    paused: () => !!(booking || blockForm || leaveForm || removing || removingLeave || sel || saving
+      || confirmIsOpen() || drag.dragging),
+  });
   const outcome = useOutcomeConfirm({ load: loadAll, tellIfNoText, onDone: () => setSel(null) });
   const tabs = useMemo(() => [
     ...(wide ? [] : [{ key: 'calendar', label: 'Calendar' }]),
@@ -391,6 +405,7 @@ export default function Schedule() {
         canBook={canBook} openBooking={openBooking}
         hiddenStatuses={hiddenStatuses} toggleStatus={toggleStatus}
         canFilterMine={canFilterMine} onlyMine={onlyMine} setOnlyMine={setOnlyMine}
+        updatedWords={liveWords}
       />
       {!isPsych && <AwayBanner leave={leave} setCalPsy={setCalPsy} />}
       {!wide && <div className="racco-panel">{strip}</div>}
