@@ -550,6 +550,42 @@ Declaring leave never cancels what is booked inside it, and removing an
 availability window never does either. Those sessions were agreed with
 somebody; both screens report the count and change nothing.
 
+**The redesign, phase 1** (owner, 18 Dec 2026; design
+`docs/superpowers/specs/2026-12-18-calendar-booking-redesign-design.md`, phases
+2-3 still to build). Frontend only. `Schedule.jsx` is now the composition and
+shared state; the parts live in `pages/schedule/` (`useScheduleData`,
+`ScheduleToolbar`, `ScheduleCalendar`, `BookingForm`, `AvailabilityForm`,
+`LeaveForm`, `AppointmentCard`, `AvailabilityPanel`, `DayList`, `AwayBanner`,
+`scheduleHelpers`).
+- **One header row**: the psychologist select, status chips (`aria-pressed`,
+  cancelled hidden by default), "Only my children" for `HOLDS_RECORDS` (a row
+  with `name_hidden` false), Book. With more than one psychologist shown each
+  event has a 5px left edge in that psychologist's colour (`psychologistColor`,
+  by id); the status stays the fill. "Away this week" (Sunday-Saturday, the
+  calendar's week) names each person as a button that filters to them.
+- **Month cells draw no events**: "N sessions" plus up to 6 status dots (3 under
+  400px, the number alone under 640px), a button whose name starts with that
+  text and then the date; it opens `DayList` (a Modal, `DayListBody` is for the
+  phase 2 panel). It carries `rbc-show-more` and the calendar is
+  `selectable="ignoreEvents"`, or the click also opened the booking drawer.
+  Week/Day scroll to 8 AM; Agenda added (its scroll box is made focusable, axe
+  `scrollable-region-focusable`). Under 480px the toolbar shows "Dec 2026" and a
+  View select. Height `calc` of the window, never under 520px.
+- **Corrections on the card**, by the lifecycle table: completed -> "Correct to
+  No-show", no-show -> "Correct to Completed", either -> "Cancel as a
+  correction"; offered to the ISA or a `RECORDS_OWN_SESSION_OUTCOMES` role on
+  its own session (`sel.psychologist === user.id`), which also now gates
+  Completed/No-show on a scheduled one. The Officer and a SW get none on a
+  recorded outcome. A 400/409 shows the server's sentence and reloads.
+- Leave and Record leave show with no availability blocks; the cards are built
+  from `/psychologists/` plus the blocks, and a holder of windows missing from
+  `/psychologists/` reads "Not offered for booking". A card sets `?psy=<id>`,
+  filters the calendar and opens the page; Back returns. Psychologists see their
+  own availability as patterns. Dates written out (`weekdayDate`). Blocked
+  submits are `aria-disabled` and say why in a toast (the faded look is scoped
+  to `.racco-schedule`). `?availability=1` opens only for `MANAGES_AVAILABILITY`.
+  The two booking care gaps link to `/schedule?book=1&child=<id>`.
+
 **The calendar screen** (`pages/Schedule.jsx`, tested in a browser as a SW, a
 psychologist and the ISA on 2 Oct 2026):
 
