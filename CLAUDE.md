@@ -692,7 +692,7 @@ no password, no approval queue for new people.** The flow:
   not `register_attempt`. `signup/start/` and `signup/confirm/` stay for
   compatibility; the route table did not change. The screen: "Sign in or
   create your account", "Email me a code", "We emailed a 6-digit code to
-  <address>" with Change, a "Didn't get it?" list, and the ISA's quiet
+  <address>" with Change, one "Didn't get it? Check Spam, or send a new code" line (trimmed 18 Dec 2026: no step dots, no tip list, no second Back link), and the ISA's quiet
   "Administrator? Sign in with password". `Signup.jsx` is gone.
   `accounts/tests/test_one_door.py`.
 

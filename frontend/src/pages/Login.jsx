@@ -9,7 +9,6 @@ import { Button, FormField, Input, PasswordInput, Alert, Icon } from '../ui';
 import AuthLayout from '../components/AuthLayout';
 import PasswordChangeGate from '../components/PasswordChangeGate';
 import CodeEntry from '../components/auth/CodeEntry';
-import StepIndicator from '../components/auth/StepIndicator';
 import { useCountdown } from '../components/auth/codeHelpers';
 import PasswordFields, { passwordLooksValid } from '../components/auth/PasswordFields';
 import AccountSetup from './login/AccountSetup';
@@ -275,7 +274,7 @@ export default function Login() {
 
   const subheading = {
     email: '',
-    code: 'Check your Gmail inbox (and Spam).',
+    code: '',
     setup: 'Choose your role and add your details. You only do this once.',
     newpw: 'You are signed in. A password lets you sign in without waiting for a code.',
   }[view] || '';
@@ -293,7 +292,7 @@ export default function Login() {
         </div>
       </div>
     )
-    : view === 'newpw'
+    : view === 'newpw' || view === 'code'
       ? null
       : (
         <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 8 }}>
@@ -363,7 +362,6 @@ export default function Login() {
 
       {view === 'code' && (
         <div className="racco-signin-stack" style={{ marginTop: 'clamp(12px, 2vh, 22px)' }}>
-          <StepIndicator steps={reset ? ['Email', 'Code', 'New password'] : ['Email', 'Code']} current={2} />
           <CodeEntry
             email={email.trim()} code={code} onCode={setCode} onSubmit={submitCode}
             busy={busy} error={error} wait={wait} resending={resending} note={note}

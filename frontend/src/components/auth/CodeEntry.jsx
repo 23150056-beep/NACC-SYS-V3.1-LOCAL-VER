@@ -27,7 +27,7 @@ export default function CodeEntry({
         We emailed a 6-digit code to <strong style={{ overflowWrap: 'anywhere' }}>{email}</strong>.{' '}
         <button type="button" onClick={onChangeEmail} style={linkButtonStyle}>Change</button>
       </div>
-      <FormField label="6-digit code" hint="It expires in 10 minutes.">
+      <FormField label="6-digit code">
         <Input value={code} onChange={(e) => onCode(cleanCode(e.target.value))}
                placeholder="123456" inputMode="numeric" pattern="[0-9]*" maxLength={7}
                autoComplete="one-time-code" autoFocus required
@@ -39,21 +39,15 @@ export default function CodeEntry({
               iconRight={busy ? null : <Icon name="arrow-right" size={18} />}>
         {busy ? busyLabel : submitLabel}
       </Button>
-      <Button type="button" variant="secondary" size="md" fullWidth
-              aria-disabled={locked}
-              onClick={() => { if (!locked) onResend(); }}
-              style={locked ? { opacity: 0.6, cursor: 'not-allowed' } : undefined}>
-        {resending ? 'Sending…' : wait > 0 ? `Send a new code (${wait} s)` : 'Send a new code'}
-      </Button>
-      <details style={{ fontSize: 13.5, color: 'var(--text-muted)' }}>
-        <summary style={{ cursor: 'pointer', fontWeight: 700, color: 'var(--blue-600)' }}>Didn&rsquo;t get it?</summary>
-        <ul style={{ margin: '8px 0 0', paddingLeft: 20, display: 'flex', flexDirection: 'column', gap: 4 }}>
-          <li>Check Spam and Promotions.</li>
-          <li>Check the address above is right, and use Change if it is not.</li>
-          <li>Wait a minute, then press the resend button.</li>
-          <li>If it still does not come, ask the ISA to add you.</li>
-        </ul>
-      </details>
+      <div style={{ fontSize: 13.5, color: 'var(--text-muted)', textAlign: 'center' }}>
+        Didn&rsquo;t get it? Check Spam, or{' '}
+        <button type="button" aria-disabled={locked}
+                onClick={() => { if (!locked) onResend(); }}
+                style={{ ...linkButtonStyle, fontSize: 13.5,
+                         ...(locked ? { color: 'var(--text-muted)', cursor: 'not-allowed' } : {}) }}>
+          {resending ? 'sending…' : wait > 0 ? `send a new code in ${wait} s` : 'send a new code'}
+        </button>
+      </div>
     </form>
   );
 }
