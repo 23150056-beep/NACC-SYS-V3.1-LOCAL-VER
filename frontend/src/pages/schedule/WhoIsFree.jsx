@@ -50,7 +50,7 @@ export default function WhoIsFree({ onPick, version = 0, offered = null }) {
             <button
               key={p.id} type="button" className="racco-btn"
               onClick={() => onPick({ id: p.id, name: p.name })}
-              style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '8px 12px', borderRadius: 'var(--radius-lg)', border: '1px solid var(--border)', background: 'var(--surface)', cursor: 'pointer', font: 'inherit', textAlign: 'left', width: '100%', opacity: p.state === 'open' ? 1 : 0.7 }}
+              style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '8px 12px', borderRadius: 'var(--radius-lg)', border: p.state === 'open' ? '1px solid var(--border)' : '1px dashed var(--ink-400)', background: p.state === 'open' ? 'var(--surface)' : 'var(--ink-50)', cursor: 'pointer', font: 'inherit', textAlign: 'left', width: '100%' }}
             >
               <UserAvatar userId={p.id} name={p.name} tone="brand" size="sm" />
               <span style={{ flex: 1, minWidth: 0 }}>
