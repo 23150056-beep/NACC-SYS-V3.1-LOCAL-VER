@@ -551,8 +551,8 @@ availability window never does either. Those sessions were agreed with
 somebody; both screens report the count and change nothing.
 
 **The redesign, phase 1** (owner, 18 Dec 2026; design
-`docs/superpowers/specs/2026-12-18-calendar-booking-redesign-design.md`, phases
-2-3 still to build). Frontend only. `Schedule.jsx` is now the composition and
+`docs/superpowers/specs/2026-12-18-calendar-booking-redesign-design.md`, phase
+3 still to build). Frontend only. `Schedule.jsx` is now the composition and
 shared state; the parts live in `pages/schedule/` (`useScheduleData`,
 `ScheduleToolbar`, `ScheduleCalendar`, `BookingForm`, `AvailabilityForm`,
 `LeaveForm`, `AppointmentCard`, `AvailabilityPanel`, `DayList`, `AwayBanner`,
@@ -585,6 +585,45 @@ shared state; the parts live in `pages/schedule/` (`useScheduleData`,
   submits are `aria-disabled` and say why in a toast (the faded look is scoped
   to `.racco-schedule`). `?availability=1` opens only for `MANAGES_AVAILABILITY`.
   The two booking care gaps link to `/schedule?book=1&child=<id>`.
+
+**Phase 2: the side panel** (owner, 18 Dec 2026; "Phase 2 decisions" in the
+design note). `DayList` is gone; the day click opens that day in Today.
+- **`GET /api/schedule/needs-booking/`** (`scheduling/needs_booking.py`,
+  explicitly routed, `KEEPS_RECORDS`: a psychologist 403, anonymous 401) is
+  `alerts_for` over `scope_to_visible` active children, kept to
+  `no_upcoming_appointment` and `follow_up_overdue`. It never restates the
+  rule, and a test holds its ids equal to the Dashboard's booking care gaps
+  for a SW, the Officer and the ISA. Rows: child, case number, psychologist,
+  `has_referral`, `last_completed`, `overdue`, `bookable` (referral AND
+  psychologist), sorted bookable, overdue, never seen, oldest. Query count
+  pinned (`NeedsBookingQueryCountTest`: 11 / 11 / 8, flat with rows).
+- **Layout**: from 1100px a grid, the calendar beside a panel (320px, 360 from
+  1280) with Today / Needs booking / Availability; under 1100 a tab strip that
+  adds Calendar, one at a time (`SchedulePanel.jsx`, `role="tablist"`, arrows,
+  Home/End). `?panel=` (replace history) keeps the tab; Today is the default
+  on wide screens, Calendar on narrow ones. The Calendar tab has no
+  `aria-controls` (no panel element exists then; axe `aria-valid-attr-value`).
+  `?psy=` opens the psychologist page INSIDE the Availability tab.
+- **Today** (`TodayTab.jsx`) reads its own `todayAppointments` (the calendar may
+  be paged elsewhere) through the same chips and filters, a "Next: ..., in N
+  min" line (no live region: it changes every minute) and "Away today".
+  Completed/No-show on a past scheduled row come from `canRecordOutcome`, the
+  card's own rule, and `useOutcomeConfirm` is the one confirm and action for
+  both. A cancel or an outcome also refreshes Needs booking (`loadAll`).
+- **Needs booking** (`NeedsBookingTab.jsx`, `useNeedsBooking.js`): "Find a
+  time" asks `/availability/next-slots/?child=` for that row on press; a time
+  opens the form preset. "Can't book yet" links a missing referral to
+  `/reports?upload=1&child=` (Records reads no `upload`) and a missing
+  psychologist to `/children?edit=`. The tab's count is the bookable rows.
+- **Booking sits in the panel from 1100px** (a Drawer below). Every opener
+  goes through `startBooking()`, which asks "Close without saving?" before
+  replacing a form that CHANGED (compared with what it opened with, so a
+  preset is not a change): with no scrim, the toolbar, a slot click and
+  Reschedule are all live while it is open. Focus goes to the heading per
+  opening (`openKey`), and back to the `data-return-focus` row, else the
+  opener, else `[data-schedule-book]`. A psychologist not in `/psychologists/`
+  (unverified) shows as "<name> (not offered for booking)" rather than a blank
+  select. The refusal sits in an always-mounted `role="alert"` wrapper.
 
 **The calendar screen** (`pages/Schedule.jsx`, tested in a browser as a SW, a
 psychologist and the ISA on 2 Oct 2026):
