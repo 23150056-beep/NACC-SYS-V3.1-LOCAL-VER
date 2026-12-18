@@ -1,3 +1,4 @@
+from django.core.exceptions import ObjectDoesNotExist
 from rest_framework import serializers
 from rest_framework_simplejwt.serializers import TokenObtainPairSerializer
 from django.contrib.auth import get_user_model
@@ -32,6 +33,10 @@ class UserSerializer(serializers.ModelSerializer):
     requested_role_name = serializers.CharField(
         source="requested_role.role_name", read_only=True, default=None)
 
+    # A version, not the picture and not personal data: the screen asks for the
+    # image itself only when this is set, and re-asks when it changes.
+    photo_version = serializers.SerializerMethodField()
+
     class Meta:
         model = User
         fields = [
@@ -41,7 +46,7 @@ class UserSerializer(serializers.ModelSerializer):
             "role", "role_name",
             "requested_role", "requested_role_name",
             "fullname", "status", "must_change_password", "admin_takeover_pending",
-            "google_linked", "last_login", "created_at",
+            "google_linked", "last_login", "created_at", "photo_version",
         ]
         read_only_fields = [
             # Only the person holding the handset can change these, through
@@ -55,6 +60,14 @@ class UserSerializer(serializers.ModelSerializer):
 
     def get_google_linked(self, obj):
         return bool(obj.google_sub)
+
+    def get_photo_version(self, obj):
+        # An account with no profile row is normal. With select_related the
+        # missing row is already known, so this costs no query per user.
+        try:
+            return obj.profile.photo_version
+        except ObjectDoesNotExist:
+            return None
 
 
 class UserWriteSerializer(serializers.ModelSerializer):

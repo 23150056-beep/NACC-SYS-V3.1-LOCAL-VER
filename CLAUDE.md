@@ -2389,6 +2389,32 @@ is not a system user; see "The custodian and their texts".
   the handset too. Live-check rows count toward the agency's credits but
   not toward any per-number limit, so the tester's own number still works.
 
+## My Profile and the profile picture
+
+Owner's request, 18 Dec 2026; design in
+`docs/superpowers/specs/2026-12-18-profile-layout-and-photo-design.md`.
+
+- **The page is tabs, not one long column** (`?tab=`): Overview (stats,
+  activity, Intro), Profile (photo, PRC license, links), Notifications (mobile,
+  email). The ISA gets no Overview, for the old reason (its data would be the
+  whole agency's). The old sticky left column hid its own bottom cards.
+- **Any size of photo is picked, like Facebook**: the browser checks the type
+  only, the person crops it in a SQUARE box (drag, arrow keys, zoom), and only
+  Save shrinks it to a 512px WebP (~40 KB) and sends it. The server's 8 MB and
+  40-megapixel limits only ever meet what the browser made; they guard a
+  request that skipped the editor.
+- **The server never trusts the file** (`accounts/photos.py`): Pillow sniffs
+  the format (JPEG, PNG, WebP only), the pixel count is read from the header
+  BEFORE decoding, then it re-encodes to 512 and 128 WebP, which drops EXIF and
+  GPS. Old files are deleted on commit.
+- **Photos are fetched as blobs with the token** (`api/photo.js`): an
+  `<img src>` cannot carry it. `clearPhotoCache()` runs on every sign-out.
+  `photo_version` on the user is the cache key; `v=` that matches gets an
+  immutable cache header.
+- **Who sees a photo: its owner and the ISA** (`/users/<id>/photo/`, anyone
+  else 404). Showing colleagues each other's photos is a next step that needs
+  the owner's say-so.
+
 ## Role names on screen
 
 Administrator shows as **"ISA (Administrator)"** and Staff as **"SW (Staff)"**

@@ -6,7 +6,7 @@ from accounts.views import (
     LoginView, MeView, ChangePasswordView, UserViewSet, RoleListView, PsychologistListView,
     GoogleLoginView, EmailConfigTestView, GoogleAuthConfigView, SignupView,
     VerifySignupEmailView, ResendSignupEmailCodeView,
-    MyProfileView, MyPhoneView, MyEmailNotificationsView, SmsConfigTestView,
+    MyProfileView, MyPhotoView, MyPhoneView, MyEmailNotificationsView, SmsConfigTestView,
     AgencyProfileView,
 )
 
@@ -31,6 +31,8 @@ urlpatterns = [
     path("auth/me/", MeView.as_view(), name="me"),
     # Your own optional details. No id in the path on purpose — see the view.
     path("auth/me/profile/", MyProfileView.as_view(), name="my-profile"),
+    # Your own profile picture. No id, same rule.
+    path("auth/me/photo/", MyPhotoView.as_view(), name="my-photo"),
     # Your own mobile number and its verification. No id, same rule.
     path("auth/me/phone/", MyPhoneView.as_view(), name="my-phone"),
     # Which emails you get - one switch each. No id, same rule.
