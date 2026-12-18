@@ -1,0 +1,169 @@
+import { format } from 'date-fns';
+import { clockRange } from '../../utils/time';
+
+export const WEEKDAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+export const PURPOSES = [
+  { v: 'pre_assessment', label: 'Pre-Assessment' },
+  { v: 'session', label: 'Session' },
+  { v: 'follow_up', label: 'Follow-up' },
+];
+export const STATUS_TONE = { scheduled: 'brand', completed: 'success', no_show: 'amber', cancelled: 'neutral' };
+
+/* What each outcome button asks before it does anything.
+ *
+ * `cancel` is the reason this exists. The other two are claims about a session
+ * that has already happened and can be corrected by recording the other one;
+ * a cancelled appointment cannot be marked completed at all — the server
+ * refuses and tells you to book a new one — so it is the single button on this
+ * screen that cannot be taken back. It also reads "Cancel", which everywhere
+ * else in this app closes a panel.
+ *
+ * `consequence` is what the reader does not already know. "This cannot be
+ * undone" on its own is the kind of warning people learn to click past, so
+ * each says the specific thing: what stops being possible, or where it lands. */
+export const OUTCOME_CONFIRM = {
+  cancel: {
+    tone: 'danger',
+    icon: 'calendar-x',
+    title: 'Cancel this session?',
+    consequence: 'A cancelled session cannot be marked completed later — you would book a new one instead.',
+    confirmLabel: 'Cancel the session',
+    cancelLabel: 'Keep it',
+  },
+  complete: {
+    tone: 'brand',
+    icon: 'check',
+    title: 'Mark this session completed?',
+    consequence: 'This records that the session went ahead, and it shows on the child’s record.',
+    confirmLabel: 'Mark completed',
+    cancelLabel: 'Not yet',
+  },
+  no_show: {
+    tone: 'warning',
+    icon: 'alert-triangle',
+    title: 'Mark this as a no-show?',
+    consequence: 'This records that the child did not attend, and it stays on their record.',
+    confirmLabel: 'Mark no-show',
+    cancelLabel: 'Not yet',
+  },
+};
+export const SLOT_EMPTY = {
+  fontSize: 12.5, color: 'var(--text-muted)', padding: '9px 12px',
+  border: '1px dashed var(--border)', borderRadius: 'var(--radius-control)',
+};
+
+/* A working week is one pattern, not ten rows.
+
+   Listing every block separately meant "Mondays 08:00-12:00 / Mondays
+   13:00-17:00 / Tuesdays 08:00-12:00 / ..." — ten near-identical lines for an
+   ordinary Monday-to-Friday schedule, five edits to move a lunch break, and no
+   way to see the shape of somebody's week at a glance. Blocks that share a
+   time and a capacity are one line with the days beside it. */
+export function patternsOf(blocks) {
+  const byShape = new Map();
+  for (const b of blocks.filter((x) => x.date == null && x.weekday != null)) {
+    const key = `${b.start_time}|${b.end_time}|${b.capacity}`;
+    if (!byShape.has(key)) {
+      byShape.set(key, {
+        key,
+        start: String(b.start_time).slice(0, 5),
+        end: String(b.end_time).slice(0, 5),
+        capacity: b.capacity,
+        days: [],
+        blocks: [],
+        booked: 0,
+      });
+    }
+    const p = byShape.get(key);
+    p.days.push(b.weekday);
+    p.blocks.push(b);
+    p.booked += b.booked_ahead || 0;
+  }
+  return [...byShape.values()]
+    .map((p) => ({ ...p, days: [...p.days].sort((a, b) => a - b) }))
+    .sort((a, b) => a.start.localeCompare(b.start));
+}
+
+/* Which weekdays this psychologist actually works, read off their own blocks.
+   The date field accepts any day, and a native <input type="date"> cannot grey
+   out a weekday — so rather than let somebody wander onto a dead day and find
+   out only from the empty panel underneath, the field says which days exist
+   and offers the real ones. */
+export function workingWeekdays(blocks, psychologistId) {
+  return [...new Set(blocks
+    .filter((b) => String(b.psychologist) === String(psychologistId)
+                   && b.active !== false && b.weekday != null)
+    .map((b) => b.weekday))].sort((a, b) => a - b);
+}
+
+/* One window a day (owner, 9 Nov 2026): a day holds a single window and its
+   slot count is the day's limit, so adding availability to a day that has one
+   means editing it. These read the active windows the page already holds. */
+export const slotsWord = (n) => `${n} slot${n === 1 ? '' : 's'}`;
+export const describeBlock = (b) => `${clockRange(b.start_time, b.end_time)}, ${slotsWord(b.capacity)}`;
+export const forPsychologist = (blocks, psyId) => blocks.filter(
+  (b) => b.active !== false && psyId !== '' && psyId != null
+    && String(b.psychologist) === String(psyId));
+export const holderOfWeekday = (list, weekday, ignoreId) => list.find(
+  (b) => b.id !== ignoreId && b.date == null && Number(b.weekday) === Number(weekday));
+export const holderOfDate = (list, date, ignoreId) => list.find(
+  (b) => b.id !== ignoreId && date && b.date === date);
+
+/* Days that still hold two or more active windows (data from before the rule).
+   They keep working; "Combine into one" folds them into a single window with
+   the earliest start, the latest end and the slots added up. */
+export function crowdedDays(blocks) {
+  const groups = new Map();
+  for (const b of blocks.filter((x) => x.active !== false)) {
+    const key = `${b.psychologist}|${b.date ? `d:${b.date}` : `w:${b.weekday}`}`;
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(b);
+  }
+  return [...groups.entries()].filter(([, list]) => list.length > 1).map(([key, list]) => {
+    const sorted = [...list].sort((a, b) => a.id - b.id);
+    const starts = sorted.map((b) => String(b.start_time).slice(0, 5)).sort();
+    const ends = sorted.map((b) => String(b.end_time).slice(0, 5)).sort();
+    return {
+      key, blocks: sorted, ids: sorted.map((b) => b.id),
+      day: blockDay(sorted[0]), date: sorted[0].date, name: sorted[0].psychologist_name,
+      start: starts[0], end: ends[ends.length - 1],
+      capacity: sorted.reduce((n, b) => n + (b.capacity || 0), 0),
+    };
+  });
+}
+
+
+// Local date. toISOString() converts to UTC and hands back yesterday for
+// anybody east of Greenwich, which is all of the Philippines.
+export const isoOf = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+export const todayIso = () => isoOf(new Date());
+
+/* "Mondays", or "Sat 10 Oct 2026" for a window on one date. The list used to
+   add an "s" to whichever it had, and read "2026-10-10s". */
+export const blockDay = (b) => {
+  if (!b.date) return `${WEEKDAYS[b.weekday]}s`;
+  const [y, m, d] = String(b.date).split('-').map(Number);
+  return format(new Date(y, m - 1, d), 'EEE d MMM yyyy');
+};
+
+/* Every day a leave row covers, inclusive at both ends - the server's own
+   rule (scheduling/models.py Unavailability). Capped so a mistyped year cannot
+   build a ten-thousand-day list. */
+export function daysOfLeave(l) {
+  const [y, m, d] = String(l.starts_on).split('-').map(Number);
+  const [y2, m2, d2] = String(l.ends_on).split('-').map(Number);
+  const out = [];
+  const cursor = new Date(y, m - 1, d);
+  const last = new Date(y2, m2 - 1, d2);
+  for (let i = 0; i < 400 && cursor <= last; i += 1) {
+    out.push(isoOf(cursor));
+    cursor.setDate(cursor.getDate() + 1);
+  }
+  return out;
+}
+
+/* Days somebody is away, shaded on the calendar. The one thing that tells the
+   people booking, before they try, that a day is closed. */
+export const AWAY_STRIPES = 'repeating-linear-gradient(135deg, var(--amber-50), var(--amber-50) 7px, var(--amber-100) 7px, var(--amber-100) 14px)';
+
+export const STATUS_COLOR = { scheduled: 'var(--blue-600)', completed: 'var(--success-600)', no_show: 'var(--amber-500)', cancelled: 'var(--text-faint)' };
