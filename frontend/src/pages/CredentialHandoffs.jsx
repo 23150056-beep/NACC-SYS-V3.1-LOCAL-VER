@@ -2,7 +2,8 @@ import { useCallback, useEffect, useState } from 'react';
 import api from '../api/client';
 import { useToast } from '../context/ToastContext';
 import { useConfirm } from '../context/ConfirmContext';
-import { Avatar, Badge, Button, EmptyState, Icon, RoleBadge, TOOLBAR } from '../ui';
+import { Badge, Button, EmptyState, Icon, RoleBadge, TOOLBAR } from '../ui';
+import UserAvatar from '../components/UserAvatar';
 
 // Admin-only list of everyone still on a temporary password (must_change_password),
 // i.e. every account whose credentials still need to be handed over physically.
@@ -104,7 +105,7 @@ export default function CredentialHandoffs() {
               {users.map((u) => (
                 <div key={u.id} style={{ border: '1px solid var(--border)', borderRadius: 11, overflow: 'hidden' }}>
                   <div style={{ padding: '12px 14px', display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
-                    <Avatar name={u.fullname || u.email} tone="amber" size={38} />
+                    <UserAvatar user={u} name={u.fullname || u.email} tone="amber" size={38} />
                     <span style={{ flex: 1, minWidth: 160 }}>
                       <span style={{ display: 'block', fontWeight: 800, fontSize: 14, color: 'var(--text-strong)' }}>{u.fullname || u.username}</span>
                       <span className="racco-mono" style={{ display: 'block', fontSize: 12, color: 'var(--text-muted)' }}>{u.email}</span>

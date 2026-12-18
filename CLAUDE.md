@@ -2411,9 +2411,12 @@ Owner's request, 18 Dec 2026; design in
   `<img src>` cannot carry it. `clearPhotoCache()` runs on every sign-out.
   `photo_version` on the user is the cache key; `v=` that matches gets an
   immutable cache header.
-- **Who sees a photo: its owner and the ISA** (`/users/<id>/photo/`, anyone
-  else 404). Showing colleagues each other's photos is a next step that needs
-  the owner's say-so.
+- **Colleagues see each other's photos** (owner, 18 Dec 2026): any signed-in
+  account sees an ACTIVE account's photo; a pending or archived one's only its
+  owner and the ISA (a stranger's sign-up must not put a picture in front of
+  staff). `GET /api/people/photos/` is one `{id: version}` map, so a screen
+  that knows a person's id gets their face through `UserAvatar` with no change
+  to its own endpoint. Refreshed on focus at most every 5 minutes.
 
 ## Role names on screen
 

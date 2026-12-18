@@ -71,8 +71,78 @@ export function forgetPhotosOf(who, keepVersion) {
   });
 }
 
+/* Who has a picture, as {"<id>": "<version>"} from /people/photos/.
+ *
+ * One small answer instead of a photo field on every payload that names a
+ * person: an avatar that knows an id looks its version up here. It is fetched
+ * once per tab after sign-in (the first avatar to mount asks), again when the
+ * window regains focus if the last answer is five minutes old, and never twice
+ * at once. A colleague's new picture therefore shows within about five
+ * minutes; one's own change is written in at once with setOwnVersion.
+ * Components subscribe through useSyncExternalStore, so the map is replaced,
+ * never edited in place.
+ */
+const REFRESH_MS = 5 * 60 * 1000;
+let people = {};
+let peopleAt = 0;          // when the last answer arrived (0 = none yet)
+let peopleFlight = null;   // the one request in flight
+let wanted = false;        // somebody is signed in and has asked for the map
+let focusHooked = false;
+const listeners = new Set();
+const notify = () => { listeners.forEach((fn) => fn()); };
+
+export const subscribePeople = (fn) => { listeners.add(fn); return () => { listeners.delete(fn); }; };
+export const getPeoplePhotos = () => people;
+
+function fetchPeople() {
+  if (peopleFlight) return peopleFlight;
+  const mine = generation;
+  const p = api.get('/people/photos/')
+    .then((r) => {
+      // An answer that lands after a sign-out belongs to nobody now.
+      if (mine !== generation) return;
+      people = r.data && typeof r.data === 'object' ? r.data : {};
+      peopleAt = Date.now();
+      notify();
+    })
+    // A failure leaves the old map and the old time, so the next avatar or
+    // focus tries again; initials are shown meanwhile.
+    .catch(() => {})
+    // Clear only our own handle: a sign-out and sign-in may have started a
+    // newer request, and wiping its handle would allow a second one in flight.
+    .finally(() => { if (peopleFlight === p) peopleFlight = null; });
+  peopleFlight = p;
+  return p;
+}
+
+export function ensurePeoplePhotos() {
+  wanted = true;
+  if (!focusHooked && typeof window !== 'undefined') {
+    focusHooked = true;
+    window.addEventListener('focus', () => {
+      if (wanted && (!peopleAt || Date.now() - peopleAt >= REFRESH_MS)) fetchPeople();
+    });
+  }
+  if (!peopleAt) fetchPeople();
+}
+
+/* Your own picture changed: show it everywhere now, without waiting for the
+ * next refresh. A null version means the photo was removed. */
+export function setOwnVersion(id, version) {
+  if (id == null) return;
+  const next = { ...people };
+  if (version) next[String(id)] = version; else delete next[String(id)];
+  people = next;
+  notify();
+}
+
 export function clearPhotoCache() {
   generation += 1;
+  people = {};
+  peopleAt = 0;
+  peopleFlight = null;
+  wanted = false;
+  notify();
   urls.forEach((u) => { if (u) URL.revokeObjectURL(u); });
   urls.clear();
   inflight.clear();

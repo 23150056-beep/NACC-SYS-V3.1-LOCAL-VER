@@ -115,3 +115,43 @@ optimised for everything you're planning to add."
   Showing them on the team list, assignment cards and calendar is the obvious
   next step; it needs the owner to say staff photos are fine to show staff.
 - No Google profile picture import: it would send a request to Google per user.
+
+## Round two: colleagues see each other's photos (owner, 18 Dec 2026)
+
+The owner chose "Show to colleagues". What that means, and no more:
+
+- **Who**: any signed-in account sees the photo of any ACTIVE account. A
+  pending, archived or declined account's photo stays with its owner and the
+  ISA (a stranger's sign-up must not put a picture in front of staff). Anonymous
+  is still 401. `GET /api/users/<id>/photo/` follows this rule; anything else
+  is still 404, never 403.
+- **One map, not a field threaded through every payload**:
+  `GET /api/people/photos/` (any signed-in account) answers
+  `{"<user id>": "<photo_version>", ...}` for active accounts that HAVE a photo,
+  in one query. Nothing else: no names, no roles - a screen already knows who it
+  is showing; this only says which picture. `UserAvatar` takes an id (or a user
+  object) and reads the version from that map, so any screen that knows a staff
+  member's id gets their photo without its own endpoint changing.
+- **Freshness**: the map is fetched once per tab after sign-in and again when
+  the window regains focus, at most every 5 minutes; your own change updates it
+  at once (`updateUser` plus the map entry). A colleague's new photo therefore
+  shows within about 5 minutes, which is enough for a face beside a name.
+  Cleared on sign-out with the photo cache.
+- **Where colleagues' faces appear** (each already has the person's id; no
+  child's photo or name is involved anywhere):
+  - Calendar: the per-psychologist availability cards and the open
+    psychologist's header (`Schedule.jsx`).
+  - The record form's psychologist week grid (`PsychologistPicker.jsx`), a
+    small avatar before each name.
+  - The record drawer's People group: the assigned psychologist and the social
+    worker (`ChildDrawer.jsx`), if the child serializer already carries their
+    ids; if it does not, add `psychologist_id`/`social_worker_id` only if they
+    are not there under another name.
+  - The ISA's console people rows and reset picker, Access Requests and
+    Credential handoffs (the ISA already could; now through the same map).
+- The rendition rule is unchanged (128 up to 64px). A version not in the map
+  shows initials; a 404 is remembered as "no photo".
+- Tests: an active colleague's photo 200 for Staff and Psychologist; a pending
+  or archived account's 404 for them and 200 for the ISA and the owner; the map
+  lists only active accounts with photos, is one query whatever the number of
+  users, and 401 anonymous.

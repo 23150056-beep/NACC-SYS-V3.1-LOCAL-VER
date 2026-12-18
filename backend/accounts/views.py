@@ -440,6 +440,30 @@ def _photo_response(request, profile):
     return response
 
 
+class PeoplePhotosView(APIView):
+    """Which active accounts have a picture, and which version of it.
+
+    The answer is only `{"<user id>": "<version>"}`: no names, no roles. A
+    screen already knows whom it is showing; this says which face to fetch, so
+    no payload has to carry a photo field. One query whatever the number of
+    users. Pending, archived and declined accounts are left out, matching the
+    per-user route.
+    """
+    permission_classes = [permissions.IsAuthenticated]
+
+    def get(self, request):
+        rows = (UserProfile.objects
+                .filter(user__status=User.ACTIVE)
+                .exclude(photo="").exclude(photo__isnull=True)
+                .values_list("user_id", "photo"))
+        out = {}
+        for user_id, name in rows:
+            version = photos.version_of(name)
+            if version:
+                out[str(user_id)] = version
+        return Response(out)
+
+
 class MyPhotoView(APIView):
     """Your own profile picture. No id, the `auth/me/` rule.
 
@@ -834,8 +858,10 @@ class UserViewSet(viewsets.ModelViewSet):
     @action(detail=True, methods=["get"], url_path="photo",
             permission_classes=[permissions.IsAuthenticated])
     def photo(self, request, pk=None):
-        """An account's picture, for the ISA (the directory is theirs) or the
-        account itself. Anybody else gets 404, not 403: whether a colleague has
+        """An account's picture. Any signed-in account may see an ACTIVE
+        account's; one that is pending, archived or declined belongs to its
+        owner and the ISA only, so a stranger's sign-up cannot put a face in
+        front of staff. Everything else is 404, not 403: whether somebody has
         a photo is not something to confirm."""
         # The router takes any text as a pk; a non-number is simply not found
         # (it would otherwise raise inside the query for an administrator).
@@ -843,7 +869,8 @@ class UserViewSet(viewsets.ModelViewSet):
             return Response({"detail": "Not found."}, status=status.HTTP_404_NOT_FOUND)
         role = getattr(getattr(request.user, "role", None), "role_name", None)
         if str(request.user.pk) != str(pk) and role != Role.ADMINISTRATOR:
-            return Response({"detail": "Not found."}, status=status.HTTP_404_NOT_FOUND)
+            if not User.objects.filter(pk=pk, status=User.ACTIVE).exists():
+                return Response({"detail": "Not found."}, status=status.HTTP_404_NOT_FOUND)
         profile = UserProfile.objects.filter(user_id=pk).first()
         return _photo_response(request, profile)
 

@@ -244,15 +244,32 @@ class ServingTest(Base):
         self.assertEqual(self.client.get(ME).status_code, 401)
         self.assertEqual(self.client.put(ME, {}, format="multipart").status_code, 401)
 
-    def test_user_photo_admin_and_self_only(self):
+    def test_user_photo_active_colleague_admin_and_self(self):
         url = f"/api/users/{self.me.pk}/photo/"
         self.assertEqual(self.client.get(url).status_code, 200)  # self
         self.auth("admin@racco1.gov.ph")
         self.assertEqual(self.client.get(url).status_code, 200)
-        self.auth("other@racco1.gov.ph")
-        self.assertEqual(self.client.get(url).status_code, 404)
+        self.auth("other@racco1.gov.ph")  # an active colleague, Staff
+        self.assertEqual(self.client.get(url).status_code, 200)
         self.client.credentials()
         self.assertEqual(self.client.get(url).status_code, 401)
+
+    def test_a_psychologist_sees_an_active_colleague(self):
+        role = Role.objects.create(role_name=Role.PSYCHOLOGIST)
+        self.make("psy@racco1.gov.ph", role)
+        self.auth("psy@racco1.gov.ph")
+        self.assertEqual(self.client.get(f"/api/users/{self.me.pk}/photo/").status_code, 200)
+
+    def test_a_non_active_account_photo_is_for_its_owner_and_the_isa(self):
+        for status in (User.PENDING, User.ARCHIVED):
+            User.objects.filter(pk=self.me.pk).update(status=status)
+            url = f"/api/users/{self.me.pk}/photo/"
+            self.auth("other@racco1.gov.ph")
+            self.assertEqual(self.client.get(url).status_code, 404, status)
+            self.auth("admin@racco1.gov.ph")
+            self.assertEqual(self.client.get(url).status_code, 200, status)
+        # The owner's own route never depended on status.
+        User.objects.filter(pk=self.me.pk).update(status=User.ACTIVE, is_active=True)
 
     def test_user_photo_without_one_is_404_for_admin(self):
         self.auth("admin@racco1.gov.ph")
@@ -294,3 +311,55 @@ class VersionInPayloadsTest(Base):
             if i % 2:
                 UserProfile.objects.create(user=u)
         self.assertEqual(count(), few)
+
+
+class PeoplePhotosMapTest(Base):
+    URL = "/api/people/photos/"
+
+    def give_photo(self, user):
+        large, small = "profile_photos/%s.webp", "profile_photos/%s-128.webp"
+        token = "%012x" % (user.pk * 7919)
+        UserProfile.objects.update_or_create(
+            user=user, defaults={"photo": large % token, "photo_small": small % token})
+        return token
+
+    def test_lists_only_active_accounts_with_a_photo(self):
+        mine = self.give_photo(self.me)
+        pending = self.make("pending@racco1.gov.ph", self.staff_role)
+        self.give_photo(pending)
+        User.objects.filter(pk=pending.pk).update(status=User.PENDING)
+        archived = self.make("gone@racco1.gov.ph", self.staff_role)
+        self.give_photo(archived)
+        User.objects.filter(pk=archived.pk).update(status=User.ARCHIVED)
+        UserProfile.objects.get_or_create(user=self.other)  # a profile, no photo
+        self.auth("other@racco1.gov.ph")
+        r = self.client.get(self.URL)
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(r.data, {str(self.me.pk): mine})
+
+    def test_the_version_matches_the_one_the_owner_sees(self):
+        self.auth("me@racco1.gov.ph")
+        version = self.put(jpeg()).data["photo_version"]
+        self.auth("other@racco1.gov.ph")
+        self.assertEqual(self.client.get(self.URL).data[str(self.me.pk)], version)
+
+    def test_anonymous_is_401(self):
+        self.assertEqual(self.client.get(self.URL).status_code, 401)
+
+    def test_one_query_whatever_the_number_of_photos(self):
+        from django.db import connection
+        from django.test.utils import CaptureQueriesContext
+        self.auth("other@racco1.gov.ph")
+
+        def count():
+            with CaptureQueriesContext(connection) as ctx:
+                self.assertEqual(self.client.get(self.URL).status_code, 200)
+            return len(ctx)
+
+        for i in range(2):
+            self.give_photo(self.make(f"a{i}@racco1.gov.ph", self.staff_role))
+        two = count()
+        for i in range(4):
+            self.give_photo(self.make(f"b{i}@racco1.gov.ph", self.staff_role))
+        self.assertEqual(count(), two)
+        self.assertEqual(len(self.client.get(self.URL).data), 6)

@@ -3,7 +3,7 @@ import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
 import { useConfirm } from '../../context/ConfirmContext';
 import { Button, Icon, Modal } from '../../ui';
-import { forgetPhotosOf, removeMyPhoto, uploadMyPhoto } from '../../api/photo';
+import { forgetPhotosOf, removeMyPhoto, setOwnVersion, uploadMyPhoto } from '../../api/photo';
 
 /* Choose a picture, place it in a square frame, save.
  *
@@ -202,6 +202,7 @@ export default function PhotoEditor({ open, onClose }) {
       updateUser({ photo_version: data.photo_version });
       forgetPhotosOf('me', data.photo_version);
       if (user?.id != null) forgetPhotosOf(user.id, data.photo_version);
+      setOwnVersion(user?.id, data.photo_version);
       toast.success('Profile picture saved.');
       onClose();
     } catch (err) {
@@ -222,6 +223,7 @@ export default function PhotoEditor({ open, onClose }) {
       updateUser({ photo_version: data.photo_version ?? null });
       forgetPhotosOf('me', null);
       if (user?.id != null) forgetPhotosOf(user.id, null);
+      setOwnVersion(user?.id, null);
       toast.success('Profile picture removed.');
       onClose();
     } catch (err) {
