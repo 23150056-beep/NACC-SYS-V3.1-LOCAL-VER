@@ -969,6 +969,16 @@
   "sw_other": "refused",
   "sw_own": "refused"
  },
+ "GET api/schedule/needs-booking/": {
+  "anonymous": "refused",
+  "isa": "past:rows",
+  "norole": "refused",
+  "officer": "past:rows",
+  "probe": "refused",
+  "psy": "refused",
+  "sw_other": "past:rows",
+  "sw_own": "past:empty"
+ },
  "GET api/self-report-flags/": {
   "anonymous": "refused",
   "isa": "past:rows",

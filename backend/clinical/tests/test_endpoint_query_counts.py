@@ -295,3 +295,32 @@ class CaseworkDeskQueryCountTest(_World):
         with CaptureQueriesContext(connection) as queries:
             self.client.get("/api/social-workers/")
         self.assertEqual(1, len(queries), [q["sql"][:120] for q in queries])
+
+
+class NeedsBookingQueryCountTest(_World):
+    """GET /api/schedule/needs-booking/: the Calendar's list reads the care-gap
+    rule once, so the count does not grow with the children."""
+    CEILING = 12
+
+    def setUp(self):
+        super().setUp()
+        self.officer = User.objects.create_user(
+            email="o@x.ph", username="o@x.ph", password="pw12345678",
+            role=Role.objects.get_or_create(role_name=Role.OFFICER)[0])
+
+    def test_the_list_does_not_grow_with_the_children(self):
+        url = "/api/schedule/needs-booking/"
+        for who in (self.staff, self.officer, self.admin):
+            self.add_children(2)
+            # No upcoming session, no referral, no psychologist: a listed row.
+            Child.objects.create(first_name="Open", last_name=f"{who.pk}-0",
+                                 case_type="Adoption", social_worker=self.staff)
+            few, _ = self.count(who, url)
+            self.add_children(6)
+            for i in range(1, 4):
+                Child.objects.create(first_name="Open", last_name=f"{who.pk}-{i}",
+                                     case_type="Adoption", social_worker=self.staff)
+            many, response = self.count(who, url)
+            self.assertEqual(few, many, f"grew with the rows for {who.email}")
+            self.assertLessEqual(many, self.CEILING)
+            self.assertGreaterEqual(len(response.data), 3)
