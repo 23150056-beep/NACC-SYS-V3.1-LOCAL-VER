@@ -7,7 +7,7 @@ import { useAuth } from '../../context/AuthContext';
 import { useConfirm, useNotice } from '../../context/ConfirmContext';
 import { useToast } from '../../context/ToastContext';
 import {
-  Alert, Avatar, Button, Icon, Input, Modal, ROLE_META, Skeleton, roleLabel,
+  Alert, Button, Icon, Input, Modal, ROLE_META, Skeleton, roleLabel,
 } from '../../ui';
 import { assistantSwitchConfirm } from '../../utils/assistantSwitch';
 import { smsTestConfirm } from '../../utils/smsTestConfirm';
@@ -15,6 +15,7 @@ import { useSingleFlight } from '../../utils/singleFlight';
 import { plural } from './consoleParts';
 import { TransferDrawer, useTransferDone } from './TransferDrawer';
 import { PsychCaseloadDrawer, usePsychCaseloadDone } from './PsychCaseloadDrawer';
+import UserAvatar from '../../components/UserAvatar';
 
 /* The footer of the ISA's admin console: everything an administrator does
  * rather than reads, grouped under the queues it acts on.
@@ -153,7 +154,7 @@ function ResetPicker({ onClose }) {
                 type="button" className="racco-pick-row" onClick={() => pick(u)} onKeyDown={(e) => onRowKey(e, i)}
                 style={{ display: 'flex', alignItems: 'center', gap: 11, width: '100%', padding: '9px 12px', border: 'none', background: 'transparent', textAlign: 'left', cursor: 'pointer', fontFamily: 'var(--font-sans)' }}
               >
-                <Avatar name={nameOf(u)} size="sm" tone={ROLE_META[u.role_name]?.avatar || 'brand'} />
+                <UserAvatar userId={u.id} name={nameOf(u)} size="sm" tone={ROLE_META[u.role_name]?.avatar || 'brand'} />
                 <span style={{ flex: 1, minWidth: 0 }}>
                   <span style={{ display: 'block', fontWeight: 700, fontSize: 13, color: 'var(--text-strong)', overflowWrap: 'anywhere' }}>{nameOf(u)}</span>
                   <span className="racco-mono" style={{ display: 'block', fontSize: 11.5, color: 'var(--text-muted)', overflowWrap: 'anywhere' }}>{u.email}</span>

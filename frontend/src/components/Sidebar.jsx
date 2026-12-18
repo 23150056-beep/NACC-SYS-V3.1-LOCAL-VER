@@ -6,6 +6,7 @@ import { useCensus } from '../context/CensusContext';
 import { Icon, ROLE_META, roleLabel } from '../ui';
 import { railIsActive, railRowsFor, screenIdFor } from '../config/nav';
 import { initialsOf, PURPOSE_LABEL, scheduleName } from '../utils/child';
+import UserAvatar from './UserAvatar';
 import { clock } from '../utils/time';
 
 /* The left rail: every destination, labelled, in the order the work happens.
@@ -98,9 +99,8 @@ export default function Sidebar() {
     >
       {labels && (
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '8px 10px', borderRadius: 'var(--radius-control)', background: 'var(--surface)', border: '1px solid var(--border)', flex: 'none' }}>
-          <span style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: 34, height: 34, borderRadius: '50%', flex: 'none', background: 'var(--amber-400)', color: 'var(--amber-900)', fontFamily: 'var(--font-display)', fontWeight: 800, fontSize: 13 }}>
-            {initialsOf(name)}
-          </span>
+          <UserAvatar user={user} size={34}
+                      fallbackStyle={{ background: 'var(--amber-400)', color: 'var(--amber-900)', fontWeight: 800 }} />
           <span style={{ minWidth: 0 }}>
             <span style={{ display: 'block', fontWeight: 800, fontSize: 13.5, color: 'var(--text-strong)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{name}</span>
             <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontWeight: 700, fontSize: 10.5, color: 'var(--text-muted)' }}>

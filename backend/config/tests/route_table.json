@@ -29,6 +29,16 @@
   "sw_other": "past",
   "sw_own": "past"
  },
+ "DELETE api/auth/me/photo/": {
+  "anonymous": "refused",
+  "isa": "past",
+  "norole": "refused",
+  "officer": "past",
+  "probe": "past",
+  "psy": "past",
+  "sw_other": "past",
+  "sw_own": "past"
+ },
  "DELETE api/availability/<pk>/": {
   "anonymous": "refused",
   "isa": "past",
@@ -399,6 +409,16 @@
   "sw_other": "past",
   "sw_own": "past"
  },
+ "GET api/auth/me/photo/": {
+  "anonymous": "refused",
+  "isa": "hidden",
+  "norole": "refused",
+  "officer": "hidden",
+  "probe": "hidden",
+  "psy": "hidden",
+  "sw_other": "hidden",
+  "sw_own": "hidden"
+ },
  "GET api/auth/me/profile/": {
   "anonymous": "refused",
   "isa": "past",
@@ -759,6 +779,16 @@
   "sw_other": "past",
   "sw_own": "past"
  },
+ "GET api/people/photos/": {
+  "anonymous": "refused",
+  "isa": "past",
+  "norole": "refused",
+  "officer": "past",
+  "probe": "past",
+  "psy": "past",
+  "sw_other": "past",
+  "sw_own": "past"
+ },
  "GET api/pre-assessments/": {
   "anonymous": "refused",
   "isa": "past:rows",
@@ -1038,6 +1068,16 @@
   "psy": "refused",
   "sw_other": "refused",
   "sw_own": "refused"
+ },
+ "GET api/users/<pk>/photo/": {
+  "anonymous": "refused",
+  "isa": "hidden",
+  "norole": "refused",
+  "officer": "hidden",
+  "probe": "hidden",
+  "psy": "hidden",
+  "sw_other": "hidden",
+  "sw_own": "hidden"
  },
  "PATCH api/agency-profile/": {
   "anonymous": "refused",
@@ -1990,6 +2030,16 @@
   "sw_own": "invalid"
  },
  "PUT api/auth/me/phone/": {
+  "anonymous": "refused",
+  "isa": "invalid",
+  "norole": "refused",
+  "officer": "invalid",
+  "probe": "invalid",
+  "psy": "invalid",
+  "sw_other": "invalid",
+  "sw_own": "invalid"
+ },
+ "PUT api/auth/me/photo/": {
   "anonymous": "refused",
   "isa": "invalid",
   "norole": "refused",

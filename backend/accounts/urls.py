@@ -10,7 +10,7 @@ from accounts.token_auth import PasswordBoundTokenRefreshView
 from accounts.views import (
     LoginView, MeView, ChangePasswordView, UserViewSet, RoleListView, PsychologistListView,
     GoogleLoginView, EmailConfigTestView, GoogleAuthConfigView,
-    MyProfileView, MyPhoneView, MyEmailNotificationsView, SmsConfigTestView,
+    MyProfileView, MyPhotoView, PeoplePhotosView, MyPhoneView, MyEmailNotificationsView, SmsConfigTestView,
     AgencyProfileView,
 )
 
@@ -41,6 +41,10 @@ urlpatterns = [
     path("auth/me/", MeView.as_view(), name="me"),
     # Your own optional details. No id in the path on purpose — see the view.
     path("auth/me/profile/", MyProfileView.as_view(), name="my-profile"),
+    # Your own profile picture. No id, same rule.
+    path("auth/me/photo/", MyPhotoView.as_view(), name="my-photo"),
+    # Which colleagues have a picture (id -> version), for every avatar.
+    path("people/photos/", PeoplePhotosView.as_view(), name="people-photos"),
     # Your own mobile number and its verification. No id, same rule.
     path("auth/me/phone/", MyPhoneView.as_view(), name="my-phone"),
     # Make, change or remove your own password; the code that confirms it.

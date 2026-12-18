@@ -12,7 +12,7 @@ import { useChildren } from '../context/ChildrenContext';
 import { clock, clockRange, exactDate } from '../utils/time';
 import { SESSION_MINUTES, lengthNote, scheduleName, shortName } from '../utils/child';
 import {
-  Alert, Avatar, Badge, Button, Card, ConfirmDialog, Drawer, FormField, hoverLift, Icon, iconBtn, Input, Modal, PAGE, PageHeader, Select, TimeInput,
+  Alert, Badge, Button, Card, ConfirmDialog, Drawer, FormField, hoverLift, Icon, iconBtn, Input, Modal, PAGE, PageHeader, Select, TimeInput,
 } from '../ui';
 import { prefetchBriefs } from '../api/assistant';
 import { useAssistant } from '../context/AssistantContext';
@@ -21,6 +21,7 @@ import { useSearchParams } from 'react-router-dom';
 import { firstError } from '../utils/errors';
 import { useSingleFlight } from '../utils/singleFlight';
 import { EVERY_ROLE } from '../config/roles';
+import UserAvatar from '../components/UserAvatar';
 import BookingMonth from './schedule/MonthSlots';
 import { spokenDays, useMonthSlots } from './schedule/monthSlots';
 import { usePsychologistPicker, pickerOption } from './schedule/psychologistPicker';
@@ -964,7 +965,7 @@ export default function Schedule() {
           </div>
           <Card padding="22px" style={{ marginBottom: 18 }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
-              <Avatar name={openPsy.name} tone="brand" size="lg" />
+              <UserAvatar userId={openPsy.id} name={openPsy.name} tone="brand" size="lg" />
               <div>
                 <div style={{ fontFamily: 'var(--font-display)', fontWeight: 800, fontSize: 20, color: 'var(--text-strong)' }}>{openPsy.name}</div>
                 <div style={{ fontSize: 12.5, color: 'var(--text-muted)' }}>
@@ -1218,7 +1219,7 @@ export default function Schedule() {
                   onKeyDown={(ev) => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); setOpenPsy({ id: g.id, name: g.name }); } }}
                   {...hoverLift()}
                   style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '14px 16px', borderRadius: 'var(--radius-lg)', border: '1px solid var(--border)', background: 'var(--surface)', boxShadow: 'var(--shadow-xs)', cursor: 'pointer', transition: 'var(--transition-base)' }}>
-                  <Avatar name={g.name} tone="brand" />
+                  <UserAvatar userId={g.id} name={g.name} tone="brand" />
                   <div style={{ flex: 1, minWidth: 0 }}>
                     <div style={{ fontWeight: 700, fontSize: 14, color: 'var(--text-strong)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{g.name}</div>
                     <div style={{ fontSize: 11.5, color: 'var(--text-muted)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>

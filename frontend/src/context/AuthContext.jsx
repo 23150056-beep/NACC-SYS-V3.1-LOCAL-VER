@@ -6,6 +6,7 @@ import {
   takeForUser, userIdOf,
 } from '../api/session';
 import { forgetRecentChildren } from '../utils/search';
+import { clearPhotoCache } from '../api/photo';
 
 const AuthContext = createContext(null);
 
@@ -193,6 +194,9 @@ export function AuthProvider({ children }) {
     } catch { /* private browsing / storage unavailable */ }
     // And the search box's "Recent" list, for the same reason.
     forgetRecentChildren();
+    // Profile pictures are held as object URLs; the next person on this
+    // computer must not be able to see the last one's.
+    clearPhotoCache();
     setUser(null);
   }, []);
 
@@ -216,6 +220,7 @@ export function AuthProvider({ children }) {
   const dropSession = useCallback(() => {
     clearTokens();
     forgetRecentChildren();
+    clearPhotoCache();
     setUser(null);
     setLoading(false);
   }, []);
