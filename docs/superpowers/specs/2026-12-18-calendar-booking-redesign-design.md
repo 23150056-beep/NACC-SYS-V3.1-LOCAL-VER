@@ -287,3 +287,64 @@ and it fails open on an error. Clicking a psychologist filters to them.
 - **The drag-and-drop addon brings its own CSS and markup.** It must not add
   axe violations beyond the two known ones. If it does, drag ships off and the
   card's Reschedule stays.
+
+## Phase 2 decisions (18 Dec 2026, before building)
+
+**Needs booking reads the server's care-gap rule, not a browser copy.**
+The plan above had the browser work the list out from `/children/` and a
+12-month appointments read. That would be a second statement of a rule that
+already exists: `care_gaps._booking_gaps` (`no_upcoming_appointment`,
+`follow_up_overdue`), which the Dashboard, Records' "Need something" and the
+assistant's `list_care_gaps` all read through `alerts_for`. So:
+
+- **New endpoint `GET /api/schedule/needs-booking/`.** It is explicitly
+  routed, so a deploy probe can tell it from a 404.
+  - **Who can call it:** `capabilities.KEEPS_RECORDS` only (a SW, the RACC
+    Officer, the ISA). A psychologist gets 403 and nobody signed in gets 401.
+  - **Which children:** the asker's `scope_to_visible` active children, put
+    through `alerts_for(request, ...)` and kept to the two booking gap types.
+  - **What each row carries:** `child_id`, `child_name`, `case_number`,
+    `psychologist` (id and name, or null), `has_referral`, `last_completed`
+    (date or null), `overdue` (bool), and `bookable`. A child is bookable when
+    it has both a referral and a psychologist.
+  - **Order:** bookable rows first, then overdue, then never seen, then the
+    oldest last session.
+  - **Pinned:** the query count, and the route table (every role decided).
+  - **The equivalence test:** the endpoint's child ids equal the
+    `care_gaps` booking gaps in `/reports/dashboard/` for the same user.
+- **The tab** shows the bookable rows with "Find a time"
+  (`/availability/next-slots/?child=`, asked for that row only, when pressed,
+  offering up to 3 times; picking one opens the booking form filled in).
+  Rows that cannot be booked yet are listed under "Can't book yet" with the
+  reason (no case referral, no psychologist) and a link to the record. The
+  tab's count is the bookable rows.
+- **Names:** the list holds the asker's own visible children only, so names
+  are shown. This is the same scope as Records.
+
+**The panel, concretely.**
+- **From 1100px wide** the page is a two-column grid: calendar on the left,
+  the panel on the right at about 360px, with its own scroll.
+- **Below 1100px** a tab strip (Calendar, Today, Needs booking, Availability)
+  shows one at a time.
+- **`?panel=`** holds the tab. The default is Today; on narrow screens the
+  default is Calendar.
+- **The Availability tab** hosts the existing availability cards and the
+  psychologist page (`?psy=`). The page swap goes away at every width.
+- **Clicking a day** shows that day's list in the Today tab, with
+  "Back to today". The `DayList` modal is retired.
+- **Booking (wide screens):**
+  - The form replaces the panel's content, with a "Book" heading and Close.
+    Focus moves to the heading on open.
+  - Escape or Close returns focus to the button that opened it. A form with
+    input asks before closing.
+  - Every existing behaviour of the form (month, picker, refusal re-ask,
+    confirm, single flight) is unchanged.
+- **Booking (narrow screens):** the form stays the `Drawer`.
+- **Availability and leave forms** stay drawers at every width.
+- **Today** lists today's sessions, with a "Next: 9:00 AM, in 20 min" line
+  and "Away today".
+  - On a past, still-scheduled session, the session's own psychologist (and
+    the ISA) see Completed / No-show buttons. They use the card's rule,
+    extracted to one helper that both the card and the row import.
+  - These buttons take the same confirm and the same server action as the
+    card.
