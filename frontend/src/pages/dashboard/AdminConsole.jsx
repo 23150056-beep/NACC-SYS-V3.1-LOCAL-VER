@@ -7,9 +7,10 @@ import { useAuth } from '../../context/AuthContext';
 import { useCensus } from '../../context/CensusContext';
 import { useConfirm } from '../../context/ConfirmContext';
 import { useLayout } from '../../context/LayoutContext';
-import { Avatar, Button, Icon, IconChip, ROLE_META, Skeleton } from '../../ui';
+import { Button, Icon, IconChip, ROLE_META, Skeleton } from '../../ui';
 import { clock, timeAgo } from '../../utils/time';
 import ConsoleActions from './ConsoleActions';
+import UserAvatar from '../../components/UserAvatar';
 
 /* The ISA's admin console, at the top of their Dashboard.
  *
@@ -658,7 +659,7 @@ function PersonLine({ person, tone, sub, right }) {
   const avatarTone = tone || (person.role === 'Staff' ? 'amber' : 'brand');
   return (
     <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '4px 0', minWidth: 0 }}>
-      <Avatar name={person.name} size={26} tone={avatarTone} />
+      <UserAvatar userId={person.id} name={person.name} size={26} tone={avatarTone} />
       <span style={{ flex: 1, minWidth: 0 }}>
         <button
           type="button" onClick={() => navigate(`/users?edit=${person.id}`)} title={person.name}

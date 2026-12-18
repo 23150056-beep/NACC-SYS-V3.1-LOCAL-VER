@@ -1,6 +1,8 @@
 from django.conf import settings
 from django.contrib.auth.models import AbstractUser
-from django.db import models
+from django.db import models, transaction
+from django.db.models.signals import post_delete
+from django.dispatch import receiver
 from django.utils import timezone
 
 from accounts.managers import UserManager
@@ -170,11 +172,21 @@ class UserProfile(models.Model):
     # a lapsed license is a fact about the person, not an input error.
     license_number = models.CharField(max_length=50, blank=True, default="")
     license_valid_until = models.DateField(null=True, blank=True)
+    # The profile picture, as two WebP squares (512 and 128) made by
+    # accounts/photos.py. Kept here and not on User for the reason above: the
+    # directory serializer must not pick up anything by accident.
+    photo = models.FileField(null=True, blank=True, max_length=200)
+    photo_small = models.FileField(null=True, blank=True, max_length=200)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
     class Meta:
         db_table = "tbl_user_profile"
+
+    @property
+    def photo_version(self):
+        from accounts.photos import version_of
+        return version_of(self.photo.name if self.photo else None)
 
     def __str__(self):
         return f"Profile for {self.user.email}"
@@ -407,3 +419,12 @@ class EmailSendRecord(models.Model):
 
     def __str__(self):
         return f"{self.kind} from {self.actor_id} to {self.recipient_id}"
+
+
+@receiver(post_delete, sender=UserProfile)
+def _remove_photo_files(sender, instance, **kwargs):
+    """An account that is deleted takes its pictures with it."""
+    for field in (instance.photo, instance.photo_small):
+        if field and field.name:
+            name, storage = field.name, field.storage
+            transaction.on_commit(lambda n=name, s=storage: s.delete(n))

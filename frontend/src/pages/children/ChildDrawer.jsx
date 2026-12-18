@@ -13,6 +13,7 @@ import { ADMISSION, CASE_TYPE_FIELDS, PLACEMENT, SPECIAL_NEEDS, dateFieldFor } f
 import { PURPOSE_LABEL, fmtDay, fmtTime, localDate } from './shared';
 import { clock, clockRange } from '../../utils/time';
 import { firstError } from '../../utils/errors';
+import UserAvatar from '../../components/UserAvatar';
 import './drawer.css';
 
 /* Text typed into the record's boxes, shown as typed: its line breaks kept,
@@ -217,14 +218,14 @@ export default function ChildDrawer({ child, upcoming = [], canEdit, canTerminat
       ['Pre-Assessment', child.pre_assessment_status || '—', PRE_ASSESSMENT_HINT[child.pre_assessment_status]],
     ]],
     ['People', [
-      ['Assigned Psychologist', child.psychologist_name || '—'],
+      ['Assigned Psychologist', child.psychologist_name || '—', null, child.psychologist],
       // Asked, not yet accepted (backend children/assignment.py) - and the last
       // answer when it was no. Both come only to the ISA and social workers.
       ...(child.pending_assignment
         ? [['Waiting on', `${child.pending_assignment.psychologist_name} to accept`]] : []),
       ...(!child.pending_assignment && child.declined_assignment
         ? [['Declined by', `${child.declined_assignment.psychologist_name}: “${child.declined_assignment.reason}”`]] : []),
-      ['Social Worker', child.social_worker_name || 'No social worker yet'],
+      ['Social Worker', child.social_worker_name || 'No social worker yet', null, child.social_worker],
       // Who the child lives with now, and whether they get appointment texts
       // (backend children/custodian.py).
       ...(asked('custodian_name') || child.custodian_name ? [['Custodian', child.custodian_name || '—']] : []),
@@ -323,11 +324,16 @@ export default function ChildDrawer({ child, upcoming = [], canEdit, canTerminat
             {groups.map(([heading, rows]) => (
               <div key={heading} className="racco-cd-group" role="group" aria-label={heading}>
                 <div className="racco-eyebrow racco-cd-group-h">{heading}</div>
-                {rows.map(([k, v, hint]) => (
+                {rows.map(([k, v, hint, personId]) => (
                   <div key={k} className="racco-cd-row">
                     <span className="racco-cd-label">{k}</span>
                     <span className={v === '—' ? 'racco-cd-value racco-cd-empty' : 'racco-cd-value'}>
-                      {v}
+                      {personId != null && v !== '—' ? (
+                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
+                          <UserAvatar userId={personId} name={String(v)} size={24} tone="brand" />
+                          <span>{v}</span>
+                        </span>
+                      ) : v}
                       {hint && <span className="racco-cd-hint">{hint}</span>}
                     </span>
                   </div>

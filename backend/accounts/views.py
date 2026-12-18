@@ -5,11 +5,14 @@ import string
 from rest_framework import generics, permissions, viewsets, status
 from rest_framework.decorators import action
 from rest_framework.exceptions import AuthenticationFailed
+from rest_framework.parsers import MultiPartParser
 from rest_framework.response import Response
+from rest_framework.views import APIView
 from rest_framework_simplejwt.views import TokenObtainPairView
 from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.db import DatabaseError, transaction
+from django.core.files.base import ContentFile
 from django.db.models import Count, Q
 
 from accounts.google_auth import (
@@ -21,7 +24,7 @@ from accounts import email_notifications, email_verification
 from accounts.lockout import (ADDRESS_LOCK_LABEL, client_ip, clear_failures, is_locked,
                               readable_sign_in_name, register_failure)
 from accounts.models import AgencyProfile, EmailOptOut, Role, UserProfile
-from accounts import signup_limit
+from accounts import photos, signup_limit
 from accounts.permissions import IsAdministrator, IsAdminOrStaff
 from children.models import Child
 from accounts.serializers import (
@@ -405,6 +408,123 @@ class MyProfileView(generics.RetrieveUpdateAPIView):
         return profile
 
 
+def _photo_response(request, profile):
+    """The picture's bytes with the caching rules, or 404.
+
+    The version is in the address (`?v=`), so a copy fetched for the current
+    version can be kept for a year: a new photo is a new address. Without a
+    matching `v` the browser must ask again (the ETag makes that cheap). It is
+    `private` because the image is somebody's face behind a sign-in; a shared
+    cache must never keep it.
+    """
+    from django.http import FileResponse, HttpResponse
+    version = profile.photo_version if profile else None
+    if not version:
+        return Response({"detail": "No photo."}, status=status.HTTP_404_NOT_FOUND)
+    small = request.query_params.get("size") == str(photos.SMALL)
+    field = profile.photo_small if small else profile.photo
+    etag = f'"{version}"'
+    if request.headers.get("If-None-Match") == etag:
+        response = HttpResponse(status=304)
+    else:
+        try:
+            handle = field.open("rb")
+        except (FileNotFoundError, ValueError):
+            return Response({"detail": "No photo."}, status=status.HTTP_404_NOT_FOUND)
+        response = FileResponse(handle, content_type="image/webp")
+    current = request.query_params.get("v") == version
+    response["Cache-Control"] = (
+        "private, max-age=31536000, immutable" if current else "private, no-cache")
+    response["ETag"] = etag
+    response["X-Content-Type-Options"] = "nosniff"
+    return response
+
+
+class PeoplePhotosView(APIView):
+    """Which active accounts have a picture, and which version of it.
+
+    The answer is only `{"<user id>": "<version>"}`: no names, no roles. A
+    screen already knows whom it is showing; this says which face to fetch, so
+    no payload has to carry a photo field. One query whatever the number of
+    users. Pending, archived and declined accounts are left out, matching the
+    per-user route.
+    """
+    permission_classes = [permissions.IsAuthenticated]
+
+    def get(self, request):
+        rows = (UserProfile.objects
+                .filter(user__status=User.ACTIVE)
+                .exclude(photo="").exclude(photo__isnull=True)
+                .values_list("user_id", "photo"))
+        out = {}
+        for user_id, name in rows:
+            version = photos.version_of(name)
+            if version:
+                out[str(user_id)] = version
+        return Response(out)
+
+
+class MyPhotoView(APIView):
+    """Your own profile picture. No id, the `auth/me/` rule.
+
+    GET reads either rendition, PUT replaces it, DELETE removes it. Only the
+    two writes are throttled: reading is cheap and the screen reads often.
+    """
+    permission_classes = [permissions.IsAuthenticated]
+    parser_classes = [MultiPartParser]
+    throttle_scope = "profile_photo"
+
+    def get_throttles(self):
+        return [] if self.request.method in ("GET", "HEAD", "OPTIONS") else super().get_throttles()
+
+    def get(self, request):
+        profile = UserProfile.objects.filter(user=request.user).first()
+        return _photo_response(request, profile)
+
+    def put(self, request):
+        upload = request.FILES.get("photo")
+        if upload is None:
+            return Response({"detail": "Choose a picture to upload."},
+                            status=status.HTTP_400_BAD_REQUEST)
+        try:
+            large, small = photos.process(upload)
+        except photos.PhotoError as exc:
+            return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+
+        name_large, name_small = photos.new_names()
+        profile, _ = UserProfile.objects.get_or_create(user=request.user)
+        old = [f.name for f in (profile.photo, profile.photo_small) if f and f.name]
+        storage = profile.photo.storage
+        saved = []
+        try:
+            with transaction.atomic():
+                for name, data in ((name_large, large), (name_small, small)):
+                    saved.append(storage.save(name, ContentFile(data)))
+                profile.photo, profile.photo_small = saved
+                profile.save(update_fields=["photo", "photo_small", "updated_at"])
+                # Old files go only once the new row is really committed: a
+                # rollback must not leave a profile pointing at deleted files.
+                transaction.on_commit(lambda: [storage.delete(n) for n in old])
+        except Exception:
+            for name in saved:
+                storage.delete(name)
+            raise
+        return Response({"photo_version": profile.photo_version})
+
+    def delete(self, request):
+        profile = UserProfile.objects.filter(user=request.user).first()
+        if profile is None or not profile.photo:
+            return Response({"photo_version": None})
+        old = [f.name for f in (profile.photo, profile.photo_small) if f and f.name]
+        storage = profile.photo.storage
+        with transaction.atomic():
+            profile.photo = None
+            profile.photo_small = None
+            profile.save(update_fields=["photo", "photo_small", "updated_at"])
+            transaction.on_commit(lambda: [storage.delete(n) for n in old])
+        return Response({"photo_version": None})
+
+
 class AgencyProfileView(generics.RetrieveUpdateAPIView):
     """The agency's own details, as printed on its reports.
 
@@ -660,7 +780,10 @@ class UserViewSet(viewsets.ModelViewSet):
     pagination_class = None
 
     def get_queryset(self):
-        qs = User.objects.all().order_by("last_name", "first_name")
+        # The profile rides along for `photo_version`: without it the directory
+        # asks one more question per account.
+        qs = (User.objects.select_related("role", "requested_role", "profile")
+              .order_by("last_name", "first_name"))
         # Hiding archived users is a *list* concern only. Detail routes have to
         # reach a deactivated account by id — otherwise reactivate/ is
         # unreachable for exactly the users it exists to serve.
@@ -731,6 +854,25 @@ class UserViewSet(viewsets.ModelViewSet):
         changed = {k for k, v in before.items() if getattr(user, k, None) != v}
         if changed - {"role"} or not changed:
             self._log(user, ActivityLog.UPDATED)
+
+    @action(detail=True, methods=["get"], url_path="photo",
+            permission_classes=[permissions.IsAuthenticated])
+    def photo(self, request, pk=None):
+        """An account's picture. Any signed-in account may see an ACTIVE
+        account's; one that is pending, archived or declined belongs to its
+        owner and the ISA only, so a stranger's sign-up cannot put a face in
+        front of staff. Everything else is 404, not 403: whether somebody has
+        a photo is not something to confirm."""
+        # The router takes any text as a pk; a non-number is simply not found
+        # (it would otherwise raise inside the query for an administrator).
+        if not str(pk).isdigit():
+            return Response({"detail": "Not found."}, status=status.HTTP_404_NOT_FOUND)
+        role = getattr(getattr(request.user, "role", None), "role_name", None)
+        if str(request.user.pk) != str(pk) and role != Role.ADMINISTRATOR:
+            if not User.objects.filter(pk=pk, status=User.ACTIVE).exists():
+                return Response({"detail": "Not found."}, status=status.HTTP_404_NOT_FOUND)
+        profile = UserProfile.objects.filter(user_id=pk).first()
+        return _photo_response(request, profile)
 
     @action(detail=True, methods=["post"])
     def archive(self, request, pk=None):

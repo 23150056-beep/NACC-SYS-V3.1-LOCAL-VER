@@ -208,6 +208,10 @@ MEDIA_URL = "media/"
 # there — 1,485 orphans had collected under media/case-referrals.
 TEST_RUNNER = "config.test_runner.IsolatedMediaRunner"
 
+# The largest profile picture the server will open, in MB. The editor in the
+# browser sends about 40 KB; this is for a direct upload.
+PROFILE_PHOTO_MAX_MB = float(os.getenv("PROFILE_PHOTO_MAX_MB", "8"))
+
 FILE_UPLOAD_MAX_MEMORY_SIZE = int(
     os.getenv("FILE_UPLOAD_MAX_MB", "15")
 ) * 1024 * 1024
@@ -297,6 +301,10 @@ REST_FRAMEWORK = {
         # (children/views.py `exported`). Twenty files an hour is far more than
         # anyone makes by hand; it is the ceiling on a script.
         "exports": None if _TESTING else os.getenv("EXPORT_LOG_RATE", "20/hour"),
+        # Changing or removing a profile picture. Each upload is a decode and two
+        # encodes on a small free instance, so a script gets a ceiling; a person
+        # choosing a photo does it a handful of times.
+        "profile_photo": None if _TESTING else os.getenv("PROFILE_PHOTO_RATE", "30/hour"),
     },
 }
 

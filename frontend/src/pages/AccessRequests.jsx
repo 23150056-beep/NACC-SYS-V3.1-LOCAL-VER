@@ -3,8 +3,9 @@ import api from '../api/client';
 import { exactDate, timeAgo } from '../utils/time';
 import { useActivity } from '../context/ActivityContext';
 import { useToast } from '../context/ToastContext';
+import UserAvatar from '../components/UserAvatar';
 import {
-  Alert, Avatar, Button, ConfirmDialog, EmptyState, FormField, Icon, ROLE_ACCESS,
+  Alert, Button, ConfirmDialog, EmptyState, FormField, Icon, ROLE_ACCESS,
   RoleAccessPanel, Select, Skeleton, roleLabel,
 } from '../ui';
 
@@ -188,7 +189,7 @@ export default function AccessRequests({ onChange }) {
             return (
               <div key={u.id} style={{ border: '1px solid var(--border)', borderRadius: 11, overflow: 'hidden' }}>
                 <div style={{ padding: '12px 14px', display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
-                  <Avatar name={nameOf(u)} tone="neutral" size={38} />
+                  <UserAvatar user={u} name={nameOf(u)} tone="neutral" size={38} />
                   <span style={{ flex: 1, minWidth: 160 }}>
                     <span style={{ display: 'block', fontWeight: 800, fontSize: 14, color: 'var(--text-strong)' }}>{nameOf(u)}</span>
                     <span style={{ display: 'flex', alignItems: 'center', gap: 10, marginTop: 2, flexWrap: 'wrap' }}>
