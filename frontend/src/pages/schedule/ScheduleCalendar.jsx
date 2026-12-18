@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Calendar, dateFnsLocalizer } from 'react-big-calendar';
 import { format, parse, startOfWeek, getDay } from 'date-fns';
 import { enUS } from 'date-fns/locale';
@@ -192,7 +192,7 @@ export default function ScheduleCalendar({
   const eventStyleGetter = useCallback((event) => (calView === 'agenda' ? {} : {
     style: {
       backgroundColor: STATUS_COLOR[event.resource.status] || 'var(--blue-600)',
-      borderRadius: 6, border: 'none', ...(manyPsychologists ? { borderLeft: `5px solid ${psychologistColor(event.resource.psychologist)}` } : {}), color: '#fff', fontSize: 12, fontWeight: 600,
+      borderRadius: 6, borderWidth: 0, borderStyle: 'solid', ...(manyPsychologists ? { borderLeftWidth: 5, borderLeftColor: psychologistColor(event.resource.psychologist) } : {}), color: '#fff', fontSize: 12, fontWeight: 600,
       /* No opacity fade. Dimming the whole chip took the white label down to
          1.6:1 against its own washed-out background — a cancelled session was
          the least readable thing on the calendar, when it is still a fact
@@ -202,8 +202,19 @@ export default function ScheduleCalendar({
     },
   }), [manyPsychologists, calView]);
 
+  // The agenda's list scrolls on its own, so the keyboard has to be able to
+  // land on it (axe scrollable-region-focusable). react-big-calendar draws it.
+  const rootRef = useRef(null);
+  useEffect(() => {
+    const list = rootRef.current && rootRef.current.querySelector('.rbc-agenda-content');
+    if (!list) return;
+    list.setAttribute('tabindex', '0');
+    list.setAttribute('role', 'region');
+    list.setAttribute('aria-label', 'Agenda list');
+  });
+
   return (
-      <div style={{ background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 'var(--radius-card)', boxShadow: 'var(--shadow-card)', overflow: 'hidden' }}>
+      <div ref={rootRef} style={{ background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 'var(--radius-card)', boxShadow: 'var(--shadow-card)', overflow: 'hidden' }}>
         <div style={{ height: 'max(520px, calc(100vh - 280px))' }}>
           <Calendar
             localizer={localizer}

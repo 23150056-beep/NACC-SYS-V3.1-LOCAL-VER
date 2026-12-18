@@ -11,7 +11,7 @@ import { useAssistant } from '../context/AssistantContext';
 import { useOpenFromLink } from '../utils/links';
 import { firstError } from '../utils/errors';
 import { useSingleFlight } from '../utils/singleFlight';
-import { EVERY_ROLE, HOLDS_RECORDS } from '../config/roles';
+import { EVERY_ROLE, HOLDS_RECORDS, MANAGES_AVAILABILITY } from '../config/roles';
 import useScheduleData from './schedule/useScheduleData';
 import ScheduleToolbar from './schedule/ScheduleToolbar';
 import ScheduleCalendar from './schedule/ScheduleCalendar';
@@ -193,7 +193,8 @@ export default function Schedule() {
     setBlockForm({ mode: 'weekly', weekdays: [], date: '', start_time: '09:00', end_time: '12:00', capacity: 2, psychologist: '' });
   };
 
-  useOpenFromLink('availability', '1', openCreateBlock, !!blockForm);
+  // The link is used up for everyone; only a role that manages availability gets the drawer.
+  useOpenFromLink('availability', '1', () => { if (MANAGES_AVAILABILITY.includes(role)) openCreateBlock(); }, !!blockForm);
 
   const openEditBlock = (b) => {
     setError(''); setConflictId(null);

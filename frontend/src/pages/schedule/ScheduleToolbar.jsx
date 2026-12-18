@@ -3,7 +3,7 @@ import { STATUS_COLOR } from './scheduleHelpers';
 
 const CHIP = {
   display: 'inline-flex', alignItems: 'center', gap: 5, fontWeight: 700, fontSize: 11.5,
-  color: 'var(--text-body)', background: 'var(--surface)', border: '1px solid var(--border)',
+  color: 'var(--text-body)', background: 'var(--surface)', borderWidth: 1, borderStyle: 'solid', borderColor: 'var(--border)',
   borderRadius: 999, padding: '3px 7px', cursor: 'pointer', fontFamily: 'inherit',
 };
 const CHIP_ON = { background: 'var(--ink-100)', borderColor: 'var(--ink-400)' };
