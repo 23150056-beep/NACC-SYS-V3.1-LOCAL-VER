@@ -92,7 +92,6 @@ export default function Login() {
   const [resending, setResending] = useState(false);
   const [note, setNote] = useState('');
   const [wait, startWait] = useCountdown();
-  const [showHow, setShowHow] = useState(false);
   // Held in memory only, between a correct code and the set-up form.
   const [ticket, setTicket] = useState(null);
   // "Forgot password?" is the same code request, remembered: after the code
@@ -275,7 +274,7 @@ export default function Login() {
   }[view];
 
   const subheading = {
-    email: 'Use your password, or have a code emailed to your Gmail.',
+    email: '',
     code: 'Check your Gmail inbox (and Spam).',
     setup: 'Choose your role and add your details. You only do this once.',
     newpw: 'You are signed in. A password lets you sign in without waiting for a code.',
@@ -284,8 +283,10 @@ export default function Login() {
   const footer = view === 'email'
     ? (
       <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)' }}>
+        {/* Two lines tall at every width: the slow-sign-in note lies over it,
+            so the card does not grow under the pointer at 3 s. */}
         <div style={{ gridArea: '1 / 1', visibility: busy ? 'hidden' : 'visible', minHeight: 'calc(2 * 1.5em)' }}>
-          NACC SYS never asks for your password or a code by email.
+          New here? Use <strong>Email me a code instead</strong> to set up your account.
         </div>
         <div role="status" aria-live="polite" style={{ gridArea: '1 / 1', alignSelf: 'start' }}>
           {busy && <SlowSignIn />}
@@ -357,25 +358,6 @@ export default function Login() {
                   onClick={() => sendCode(false, false)}>
             Email me a code instead
           </Button>
-          <p className="racco-signin-helper">
-            New here, or never made a password? We&rsquo;ll email a 6-digit code to your
-            Gmail. No password needed.
-          </p>
-          <div className="racco-signin-how">
-            <button type="button" aria-expanded={showHow} aria-controls="racco-signin-how-body"
-                    onClick={() => setShowHow((v) => !v)}>
-              <Icon name={showHow ? 'chevron-down' : 'chevron-right'} size={16} /> How signing in works
-            </button>
-            {showHow && (
-              <ul id="racco-signin-how-body">
-                <li>Have a password? Type it above and press Sign in.</li>
-                <li>No password, or would rather not use it? Press &ldquo;Email me a code instead&rdquo;. We mail a 6-digit code to your Gmail.</li>
-                <li>New to NACC SYS? Use the code button; you set up your account after the code.</li>
-                <li>You can make or change a password later on My Profile.</li>
-                <li>Forgot your password? Press &ldquo;Forgot password?&rdquo; above. We email a code, then you make a new one.</li>
-              </ul>
-            )}
-          </div>
         </div>
       )}
 

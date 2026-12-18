@@ -21,13 +21,6 @@
 
 .racco-signin-helper { font-size: 13px; line-height: 1.5; color: var(--text-muted); text-align: center; margin: 0; }
 
-.racco-signin-how > button {
-  width: 100%; min-height: 44px; display: flex; align-items: center; justify-content: center; gap: 6px;
-  background: none; border: none; cursor: pointer;
-  font-family: var(--font-sans); font-size: 13px; font-weight: 700; color: var(--blue-600);
-}
-.racco-signin-how ul { margin: 4px 0 0; padding-left: 20px; display: flex; flex-direction: column; gap: 6px;
-  font-size: 13px; line-height: 1.5; color: var(--text-muted); }
 
 /* The Show/Hide eye is a small icon inside the field; give it a 44px target
  * without making the field taller. */
