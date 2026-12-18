@@ -1,4 +1,4 @@
-import { useCallback, useMemo } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { Calendar, dateFnsLocalizer } from 'react-big-calendar';
 import { format, parse, startOfWeek, getDay } from 'date-fns';
 import { enUS } from 'date-fns/locale';
@@ -7,8 +7,9 @@ import './calendarToolbar.css';
 import { Icon } from '../../ui';
 import { clock } from '../../utils/time';
 import { SESSION_MINUTES, scheduleName, shortName } from '../../utils/child';
+import DayList from './DayList';
 import {
-  AWAY_STRIPES, PURPOSES, STATUS_COLOR, daysOfLeave, isoOf, psychologistColor,
+  AWAY_STRIPES, PURPOSES, STATUS_COLOR, STATUS_LABEL, daysOfLeave, isoOf, psychologistColor,
 } from './scheduleHelpers';
 
 const localizer = dateFnsLocalizer({ format, parse, startOfWeek, getDay, locales: { 'en-US': enUS } });
@@ -24,6 +25,33 @@ const CAL_FORMATS = {
   agendaTimeRangeFormat: ({ start, end }) => `${clock(start)} – ${clock(end)}`,
 };
 
+const NO_EVENTS = [];
+const SCROLL_TO = new Date(1970, 0, 1, 8, 0, 0);
+
+/* Agenda rows are plain text; the status shows as a dot and a word. */
+function AgendaEvent({ event }) {
+  const a = event.resource;
+  return (
+    <span title={event.title}>
+      <span aria-hidden="true" style={{ display: 'inline-block', width: 9, height: 9, borderRadius: 5, marginRight: 8, background: STATUS_COLOR[a.status] || 'var(--blue-600)' }} />
+      {event.title} <span style={{ color: 'var(--text-muted)' }}>· {STATUS_LABEL[a.status] || a.status}</span>
+    </span>
+  );
+}
+
+/* Week and Day: time and name on the first line, purpose on the second, the
+   whole of it in the hover title. */
+function TimedEvent({ event }) {
+  const a = event.resource;
+  const purpose = PURPOSES.find((p) => p.v === a.purpose)?.label || a.purpose;
+  const first = `${clock(event.start)} ${scheduleName(a)}`;
+  return (
+    <div title={`${first} · ${purpose}`} style={{ lineHeight: 1.2 }}>
+      <div style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{first}</div>
+      <div style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontWeight: 500 }}>{purpose}</div>
+    </div>
+  );
+}
 const UNIT = { month: 'month', week: 'week', day: 'day', agenda: 'agenda' };
 
 /* One row at every width: icon arrows with names, the title shrinking with an
@@ -71,33 +99,8 @@ export default function ScheduleCalendar({
   const dayPropGetter = useCallback((date) => (
     shadeAway && awayByDay.has(isoOf(date)) ? { style: { background: AWAY_STRIPES } } : {}
   ), [awayByDay, shadeAway]);
-  // react-big-calendar's own date number, plus who is away that day.
-  const calComponents = useMemo(() => ({
-    toolbar: CalendarToolbar,
-    month: {
-      dateHeader: ({ label, date, drilldownView, onDrillDown }) => {
-        const away = awayByDay.get(isoOf(date));
-        const who = away ? [...new Set(away.map((a) => a.name))] : [];
-        return (
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 4, padding: '0 3px' }}>
-            {who.length > 0 ? (
-              <span
-                className="racco-away-tag"
-                title={`Away: ${who.join(', ')}${away[0].reason ? ` (${away[0].reason})` : ''}`}
-              >
-                Away{shadeAway ? '' : `: ${who.length === 1 ? shortName(who[0]) : `${who.length} people`}`}
-              </span>
-            ) : <span />}
-            {drilldownView
-              ? <button type="button" className="rbc-button-link" onClick={onDrillDown}>{label}</button>
-              : <span>{label}</span>}
-          </div>
-        );
-      },
-    },
-  }), [awayByDay, shadeAway]);
-
-  const events = useMemo(() => appointments
+  const [dayOpen, setDayOpen] = useState(null);
+  const allEvents = useMemo(() => appointments
     .filter((a) => !calPsy || String(a.psychologist) === String(calPsy))
     .filter((a) => !hiddenStatuses.has(a.status))
     // A row with a name on it is one the social worker may see by name: theirs.
@@ -115,12 +118,71 @@ export default function ScheduleCalendar({
     };
   }), [appointments, calPsy, hiddenStatuses, onlyMine]);
 
+  // Month cells carry a count and dots instead of chips, so the month grid
+  // draws no events of its own.
+  const events = calView === 'month' ? NO_EVENTS : allEvents;
+  const byDay = useMemo(() => {
+    const map = new Map();
+    for (const e of allEvents) {
+      const k = isoOf(e.start);
+      if (!map.has(k)) map.set(k, []);
+      map.get(k).push(e.resource);
+    }
+    return map;
+  }, [allEvents]);
+
+  // react-big-calendar's own date number, plus who is away that day.
+  const calComponents = useMemo(() => ({
+    toolbar: CalendarToolbar,
+    agenda: { event: AgendaEvent },
+    week: { event: TimedEvent },
+    day: { event: TimedEvent },
+    month: {
+      dateHeader: ({ label, date, drilldownView, onDrillDown }) => {
+        const away = awayByDay.get(isoOf(date));
+        const who = away ? [...new Set(away.map((a) => a.name))] : [];
+        const day = byDay.get(isoOf(date)) || [];
+        const dots = day.slice(0, 6);
+        return (
+          <div style={{ padding: '0 3px' }}>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 4 }}>
+            {who.length > 0 ? (
+              <span
+                className="racco-away-tag"
+                title={`Away: ${who.join(', ')}${away[0].reason ? ` (${away[0].reason})` : ''}`}
+              >
+                Away{shadeAway ? '' : `: ${who.length === 1 ? shortName(who[0]) : `${who.length} people`}`}
+              </span>
+            ) : <span />}
+            {drilldownView
+              ? <button type="button" className="rbc-button-link" onClick={onDrillDown}>{label}</button>
+              : <span>{label}</span>}
+          </div>
+            {day.length > 0 && (
+              <button
+                type="button"
+                className="racco-cal-count rbc-show-more"
+                aria-label={`${day.length} ${day.length === 1 ? 'session' : 'sessions'}, ${[...new Set(day.map((a) => STATUS_LABEL[a.status] || a.status))].join(', ')}`}
+                onClick={(e) => { e.stopPropagation(); setDayOpen(date); }}
+              >
+                <span>{day.length} {day.length === 1 ? 'session' : 'sessions'}</span>
+                <span aria-hidden="true" className="racco-cal-dots">
+                  {dots.map((a) => <i key={a.id} style={{ background: STATUS_COLOR[a.status] || 'var(--blue-600)' }} />)}
+                </span>
+              </button>
+            )}
+          </div>
+        );
+      },
+    },
+  }), [awayByDay, shadeAway, byDay]);
+
   // Whose diary an event belongs to, shown only when more than one is on screen.
   const manyPsychologists = useMemo(
-    () => new Set(events.map((e) => e.resource.psychologist)).size > 1,
-    [events],
+    () => new Set(allEvents.map((e) => e.resource.psychologist)).size > 1,
+    [allEvents],
   );
-  const eventStyleGetter = useCallback((event) => ({
+  const eventStyleGetter = useCallback((event) => (calView === 'agenda' ? {} : {
     style: {
       backgroundColor: STATUS_COLOR[event.resource.status] || 'var(--blue-600)',
       borderRadius: 6, border: 'none', ...(manyPsychologists ? { borderLeft: `5px solid ${psychologistColor(event.resource.psychologist)}` } : {}), color: '#fff', fontSize: 12, fontWeight: 600,
@@ -131,24 +193,26 @@ export default function ScheduleCalendar({
          and the faint background is quiet enough on its own at 5.2:1. */
       textDecoration: event.resource.status === 'cancelled' ? 'line-through' : 'none',
     },
-  }), [manyPsychologists]);
+  }), [manyPsychologists, calView]);
 
   return (
       <div style={{ background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 'var(--radius-card)', boxShadow: 'var(--shadow-card)', overflow: 'hidden' }}>
-        <div style={{ height: 620 }}>
+        <div style={{ height: 'max(520px, calc(100vh - 250px))' }}>
           <Calendar
             localizer={localizer}
             formats={CAL_FORMATS}
             events={events}
             startAccessor="start"
             endAccessor="end"
-            views={['month', 'week', 'day']}
+            views={['month', 'week', 'day', 'agenda']}
+            scrollToTime={SCROLL_TO}
+            enableAutoScroll
             popup
             eventPropGetter={eventStyleGetter}
             dayPropGetter={dayPropGetter}
             components={calComponents}
             onSelectEvent={(ev) => setSel(ev.resource)}
-            selectable
+            selectable="ignoreEvents"
             date={calDate}
             onNavigate={setCalDate}
             view={calView}
@@ -169,6 +233,12 @@ export default function ScheduleCalendar({
             style={{ fontFamily: 'var(--font-sans)', fontSize: 13, height: '100%' }}
           />
         </div>
+        <DayList
+          date={dayOpen}
+          items={dayOpen ? byDay.get(isoOf(dayOpen)) || [] : []}
+          onClose={() => setDayOpen(null)}
+          onPick={(a) => { setDayOpen(null); setSel(a); }}
+        />
       </div>
   );
 }

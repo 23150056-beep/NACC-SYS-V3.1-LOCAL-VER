@@ -17,3 +17,17 @@
   /* Too narrow for the month name beside it; the arrows still move the page. */
   .rbc-toolbar.racco-cal-toolbar .racco-cal-today { display: none; }
 }
+
+/* Month cell: a count and up to six status dots in place of event chips. */
+.racco-cal-count,
+.rbc-month-view .racco-cal-count.rbc-show-more {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 3px;
+  margin-top: 4px; padding: 2px 4px; border: 0; border-radius: 6px;
+  background: transparent; color: var(--text); height: auto; line-height: 1.2; white-space: nowrap; z-index: auto; font-family: var(--font-sans); font-size: 12px; font-weight: 600; cursor: pointer;
+}
+.racco-cal-count:hover { background: var(--divider-row); }
+.racco-cal-dots { display: flex; gap: 3px; }
+.racco-cal-dots i { width: 8px; height: 8px; border-radius: 4px; display: block; }
+@media (max-width: 480px) { .racco-cal-count span:first-child { font-size: 11px; } }
+.rbc-agenda-view table.rbc-agenda-table tbody > tr > td.rbc-agenda-time-cell { text-transform: none; }
+.rbc-time-view .rbc-event-label { display: none; }
