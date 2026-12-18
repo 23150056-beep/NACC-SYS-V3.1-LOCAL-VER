@@ -631,7 +631,7 @@ design note). `DayList` is gone; the day click opens that day in Today.
   psychologist is shown (their own calendar, the filter, `?psy=`). One
   `/availability/month/` per (psychologist, month) with NO child - `Diary`
   treats no child as referral-ok, pinned by
-  `test_with_no_child_every_day_matches_the_slot_endpoint`. Cells say "N open"
+  `test_with_no_child_every_day_matches_the_slot_endpoint`. Cells say "N times open" (the count is bookable half-hour start times, not sessions; "Open" in a narrow cell)
   / "Full" / "Away" / "Day off" (the word is `aria-hidden`; it is in the day
   button's name after the visible text), past days nothing, a legend below.
   Months before this one or past 12 ahead are never asked (a 400 each).

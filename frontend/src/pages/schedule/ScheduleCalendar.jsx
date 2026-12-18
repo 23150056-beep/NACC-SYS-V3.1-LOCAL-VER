@@ -32,7 +32,7 @@ const NEVER = () => false;
 /* What a shaded day says, in words (colour is never the only signal). `short`
    is for cells too narrow for the long form. */
 const SHADE_WORDS = {
-  open: (n) => ({ full: `${n} open`, short: String(n) }),
+  open: (n) => ({ full: `${n} ${n === 1 ? 'time' : 'times'} open`, short: 'Open' }),
   full: () => ({ full: 'Full', short: 'Full' }),
   leave: () => ({ full: 'Away', short: 'Away' }),
   off: () => ({ full: 'Day off', short: 'Off' }),
