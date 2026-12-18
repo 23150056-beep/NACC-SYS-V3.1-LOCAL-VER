@@ -28,7 +28,7 @@ export function PanelTabs({ tabs, active, onSelect, idBase }) {
           ref={(el) => { refs.current[t.key] = el; }}
           className="racco-btn racco-panel-tab" onClick={() => onSelect(t.key)}
         >
-          {t.label}{t.badge ? <span className="racco-panel-badge">{t.badge}</span> : null}
+          {t.label}{t.badge ? <span className="racco-panel-badge">{t.badge}<span className="racco-sr-only"> {t.badgeNote || ''}</span></span> : null}
         </button>
       ))}
     </div>

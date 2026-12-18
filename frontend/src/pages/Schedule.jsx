@@ -24,6 +24,7 @@ import AppointmentCard from './schedule/AppointmentCard';
 import AwayBanner from './schedule/AwayBanner';
 import TodayTab from './schedule/TodayTab';
 import NeedsBookingTab from './schedule/NeedsBookingTab';
+import useNeedsBooking from './schedule/useNeedsBooking';
 import useOutcomeConfirm from './schedule/OutcomeConfirm';
 import { PanelBody, PanelTabs } from './schedule/SchedulePanel';
 import AvailabilityPanel, { PsychologistPage, RemoveDialogs } from './schedule/AvailabilityPanel';
@@ -105,13 +106,18 @@ export default function Schedule() {
      among them (the default). A psychologist's page (?psy=) is the
      Availability tab. Needs booking is for the roles that keep records. */
   const canNeedsBooking = KEEPS_RECORDS.includes(role);
+  const [needsVersion, setNeedsVersion] = useState(0);
+  const panelParam = linkParams.get('panel');
+  const needsActive = canNeedsBooking && panelParam === 'needs';
+  const needs = useNeedsBooking({ enabled: canNeedsBooking, active: needsActive, version: needsVersion });
+  // A booking changes both the calendar and who still needs one.
+  const loadAll = useCallback(() => { setNeedsVersion((v) => v + 1); return load(); }, [load]);
   const tabs = useMemo(() => [
     ...(wide ? [] : [{ key: 'calendar', label: 'Calendar' }]),
     { key: 'today', label: 'Today' },
-    ...(canNeedsBooking ? [{ key: 'needs', label: 'Needs booking' }] : []),
+    ...(canNeedsBooking ? [{ key: 'needs', label: 'Needs booking', badge: needs.count || null, badgeNote: 'to book' }] : []),
     { key: 'availability', label: 'Availability' },
-  ], [wide, canNeedsBooking]);
-  const panelParam = linkParams.get('panel');
+  ], [wide, canNeedsBooking, needs.count]);
   const activePanel = psyParam ? 'availability'
     : (tabs.some((t) => t.key === panelParam) ? panelParam : tabs[0].key);
   const setPanel = useCallback((key, { keepDay = false } = {}) => {
@@ -143,13 +149,14 @@ export default function Schedule() {
     /* eslint-disable-next-line */
   }, []);
 
-  const openBooking = (childId = '') => {
+  const openBooking = (childId = '', preset = {}) => {
     setError('');
     // No default day or time: the month is shown and somebody picks. A prefilled 09:00 was the reason everybody booked
     // 09:00 and the second one was refused.
     setBooking({
       child: childId ? String(childId) : '', psychologist: '',
       date: '', time: '', purpose: 'session', duration: SESSION_MINUTES, notes: '',
+      ...preset,
     });
   };
   // `?book=1&child=12` — opening the drawer from a child's record should not
@@ -303,7 +310,7 @@ export default function Schedule() {
   const bookingForm = (inPanel) => (
     <BookingForm
       booking={booking} setBooking={setBooking} error={error} setError={setError} inPanel={inPanel}
-      once={once} saving={saving} load={load} setSel={setSel} tellIfNoText={tellIfNoText}
+      once={once} saving={saving} load={loadAll} setSel={setSel} tellIfNoText={tellIfNoText}
       childList={children} psychologists={psychologists} blocks={blocks} isPsych={isPsych} user={user}
     />
   );
@@ -314,7 +321,12 @@ export default function Schedule() {
       onPick={setSel} askOutcome={outcome.ask}
     />
   ) : activePanel === 'needs' ? (
-    <NeedsBookingTab />
+    <NeedsBookingTab
+      list={needs}
+      onPick={(row, slot) => openBooking(row.child_id, {
+        psychologist: row.psychologist ? String(row.psychologist.id) : '', date: slot.date, time: slot.start,
+      })}
+    />
   ) : activePanel === 'availability' ? (
     openPsy ? (
       <PsychologistPage
