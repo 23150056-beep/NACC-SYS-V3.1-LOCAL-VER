@@ -1216,4 +1216,4 @@ input::-ms-clear {
 @media (max-width: 519px) { .racco-pa-track-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 
 /* A button that is blocked but still focusable (aria-disabled) looks blocked. */
-.racco-btn[aria-disabled="true"] { opacity: 0.5 !important; cursor: not-allowed !important; }
+.racco-schedule .racco-btn[aria-disabled="true"] { opacity: 0.5 !important; cursor: not-allowed !important; }

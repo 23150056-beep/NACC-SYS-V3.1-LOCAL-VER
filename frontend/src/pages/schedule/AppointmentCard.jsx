@@ -89,7 +89,7 @@ export default function AppointmentCard({
         return (
           <Modal
             onClose={() => setSel(null)} width={420}
-            title={sel.child_name || `Case ${sel.case_ref}`}
+            title={scheduleName(sel)}
             subtitle={`${exactDate(sel.start)}${lengthNote(sel.duration_minutes)}`}
             footer={scheduled && !sel.name_hidden ? (
               <>

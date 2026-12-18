@@ -209,8 +209,9 @@ export const PSYCHOLOGIST_PALETTE = [
 ];
 export const psychologistColor = (id) => PSYCHOLOGIST_PALETTE[Math.abs(Number(id) || 0) % PSYCHOLOGIST_PALETTE.length];
 
-// Monday to Sunday of the week holding `date`, as ISO days.
+// The seven days of the calendar's own week (Sunday first, as the Week view
+// draws it) holding `date`, as ISO days.
 export function weekDays(date = new Date()) {
-  const start = new Date(date.getFullYear(), date.getMonth(), date.getDate() - ((date.getDay() + 6) % 7));
+  const start = new Date(date.getFullYear(), date.getMonth(), date.getDate() - date.getDay());
   return Array.from({ length: 7 }, (_, i) => isoOf(new Date(start.getFullYear(), start.getMonth(), start.getDate() + i)));
 }

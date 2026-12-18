@@ -56,7 +56,7 @@ const UNIT = { month: 'month', week: 'week', day: 'day', agenda: 'agenda' };
 
 /* One row at every width: icon arrows with names, the title shrinking with an
    ellipsis, and the views as short buttons. */
-function CalendarToolbar({ label, view, views, onNavigate, onView }) {
+function CalendarToolbar({ label, date, view, views, onNavigate, onView }) {
   const unit = UNIT[view] || 'month';
   return (
     <div className="rbc-toolbar racco-cal-toolbar">
@@ -65,8 +65,14 @@ function CalendarToolbar({ label, view, views, onNavigate, onView }) {
         <button type="button" className="racco-cal-today" onClick={() => onNavigate('TODAY')}>Today</button>
         <button type="button" aria-label={`Next ${unit}`} title={`Next ${unit}`} className="racco-cal-arrow" onClick={() => onNavigate('NEXT')}><Icon name="chevron-right" size={16} /></button>
       </span>
-      <span className="rbc-toolbar-label">{label}</span>
-      <span className="rbc-btn-group">
+      <span className="rbc-toolbar-label">
+        <span className="racco-cal-long">{label}</span>
+        <span className="racco-cal-short" aria-hidden="true">{view === 'month' ? format(date, 'MMM yyyy') : label}</span>
+      </span>
+      <select aria-label="View" className="racco-cal-viewselect" value={view} onChange={(e) => onView(e.target.value)}>
+        {views.map((v) => <option key={v} value={v}>{v.charAt(0).toUpperCase() + v.slice(1)}</option>)}
+      </select>
+      <span className="rbc-btn-group racco-cal-viewbtns">
         {views.map((v) => (
           <button key={v} type="button" aria-pressed={view === v} className={view === v ? 'rbc-active' : ''} onClick={() => onView(v)}>{v.charAt(0).toUpperCase() + v.slice(1)}</button>
         ))}
@@ -162,10 +168,11 @@ export default function ScheduleCalendar({
               <button
                 type="button"
                 className="racco-cal-count rbc-show-more"
-                aria-label={`${day.length} ${day.length === 1 ? 'session' : 'sessions'}, ${[...new Set(day.map((a) => STATUS_LABEL[a.status] || a.status))].join(', ')}`}
+                title={`${day.length} ${day.length === 1 ? 'session' : 'sessions'}`}
+                aria-label={`${day.length} ${day.length === 1 ? 'session' : 'sessions'}, ${format(date, 'EEEE, MMMM d')}, ${[...new Set(day.map((a) => STATUS_LABEL[a.status] || a.status))].join(', ')}`}
                 onClick={(e) => { e.stopPropagation(); setDayOpen(date); }}
               >
-                <span>{day.length} {day.length === 1 ? 'session' : 'sessions'}</span>
+                <span>{day.length}<span className="racco-cal-word"> {day.length === 1 ? 'session' : 'sessions'}</span></span>
                 <span aria-hidden="true" className="racco-cal-dots">
                   {dots.map((a) => <i key={a.id} style={{ background: STATUS_COLOR[a.status] || 'var(--blue-600)' }} />)}
                 </span>
@@ -197,7 +204,7 @@ export default function ScheduleCalendar({
 
   return (
       <div style={{ background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 'var(--radius-card)', boxShadow: 'var(--shadow-card)', overflow: 'hidden' }}>
-        <div style={{ height: 'max(520px, calc(100vh - 250px))' }}>
+        <div style={{ height: 'max(520px, calc(100vh - 280px))' }}>
           <Calendar
             localizer={localizer}
             formats={CAL_FORMATS}
@@ -232,6 +239,9 @@ export default function ScheduleCalendar({
             }}
             style={{ fontFamily: 'var(--font-sans)', fontSize: 13, height: '100%' }}
           />
+        </div>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '6px 12px', fontSize: 11.5, fontWeight: 600, color: 'var(--text-muted)', borderTop: '1px solid var(--border)' }}>
+          <span aria-hidden="true" style={{ width: 9, height: 9, borderRadius: 3, background: AWAY_STRIPES, border: '1px solid var(--amber-500)' }} />Striped days: away on leave
         </div>
         <DayList
           date={dayOpen}

@@ -86,8 +86,14 @@ export default function Schedule() {
   const setOpenPsy = useCallback((p) => {
     const next = new URLSearchParams(linkParams);
     if (p) next.set('psy', String(p.id)); else next.delete('psy');
-    setLinkParams(next);
+    // Closing replaces the entry, so Back does not reopen the page; either
+    // way the screen opens at its top.
+    setLinkParams(next, { replace: !p });
+    document.querySelector('main')?.scrollTo?.(0, 0);
   }, [linkParams, setLinkParams]);
+  const calPsyName = psychologists.find((p) => String(p.id) === String(calPsy))?.name
+    || blocks.find((b) => String(b.psychologist) === String(calPsy))?.psychologist_name
+    || leave.find((l) => String(l.psychologist) === String(calPsy))?.psychologist_name || '';
   useEffect(() => { if (psyParam && !isPsych) setCalPsy(psyParam); }, [psyParam, isPsych]);
 
   // Quietly warms today's brief cache in the background. prefetchBriefs()
@@ -261,7 +267,7 @@ export default function Schedule() {
   };
 
   return (
-    <div style={{ ...PAGE, position: 'relative' }}>
+    <div className="racco-schedule" style={{ ...PAGE, position: 'relative' }}>
       {openPsy ? (
         <PsychologistPage
           openPsy={openPsy} setOpenPsy={setOpenPsy} blocks={blocks} leave={leave} user={user}
@@ -273,7 +279,7 @@ export default function Schedule() {
       ) : (
         <>
           <ScheduleToolbar
-            isPsych={isPsych} psychologists={psychologists} calPsy={calPsy} setCalPsy={setCalPsy}
+            isPsych={isPsych} psychologists={psychologists} calPsy={calPsy} calPsyName={calPsyName} setCalPsy={setCalPsy}
             canBook={canBook} openBooking={openBooking}
             hiddenStatuses={hiddenStatuses} toggleStatus={toggleStatus}
             canFilterMine={canFilterMine} onlyMine={onlyMine} setOnlyMine={setOnlyMine}

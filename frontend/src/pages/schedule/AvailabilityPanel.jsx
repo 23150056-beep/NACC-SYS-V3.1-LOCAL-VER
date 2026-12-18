@@ -327,7 +327,7 @@ export default function AvailabilityPanel({
                     </span>
                     {!g.bookable && (
                       <span style={{ display: 'block', marginTop: 3, fontSize: 11.5, fontWeight: 700, color: 'var(--amber-900, var(--text-strong))' }}>
-                        Not yet verified - cannot be booked
+                        Not offered for booking
                       </span>
                     )}
                   </span>
