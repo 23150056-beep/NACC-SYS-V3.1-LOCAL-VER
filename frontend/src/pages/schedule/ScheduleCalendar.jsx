@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef } from 'react';
 import { Calendar, dateFnsLocalizer } from 'react-big-calendar';
 import { format, parse, startOfWeek, getDay } from 'date-fns';
 import { enUS } from 'date-fns/locale';
@@ -7,9 +7,8 @@ import './calendarToolbar.css';
 import { Icon } from '../../ui';
 import { clock } from '../../utils/time';
 import { SESSION_MINUTES, scheduleName, shortName } from '../../utils/child';
-import DayList from './DayList';
 import {
-  AWAY_STRIPES, PURPOSES, STATUS_COLOR, STATUS_LABEL, daysOfLeave, isoOf, psychologistColor,
+  AWAY_STRIPES, PURPOSES, STATUS_COLOR, STATUS_LABEL, daysOfLeave, filterAppointments, isoOf, psychologistColor,
 } from './scheduleHelpers';
 
 const localizer = dateFnsLocalizer({ format, parse, startOfWeek, getDay, locales: { 'en-US': enUS } });
@@ -83,7 +82,7 @@ function CalendarToolbar({ label, date, view, views, onNavigate, onView }) {
 
 export default function ScheduleCalendar({
   appointments, leave, calPsy, isPsych, user, calDate, setCalDate, calView, setCalView,
-  canBook, setSel, setBooking, setError, hiddenStatuses, onlyMine,
+  canBook, setSel, setBooking, setError, hiddenStatuses, onlyMine, onOpenDay,
 }) {
   /* Who is away on which day, for the calendar. A psychologist's calendar is
      their own, so only their own leave; with one psychologist picked it is
@@ -105,12 +104,7 @@ export default function ScheduleCalendar({
   const dayPropGetter = useCallback((date) => (
     shadeAway && awayByDay.has(isoOf(date)) ? { style: { background: AWAY_STRIPES } } : {}
   ), [awayByDay, shadeAway]);
-  const [dayOpen, setDayOpen] = useState(null);
-  const allEvents = useMemo(() => appointments
-    .filter((a) => !calPsy || String(a.psychologist) === String(calPsy))
-    .filter((a) => !hiddenStatuses.has(a.status))
-    // A row with a name on it is one the social worker may see by name: theirs.
-    .filter((a) => !onlyMine || !a.name_hidden)
+  const allEvents = useMemo(() => filterAppointments(appointments, { calPsy, hiddenStatuses, onlyMine })
     .map((a) => {
     const start = new Date(a.start);
     return {
@@ -170,7 +164,7 @@ export default function ScheduleCalendar({
                 className="racco-cal-count rbc-show-more"
                 title={`${day.length} ${day.length === 1 ? 'session' : 'sessions'}`}
                 aria-label={`${day.length} ${day.length === 1 ? 'session' : 'sessions'}, ${format(date, 'EEEE, MMMM d')}, ${[...new Set(day.map((a) => STATUS_LABEL[a.status] || a.status))].join(', ')}`}
-                onClick={(e) => { e.stopPropagation(); setDayOpen(date); }}
+                onClick={(e) => { e.stopPropagation(); onOpenDay(date); }}
               >
                 <span>{day.length}<span className="racco-cal-word"> {day.length === 1 ? 'session' : 'sessions'}</span></span>
                 <span aria-hidden="true" className="racco-cal-dots">
@@ -182,7 +176,7 @@ export default function ScheduleCalendar({
         );
       },
     },
-  }), [awayByDay, shadeAway, byDay]);
+  }), [awayByDay, shadeAway, byDay, onOpenDay]);
 
   // Whose diary an event belongs to, shown only when more than one is on screen.
   const manyPsychologists = useMemo(
@@ -254,12 +248,6 @@ export default function ScheduleCalendar({
         <div style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '6px 12px', fontSize: 11.5, fontWeight: 600, color: 'var(--text-muted)', borderTop: '1px solid var(--border)' }}>
           <span aria-hidden="true" style={{ width: 9, height: 9, borderRadius: 3, background: AWAY_STRIPES, border: '1px solid var(--amber-500)' }} />Striped days: away on leave
         </div>
-        <DayList
-          date={dayOpen}
-          items={dayOpen ? byDay.get(isoOf(dayOpen)) || [] : []}
-          onClose={() => setDayOpen(null)}
-          onPick={(a) => { setDayOpen(null); setSel(a); }}
-        />
       </div>
   );
 }

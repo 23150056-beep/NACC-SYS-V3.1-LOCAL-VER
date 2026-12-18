@@ -12,11 +12,12 @@ import { spokenDays, useMonthSlots } from './monthSlots';
 import { usePsychologistPicker, pickerOption } from './psychologistPicker';
 import { PURPOSES, SLOT_EMPTY, workingWeekdays } from './scheduleHelpers';
 
-/* The booking form: a Drawer today, and the body can sit in a panel later.
-   It is always mounted; with no booking it draws nothing and asks nothing. */
+/* The booking form: a Drawer below 1100px, and the same body inside the
+   Calendar's side panel from 1100px (`inPanel`). It is always mounted
+   below 1100; with no booking it draws nothing and asks nothing. */
 export default function BookingForm({
   booking, setBooking, error, setError, once, saving, load, setSel, tellIfNoText,
-  childList, psychologists, blocks, isPsych, user,
+  childList, psychologists, blocks, isPsych, user, inPanel = false,
 }) {
   const toast = useToast();
   const confirm = useConfirm();
@@ -154,13 +155,46 @@ export default function BookingForm({
     }
   };
 
+  /* Asked before the panel closes with something typed in: a choice of
+     child, day or time, or notes. The psychologist is left out - picking a
+     child fills it in. */
+  const opened = useRef(booking);
+  useEffect(() => {
+    if (!booking) opened.current = null;
+    else if (!opened.current) opened.current = booking;
+  }, [booking]);
+  const dirty = !!booking && !!(booking.time || booking.notes
+    || booking.date !== (opened.current?.date ?? booking.date)
+    || booking.child !== (opened.current?.child ?? booking.child));
+  const headingRef = useRef(null);
+  const closer = useRef(null);
+  // The panel is not a dialog, so focus is kept by hand: onto the heading on
+  // open, and back to whatever opened it when the form goes.
+  useEffect(() => {
+    if (!inPanel || !booking) return undefined;
+    const opener = document.activeElement;
+    headingRef.current?.focus();
+    return () => {
+      const target = opener && opener.isConnected && opener !== document.body
+        ? opener : document.querySelector('[data-schedule-book]');
+      target?.focus?.();
+    };
+    // Once per opening, not on every keystroke.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [inPanel, !!booking]);
+  const closePanel = async () => {
+    if (dirty && !(await confirm({
+      description: 'Close without saving? What you chose here will be lost.',
+      confirmLabel: 'Yes, close it',
+    }))) return;
+    setBooking(null);
+  };
+  closer.current = closePanel;
+
   if (!booking) return null;
-  return (
-        <Drawer
-          as="form" onSubmit={book} width={420}
-          title={booking.id ? 'Move appointment' : 'Book appointment'}
-          onClose={() => setBooking(null)}
-          footer={(
+  const title = booking.id ? 'Move appointment' : 'Book appointment';
+  const footer = (
+
             // Says what is still missing rather than sitting there grey.
             <Button
               type="submit" variant="primary" fullWidth
@@ -170,8 +204,9 @@ export default function BookingForm({
             >
               {booking.time ? `${booking.id ? 'Move to' : 'Book'} ${clock(booking.time)}` : (booking.id ? 'Move' : 'Book')}
             </Button>
-          )}
-        >
+  );
+  const body = (
+    <>
           <div ref={bookingError}>{error && <Alert tone="danger" icon={<Icon name="alert-triangle" size={18} />}>{String(error)}</Alert>}</div>
           {booking.id ? (
             <FormField label="Child">
@@ -287,6 +322,26 @@ export default function BookingForm({
           <FormField label="Notes">
             <Input value={booking.notes} onChange={(e) => setBooking({ ...booking, notes: e.target.value })} />
           </FormField>
-        </Drawer>
+    </>
+  );
+  if (inPanel) {
+    return (
+      <form
+        onSubmit={book} className="racco-form-panel" aria-labelledby="racco-panel-book-h"
+        onKeyDown={(e) => { if (e.key === 'Escape' && !e.defaultPrevented) { e.preventDefault(); e.stopPropagation(); closer.current(); } }}
+      >
+        <div className="racco-form-panel-head">
+          <h2 id="racco-panel-book-h" ref={headingRef} tabIndex={-1} className="racco-panel-h">{booking.id ? 'Move appointment' : 'Book'}</h2>
+          <Button type="button" variant="ghost" size="sm" onClick={closePanel} iconLeft={<Icon name="x" size={15} />}>Close</Button>
+        </div>
+        {body}
+        <div className="racco-form-panel-foot">{footer}</div>
+      </form>
+    );
+  }
+  return (
+    <Drawer as="form" onSubmit={book} width={420} title={title} onClose={() => setBooking(null)} footer={footer}>
+      {body}
+    </Drawer>
   );
 }

@@ -6,12 +6,14 @@ import { useConfirm } from '../context/ConfirmContext';
 import { SESSION_MINUTES, scheduleName } from '../utils/child';
 import { clockRange } from '../utils/time';
 import { PAGE } from '../ui';
+import './schedule/panel.css';
 import { prefetchBriefs } from '../api/assistant';
 import { useAssistant } from '../context/AssistantContext';
 import { useOpenFromLink } from '../utils/links';
 import { firstError } from '../utils/errors';
 import { useSingleFlight } from '../utils/singleFlight';
-import { EVERY_ROLE, HOLDS_RECORDS, MANAGES_AVAILABILITY } from '../config/roles';
+import { EVERY_ROLE, HOLDS_RECORDS, KEEPS_RECORDS, MANAGES_AVAILABILITY } from '../config/roles';
+import { useLayout } from '../context/LayoutContext';
 import useScheduleData from './schedule/useScheduleData';
 import ScheduleToolbar from './schedule/ScheduleToolbar';
 import ScheduleCalendar from './schedule/ScheduleCalendar';
@@ -20,6 +22,10 @@ import AvailabilityForm from './schedule/AvailabilityForm';
 import LeaveForm from './schedule/LeaveForm';
 import AppointmentCard from './schedule/AppointmentCard';
 import AwayBanner from './schedule/AwayBanner';
+import TodayTab from './schedule/TodayTab';
+import NeedsBookingTab from './schedule/NeedsBookingTab';
+import useOutcomeConfirm from './schedule/OutcomeConfirm';
+import { PanelBody, PanelTabs } from './schedule/SchedulePanel';
 import AvailabilityPanel, { PsychologistPage, RemoveDialogs } from './schedule/AvailabilityPanel';
 
 /* The Calendar & booking page: it owns what the parts share (which form is
@@ -29,7 +35,7 @@ export default function Schedule() {
   const toast = useToast();
   const confirm = useConfirm();
   const {
-    user, role, isPsych, appointments, blocks, children, psychologists, leave,
+    user, role, isPsych, appointments, todayAppointments, blocks, children, psychologists, leave,
     setCalDate, calDate, calView, setCalView, firstLoaded, load,
   } = useScheduleData();
   /* The server queues the custodian's text after answering, so "limit" in the
@@ -53,6 +59,7 @@ export default function Schedule() {
   const [combining, setCombining] = useState(false);
   const [sel, setSel] = useState(null);
   const [error, setError] = useState('');
+  const outcome = useOutcomeConfirm({ load, tellIfNoText, onDone: () => setSel(null) });
   const [removing, setRemoving] = useState(null);  // the weekly pattern awaiting confirmation
   const [calPsy, setCalPsy] = useState('');        // '' = everyone
   const [leaveForm, setLeaveForm] = useState(null);
@@ -68,6 +75,8 @@ export default function Schedule() {
   const canFilterMine = HOLDS_RECORDS.includes(role);
   const [wantAppt, setWantAppt] = useState(null);   // an appointment a link asked for
   const [linkParams, setLinkParams] = useSearchParams();
+  const wide = useLayout().width >= 1100;
+  const [day, setDay] = useState(null);             // a calendar day shown in the Today tab
 
   /* The psychologist whose availability is open lives in the address
      (`?psy=<id>`), so Back returns to the calendar and a link reopens it.
@@ -85,12 +94,35 @@ export default function Schedule() {
   }, [psyParam, psychologists, blocks, leave, user]);
   const setOpenPsy = useCallback((p) => {
     const next = new URLSearchParams(linkParams);
-    if (p) next.set('psy', String(p.id)); else next.delete('psy');
-    // Closing replaces the entry, so Back does not reopen the page; either
-    // way the screen opens at its top.
+    if (p) { next.set('psy', String(p.id)); next.set('panel', 'availability'); } else next.delete('psy');
+    // Closing replaces the entry, so Back does not reopen the page.
     setLinkParams(next, { replace: !p });
-    document.querySelector('main')?.scrollTo?.(0, 0);
   }, [linkParams, setLinkParams]);
+
+  /* The panel's tab lives in the address (`?panel=`). Wide screens show the
+     panel beside the calendar (Today, Needs booking, Availability; the
+     default is Today); narrower ones show one tab at a time with the Calendar
+     among them (the default). A psychologist's page (?psy=) is the
+     Availability tab. Needs booking is for the roles that keep records. */
+  const canNeedsBooking = KEEPS_RECORDS.includes(role);
+  const tabs = useMemo(() => [
+    ...(wide ? [] : [{ key: 'calendar', label: 'Calendar' }]),
+    { key: 'today', label: 'Today' },
+    ...(canNeedsBooking ? [{ key: 'needs', label: 'Needs booking' }] : []),
+    { key: 'availability', label: 'Availability' },
+  ], [wide, canNeedsBooking]);
+  const panelParam = linkParams.get('panel');
+  const activePanel = psyParam ? 'availability'
+    : (tabs.some((t) => t.key === panelParam) ? panelParam : tabs[0].key);
+  const setPanel = useCallback((key, { keepDay = false } = {}) => {
+    const next = new URLSearchParams(linkParams);
+    next.set('panel', key);
+    next.delete('psy');
+    setLinkParams(next, { replace: true });
+    if (key === 'today' && !keepDay) setDay(null);
+  }, [linkParams, setLinkParams]);
+  // A click on a calendar day shows that day in the Today tab.
+  const openDay = useCallback((date) => { setDay(date); setPanel('today', { keepDay: true }); }, [setPanel]);
   const calPsyName = psychologists.find((p) => String(p.id) === String(calPsy))?.name
     || blocks.find((b) => String(b.psychologist) === String(calPsy))?.psychologist_name
     || leave.find((l) => String(l.psychologist) === String(calPsy))?.psychologist_name || '';
@@ -267,39 +299,80 @@ export default function Schedule() {
     });
   };
 
+  const filters = useMemo(() => ({ calPsy, hiddenStatuses, onlyMine }), [calPsy, hiddenStatuses, onlyMine]);
+  const bookingForm = (inPanel) => (
+    <BookingForm
+      booking={booking} setBooking={setBooking} error={error} setError={setError} inPanel={inPanel}
+      once={once} saving={saving} load={load} setSel={setSel} tellIfNoText={tellIfNoText}
+      childList={children} psychologists={psychologists} blocks={blocks} isPsych={isPsych} user={user}
+    />
+  );
+  const tabContent = activePanel === 'today' ? (
+    <TodayTab
+      appointments={appointments} todayAppointments={todayAppointments} leave={leave} filters={filters}
+      day={day} onBackToToday={() => setDay(null)} user={user} role={role} isPsych={isPsych}
+      onPick={setSel} askOutcome={outcome.ask}
+    />
+  ) : activePanel === 'needs' ? (
+    <NeedsBookingTab />
+  ) : activePanel === 'availability' ? (
+    openPsy ? (
+      <PsychologistPage
+        openPsy={openPsy} setOpenPsy={setOpenPsy} blocks={blocks} leave={leave} user={user}
+        role={role} isPsych={isPsych} combining={combining} combineDay={combineDay}
+        setError={setError} setConflictId={setConflictId} setBlockForm={setBlockForm}
+        setLeaveForm={setLeaveForm} setRemoving={setRemoving} setRemovingLeave={setRemovingLeave}
+        openEditPattern={openEditPattern} openEditBlock={openEditBlock} askRemoveBlock={askRemoveBlock}
+      />
+    ) : (
+      <AvailabilityPanel
+        blocks={blocks} leave={leave} psychologists={psychologists} user={user} isPsych={isPsych} role={role} combining={combining}
+        openCreateBlock={openCreateBlock} combineDay={combineDay} setOpenPsy={setOpenPsy} openEditBlock={openEditBlock}
+        askRemoveBlock={askRemoveBlock} openEditPattern={openEditPattern} setRemoving={setRemoving}
+        setRemovingLeave={setRemovingLeave} setError={setError} setLeaveForm={setLeaveForm}
+      />
+    )
+  ) : null;
+  const strip = <PanelTabs tabs={tabs} active={activePanel} onSelect={(k) => setPanel(k)} idBase="racco-sched" />;
+  const showCalendar = wide || activePanel === 'calendar';
+
   return (
     <div className="racco-schedule" style={{ ...PAGE, position: 'relative' }}>
-      {openPsy ? (
-        <PsychologistPage
-          openPsy={openPsy} setOpenPsy={setOpenPsy} blocks={blocks} leave={leave} user={user}
-          role={role} isPsych={isPsych} combining={combining} combineDay={combineDay}
-          setError={setError} setConflictId={setConflictId} setBlockForm={setBlockForm}
-          setLeaveForm={setLeaveForm} setRemoving={setRemoving} setRemovingLeave={setRemovingLeave}
-          openEditPattern={openEditPattern} openEditBlock={openEditBlock} askRemoveBlock={askRemoveBlock}
-        />
-      ) : (
-        <>
-          <ScheduleToolbar
-            isPsych={isPsych} psychologists={psychologists} calPsy={calPsy} calPsyName={calPsyName} setCalPsy={setCalPsy}
-            canBook={canBook} openBooking={openBooking}
-            hiddenStatuses={hiddenStatuses} toggleStatus={toggleStatus}
-            canFilterMine={canFilterMine} onlyMine={onlyMine} setOnlyMine={setOnlyMine}
-          />
-          {!isPsych && <AwayBanner leave={leave} setCalPsy={setCalPsy} />}
+      <ScheduleToolbar
+        isPsych={isPsych} psychologists={psychologists} calPsy={calPsy} calPsyName={calPsyName} setCalPsy={setCalPsy}
+        canBook={canBook} openBooking={openBooking}
+        hiddenStatuses={hiddenStatuses} toggleStatus={toggleStatus}
+        canFilterMine={canFilterMine} onlyMine={onlyMine} setOnlyMine={setOnlyMine}
+      />
+      {!isPsych && <AwayBanner leave={leave} setCalPsy={setCalPsy} />}
+      {!wide && <div className="racco-panel">{strip}</div>}
+      <div className={`racco-sched-grid${wide ? ' is-wide' : ''}`}>
+        {showCalendar && (
           <ScheduleCalendar
             appointments={appointments} leave={leave} calPsy={calPsy} isPsych={isPsych} user={user}
             calDate={calDate} setCalDate={setCalDate} calView={calView} setCalView={setCalView}
             canBook={canBook} setSel={setSel} setBooking={setBooking} setError={setError}
-            hiddenStatuses={hiddenStatuses} onlyMine={onlyMine}
+            hiddenStatuses={hiddenStatuses} onlyMine={onlyMine} onOpenDay={openDay}
           />
-          <AvailabilityPanel
-            blocks={blocks} leave={leave} psychologists={psychologists} user={user} isPsych={isPsych} role={role} combining={combining}
-            openCreateBlock={openCreateBlock} combineDay={combineDay} setOpenPsy={setOpenPsy} openEditBlock={openEditBlock}
-            askRemoveBlock={askRemoveBlock} openEditPattern={openEditPattern} setRemoving={setRemoving}
-            setRemovingLeave={setRemovingLeave} setError={setError} setLeaveForm={setLeaveForm}
-          />
-        </>
-      )}
+        )}
+        {wide && (
+          <div className="racco-panel">
+            {booking ? (
+              <div className="racco-panel-body racco-scroll">{bookingForm(true)}</div>
+            ) : (
+              <>
+                {strip}
+                <PanelBody idBase="racco-sched" active={activePanel}>{tabContent}</PanelBody>
+              </>
+            )}
+          </div>
+        )}
+        {!wide && !showCalendar && (
+          <div className="racco-panel">
+            <PanelBody idBase="racco-sched" active={activePanel}>{tabContent}</PanelBody>
+          </div>
+        )}
+      </div>
 
       <LeaveForm
         leaveForm={leaveForm} setLeaveForm={setLeaveForm} error={error} setError={setError}
@@ -309,11 +382,7 @@ export default function Schedule() {
         removingLeave={removingLeave} setRemovingLeave={setRemovingLeave}
         removing={removing} setRemoving={setRemoving} load={load}
       />
-      <BookingForm
-        booking={booking} setBooking={setBooking} error={error} setError={setError}
-        once={once} saving={saving} load={load} setSel={setSel} tellIfNoText={tellIfNoText}
-        childList={children} psychologists={psychologists} blocks={blocks} isPsych={isPsych} user={user}
-      />
+      {!wide && bookingForm(false)}
       <AvailabilityForm
         blockForm={blockForm} setBlockForm={setBlockForm} blocks={blocks} psychologists={psychologists}
         isPsych={isPsych} user={user} error={error} setError={setError}
@@ -322,8 +391,9 @@ export default function Schedule() {
       />
       <AppointmentCard
         sel={sel} setSel={setSel} user={user} role={role} canBook={canBook}
-        load={load} tellIfNoText={tellIfNoText} openReschedule={openReschedule}
+        askOutcome={outcome.ask} openReschedule={openReschedule}
       />
+      {outcome.dialog}
     </div>
   );
 }

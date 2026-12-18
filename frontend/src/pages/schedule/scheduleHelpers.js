@@ -1,4 +1,5 @@
 import { clockRange, weekdayDate } from '../../utils/time';
+import { RECORDS_OWN_SESSION_OUTCOMES } from '../../config/roles';
 
 export const WEEKDAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 export const PURPOSES = [
@@ -214,4 +215,30 @@ export const psychologistColor = (id) => PSYCHOLOGIST_PALETTE[Math.abs(Number(id
 export function weekDays(date = new Date()) {
   const start = new Date(date.getFullYear(), date.getMonth(), date.getDate() - date.getDay());
   return Array.from({ length: 7 }, (_, i) => isoOf(new Date(start.getFullYear(), start.getMonth(), start.getDate() + i)));
+}
+
+/* Whoever may record this session's outcome: the ISA on any, and the session's
+   own psychologist (a Staff account that holds it as its psychologist too).
+   The same rule as the server's, so a button is offered only where it would be
+   allowed. The card and the Today row both ask this. */
+export const canRecordOutcome = (appt, user, role) => role === 'Administrator'
+  || (RECORDS_OWN_SESSION_OUTCOMES.includes(role) && String(appt.psychologist) === String(user?.id));
+
+/* The sessions the toolbar's filters leave showing: one psychologist, the
+   statuses not hidden, and "Only my children". The calendar and the Today tab
+   both read it, so they cannot disagree about what is on screen. */
+export const filterAppointments = (appointments, { calPsy, hiddenStatuses, onlyMine }) => appointments
+  .filter((a) => !calPsy || String(a.psychologist) === String(calPsy))
+  .filter((a) => !hiddenStatuses.has(a.status))
+  // A row with a name on it is one the social worker may see by name: theirs.
+  .filter((a) => !onlyMine || !a.name_hidden);
+
+/* "in 20 min", "in 1 hr 5 min", "in 3 hr": how far off a start is, from a
+   whole number of minutes. */
+export function inWords(minutes) {
+  if (minutes < 1) return 'now';
+  if (minutes < 60) return `in ${minutes} min`;
+  const h = Math.floor(minutes / 60);
+  const m = minutes % 60;
+  return `in ${h} hr${m ? ` ${m} min` : ''}`;
 }

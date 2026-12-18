@@ -4,7 +4,7 @@ import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
 import { useChildren } from '../../context/ChildrenContext';
 import { loadAll } from '../../utils/load';
-import { isoOf } from './scheduleHelpers';
+import { isoOf, todayIso } from './scheduleHelpers';
 
 /* Everything the Calendar page reads from the server, and the one `load` that
    reads it again. The calendar is controlled here so the page knows which month
@@ -15,6 +15,9 @@ export default function useScheduleData() {
   const role = user?.role_name || 'Staff';
   const isPsych = role === 'Psychologist';
   const [appointments, setAppointments] = useState([]);
+  // Today's sessions, read on their own: the calendar's window follows the
+  // month on screen, and the Today tab must not empty when it is paged away.
+  const [todayAppointments, setTodayAppointments] = useState([]);
   const [blocks, setBlocks] = useState([]);
   const { children: allChildren, revalidate: revalidateChildren } = useChildren();
   const children = useMemo(() => allChildren.filter((c) => c.status === 'active'), [allChildren]);
@@ -39,6 +42,7 @@ export default function useScheduleData() {
 
   const load = useCallback(() => loadAll(toast, [
     () => api.get(`/appointments/?from=${range.from}&to=${range.to}`).then((r) => setAppointments(r.data)),
+    () => { const t = todayIso(); return api.get(`/appointments/?from=${t}&to=${t}`).then((r) => setTodayAppointments(r.data)); },
     () => api.get('/availability/').then((r) => setBlocks(r.data)),
     () => api.get('/unavailability/?upcoming=true').then((r) => setLeave(r.data)),
     () => revalidateChildren(),
@@ -48,7 +52,7 @@ export default function useScheduleData() {
   useEffect(() => { load(); }, [load]);
 
   return {
-    user, role, isPsych, appointments, blocks, children, psychologists, leave,
+    user, role, isPsych, appointments, todayAppointments, blocks, children, psychologists, leave,
     calDate, setCalDate, calView, setCalView, firstLoaded, load,
   };
 }

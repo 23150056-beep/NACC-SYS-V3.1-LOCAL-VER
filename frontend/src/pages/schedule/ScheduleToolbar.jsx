@@ -53,7 +53,7 @@ export default function ScheduleToolbar({
       {/* One way in, so the drawer cannot be opened half-configured. This
           used to be a second copy that prefilled 09:00 — the exact default
           that had everybody booking the same slot. */}
-      {canBook && <Button variant="primary" onClick={() => openBooking()} iconLeft={<Icon name="calendar-plus" size={18} />}>Book appointment</Button>}
+      {canBook && <Button variant="primary" data-schedule-book onClick={() => openBooking()} iconLeft={<Icon name="calendar-plus" size={18} />}>Book appointment</Button>}
     </PageHeader>
   );
 }

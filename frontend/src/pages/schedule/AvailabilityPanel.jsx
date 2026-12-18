@@ -65,7 +65,7 @@ function AvailabilityBody({
                 {/* The days it runs, as the week itself — the ones it
                     does not run are shown faint rather than omitted,
                     so a gap is visible instead of inferred. */}
-                <div style={{ display: 'flex', gap: 3, flex: 1, minWidth: 0 }}>
+                <div style={{ display: 'flex', gap: 3, flex: 1, minWidth: 'min-content' }}>
                   {WEEKDAYS.map((d, i) => (
                     <span
                       key={d}
@@ -201,7 +201,7 @@ export function PsychologistPage({
         <>
           {/* Full-page availability view for one psychologist */}
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, marginBottom: 16, flexWrap: 'wrap' }}>
-            <Button variant="ghost" onClick={() => setOpenPsy(null)} iconLeft={<Icon name="arrow-left" size={17} />}>Back to Calendar</Button>
+            <Button variant="ghost" onClick={() => setOpenPsy(null)} iconLeft={<Icon name="arrow-left" size={17} />}>Back to availability</Button>
             {canRecordLeave && (
               <Button variant="secondary" iconLeft={<Icon name="clock" size={16} />}
                 onClick={() => { setError(''); setConflictId(null); setBlockForm({ mode: 'weekly', weekdays: [], date: '', start_time: '09:00', end_time: '12:00', capacity: 2, psychologist: openPsy.id }); }}>
@@ -209,7 +209,7 @@ export function PsychologistPage({
               </Button>
             )}
           </div>
-          <Card padding="22px" style={{ marginBottom: 18 }}>
+          <Card padding="14px" style={{ marginBottom: 12 }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
               <UserAvatar userId={openPsy.id} name={openPsy.name} tone="brand" size="lg" />
               <div>
@@ -222,7 +222,7 @@ export function PsychologistPage({
               </div>
             </div>
           </Card>
-          <Card eyebrow="Psychologist availability" title={`Weekly schedule — ${openPsy.name}`} padding="20px">
+          <Card eyebrow="Psychologist availability" title="Weekly schedule" padding="14px">
             <AvailabilityBody
               blocks={openPsyBlocks} leave={openPsyLeave} canManage={!!canRecordLeave}
               combining={combining} combineDay={combineDay} openEditPattern={openEditPattern}
@@ -279,23 +279,21 @@ export default function AvailabilityPanel({
   const myLeaveCount = myLeave.length;
 
   return (
-      <Card
-        eyebrow={isPsych ? 'Your availability' : 'Psychologist availability'} title="Availability blocks" padding="20px"
-        actions={(
-          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-            {isPsych && (
-              // Leave lives on the availability page too (?psy=<your id>).
-              <Button variant="secondary" size="sm" iconLeft={<Icon name="plane" size={15} />}
-                onClick={() => setOpenPsy({ id: user.id, name: user.fullname || 'You' })}>
-                Away &amp; leave{myLeaveCount ? ` (${myLeaveCount})` : ''}
-              </Button>
-            )}
-            {MANAGES_AVAILABILITY.includes(role) && (
-              <Button variant="secondary" size="sm" onClick={openCreateBlock} iconLeft={<Icon name="clock" size={15} />}>Add availability</Button>
-            )}
-          </div>
-        )}
-      >
+      <Card padding="14px">
+        {/* The tab already says Availability, so no card title: just the
+            actions, above what they act on. */}
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 12 }}>
+          {isPsych && (
+            // Leave lives on the availability page too (?psy=<your id>).
+            <Button variant="secondary" size="sm" iconLeft={<Icon name="plane" size={15} />}
+              onClick={() => setOpenPsy({ id: user.id, name: user.fullname || 'You' })}>
+              Away &amp; leave{myLeaveCount ? ` (${myLeaveCount})` : ''}
+            </Button>
+          )}
+          {MANAGES_AVAILABILITY.includes(role) && (
+            <Button variant="secondary" size="sm" onClick={openCreateBlock} iconLeft={<Icon name="clock" size={15} />}>Add availability</Button>
+          )}
+        </div>
         {isPsych ? (
           // The same grouped view the ISA gets: weekly patterns, then leave,
           // then one-off dates.
@@ -313,7 +311,7 @@ export default function AvailabilityPanel({
             <div style={{ fontSize: 12.5, color: 'var(--text-muted)', marginBottom: 12 }}>
               Open a card to show that psychologist&apos;s calendar and see and manage their full schedule.
             </div>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(260px, 1fr))', gap: 12 }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(260px, 100%), 1fr))', gap: 12 }}>
               {psyGroups.map((g) => (
                 <button key={g.id} type="button" className="racco-btn"
                   onClick={() => setOpenPsy({ id: g.id, name: g.name })}
