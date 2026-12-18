@@ -11,7 +11,7 @@ import { useAssistant } from '../context/AssistantContext';
 import { useOpenFromLink } from '../utils/links';
 import { firstError } from '../utils/errors';
 import { useSingleFlight } from '../utils/singleFlight';
-import { EVERY_ROLE } from '../config/roles';
+import { EVERY_ROLE, HOLDS_RECORDS } from '../config/roles';
 import useScheduleData from './schedule/useScheduleData';
 import ScheduleToolbar from './schedule/ScheduleToolbar';
 import ScheduleCalendar from './schedule/ScheduleCalendar';
@@ -19,6 +19,7 @@ import BookingForm from './schedule/BookingForm';
 import AvailabilityForm from './schedule/AvailabilityForm';
 import LeaveForm from './schedule/LeaveForm';
 import AppointmentCard from './schedule/AppointmentCard';
+import AwayBanner from './schedule/AwayBanner';
 import AvailabilityPanel, { PsychologistPage, RemoveDialogs } from './schedule/AvailabilityPanel';
 
 /* The Calendar & booking page: it owns what the parts share (which form is
@@ -57,6 +58,15 @@ export default function Schedule() {
   const [calPsy, setCalPsy] = useState('');        // '' = everyone
   const [leaveForm, setLeaveForm] = useState(null);
   const [removingLeave, setRemovingLeave] = useState(null);
+  // Cancelled sessions are hidden until asked for.
+  const [hiddenStatuses, setHiddenStatuses] = useState(() => new Set(['cancelled']));
+  const toggleStatus = (k) => setHiddenStatuses((prev) => {
+    const next = new Set(prev);
+    if (next.has(k)) next.delete(k); else next.add(k);
+    return next;
+  });
+  const [onlyMine, setOnlyMine] = useState(false);
+  const canFilterMine = HOLDS_RECORDS.includes(role);
   const [wantAppt, setWantAppt] = useState(null);   // an appointment a link asked for
   const [linkParams, setLinkParams] = useSearchParams();
 
@@ -243,17 +253,21 @@ export default function Schedule() {
       ) : (
         <>
           <ScheduleToolbar
-            isPsych={isPsych} role={role} psychologists={psychologists} calPsy={calPsy} setCalPsy={setCalPsy}
-            canBook={canBook} openCreateBlock={openCreateBlock} openBooking={openBooking}
+            isPsych={isPsych} psychologists={psychologists} calPsy={calPsy} setCalPsy={setCalPsy}
+            canBook={canBook} openBooking={openBooking}
+            hiddenStatuses={hiddenStatuses} toggleStatus={toggleStatus}
+            canFilterMine={canFilterMine} onlyMine={onlyMine} setOnlyMine={setOnlyMine}
           />
+          {!isPsych && <AwayBanner leave={leave} setCalPsy={setCalPsy} />}
           <ScheduleCalendar
             appointments={appointments} leave={leave} calPsy={calPsy} isPsych={isPsych} user={user}
             calDate={calDate} setCalDate={setCalDate} calView={calView} setCalView={setCalView}
             canBook={canBook} setSel={setSel} setBooking={setBooking} setError={setError}
+            hiddenStatuses={hiddenStatuses} onlyMine={onlyMine}
           />
           <AvailabilityPanel
-            blocks={blocks} leave={leave} user={user} isPsych={isPsych} combining={combining}
-            combineDay={combineDay} setOpenPsy={setOpenPsy} openEditBlock={openEditBlock}
+            blocks={blocks} leave={leave} user={user} isPsych={isPsych} role={role} combining={combining}
+            openCreateBlock={openCreateBlock} combineDay={combineDay} setOpenPsy={setOpenPsy} openEditBlock={openEditBlock}
             askRemoveBlock={askRemoveBlock}
           />
         </>

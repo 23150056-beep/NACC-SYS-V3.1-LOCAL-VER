@@ -3,10 +3,12 @@ import { Calendar, dateFnsLocalizer } from 'react-big-calendar';
 import { format, parse, startOfWeek, getDay } from 'date-fns';
 import { enUS } from 'date-fns/locale';
 import 'react-big-calendar/lib/css/react-big-calendar.css';
+import './calendarToolbar.css';
+import { Icon } from '../../ui';
 import { clock } from '../../utils/time';
 import { SESSION_MINUTES, scheduleName, shortName } from '../../utils/child';
 import {
-  AWAY_STRIPES, PURPOSES, STATUS_COLOR, daysOfLeave, isoOf,
+  AWAY_STRIPES, PURPOSES, STATUS_COLOR, daysOfLeave, isoOf, psychologistColor,
 } from './scheduleHelpers';
 
 const localizer = dateFnsLocalizer({ format, parse, startOfWeek, getDay, locales: { 'en-US': enUS } });
@@ -22,9 +24,32 @@ const CAL_FORMATS = {
   agendaTimeRangeFormat: ({ start, end }) => `${clock(start)} – ${clock(end)}`,
 };
 
+const UNIT = { month: 'month', week: 'week', day: 'day', agenda: 'agenda' };
+
+/* One row at every width: icon arrows with names, the title shrinking with an
+   ellipsis, and the views as short buttons. */
+function CalendarToolbar({ label, view, views, onNavigate, onView }) {
+  const unit = UNIT[view] || 'month';
+  return (
+    <div className="rbc-toolbar racco-cal-toolbar">
+      <span className="rbc-btn-group">
+        <button type="button" aria-label={`Previous ${unit}`} title={`Previous ${unit}`} className="racco-cal-arrow" onClick={() => onNavigate('PREV')}><Icon name="chevron-left" size={16} /></button>
+        <button type="button" className="racco-cal-today" onClick={() => onNavigate('TODAY')}>Today</button>
+        <button type="button" aria-label={`Next ${unit}`} title={`Next ${unit}`} className="racco-cal-arrow" onClick={() => onNavigate('NEXT')}><Icon name="chevron-right" size={16} /></button>
+      </span>
+      <span className="rbc-toolbar-label">{label}</span>
+      <span className="rbc-btn-group">
+        {views.map((v) => (
+          <button key={v} type="button" aria-pressed={view === v} className={view === v ? 'rbc-active' : ''} onClick={() => onView(v)}>{v.charAt(0).toUpperCase() + v.slice(1)}</button>
+        ))}
+      </span>
+    </div>
+  );
+}
+
 export default function ScheduleCalendar({
   appointments, leave, calPsy, isPsych, user, calDate, setCalDate, calView, setCalView,
-  canBook, setSel, setBooking, setError,
+  canBook, setSel, setBooking, setError, hiddenStatuses, onlyMine,
 }) {
   /* Who is away on which day, for the calendar. A psychologist's calendar is
      their own, so only their own leave; with one psychologist picked it is
@@ -48,6 +73,7 @@ export default function ScheduleCalendar({
   ), [awayByDay, shadeAway]);
   // react-big-calendar's own date number, plus who is away that day.
   const calComponents = useMemo(() => ({
+    toolbar: CalendarToolbar,
     month: {
       dateHeader: ({ label, date, drilldownView, onDrillDown }) => {
         const away = awayByDay.get(isoOf(date));
@@ -73,6 +99,9 @@ export default function ScheduleCalendar({
 
   const events = useMemo(() => appointments
     .filter((a) => !calPsy || String(a.psychologist) === String(calPsy))
+    .filter((a) => !hiddenStatuses.has(a.status))
+    // A row with a name on it is one the social worker may see by name: theirs.
+    .filter((a) => !onlyMine || !a.name_hidden)
     .map((a) => {
     const start = new Date(a.start);
     return {
@@ -84,12 +113,17 @@ export default function ScheduleCalendar({
       end: new Date(start.getTime() + (a.duration_minutes || SESSION_MINUTES) * 60000),
       resource: a,
     };
-  }), [appointments, calPsy]);
+  }), [appointments, calPsy, hiddenStatuses, onlyMine]);
 
+  // Whose diary an event belongs to, shown only when more than one is on screen.
+  const manyPsychologists = useMemo(
+    () => new Set(events.map((e) => e.resource.psychologist)).size > 1,
+    [events],
+  );
   const eventStyleGetter = useCallback((event) => ({
     style: {
       backgroundColor: STATUS_COLOR[event.resource.status] || 'var(--blue-600)',
-      borderRadius: 6, border: 'none', color: '#fff', fontSize: 12, fontWeight: 600,
+      borderRadius: 6, border: 'none', ...(manyPsychologists ? { borderLeft: `5px solid ${psychologistColor(event.resource.psychologist)}` } : {}), color: '#fff', fontSize: 12, fontWeight: 600,
       /* No opacity fade. Dimming the whole chip took the white label down to
          1.6:1 against its own washed-out background — a cancelled session was
          the least readable thing on the calendar, when it is still a fact
@@ -97,7 +131,7 @@ export default function ScheduleCalendar({
          and the faint background is quiet enough on its own at 5.2:1. */
       textDecoration: event.resource.status === 'cancelled' ? 'line-through' : 'none',
     },
-  }), []);
+  }), [manyPsychologists]);
 
   return (
       <div style={{ background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 'var(--radius-card)', boxShadow: 'var(--shadow-card)', overflow: 'hidden' }}>

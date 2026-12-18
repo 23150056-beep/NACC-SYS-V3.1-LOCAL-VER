@@ -1,4 +1,5 @@
 import { useMemo } from 'react';
+import { MANAGES_AVAILABILITY } from '../../config/roles';
 import { clockRange } from '../../utils/time';
 import {
   Alert, Badge, Button, Card, ConfirmDialog, Icon, hoverLift, iconBtn,
@@ -223,7 +224,7 @@ export function PsychologistPage({
 /* The card under the calendar: a psychologist's own windows, or one card each
    for the ISA and the staff. */
 export default function AvailabilityPanel({
-  blocks, leave, user, isPsych, combining, combineDay, setOpenPsy, openEditBlock, askRemoveBlock,
+  blocks, leave, user, isPsych, role, combining, combineDay, setOpenPsy, openEditBlock, askRemoveBlock, openCreateBlock,
 }) {
   const myBlocks = isPsych ? blocks.filter((b) => String(b.psychologist) === String(user?.id)) : blocks;
 
@@ -251,14 +252,21 @@ export default function AvailabilityPanel({
   return (
       <Card
         eyebrow={isPsych ? 'Your availability' : 'Psychologist availability'} title="Availability blocks" padding="20px"
-        actions={isPsych ? (
-          // Leave lives on the availability page, which only the ISA could
-          // open: a psychologist could not record, or even see, their own.
-          <Button variant="secondary" size="sm" iconLeft={<Icon name="plane" size={15} />}
-            onClick={() => setOpenPsy({ id: user.id, name: user.fullname || 'You' })}>
-            Away &amp; leave{myLeaveCount ? ` (${myLeaveCount})` : ''}
-          </Button>
-        ) : null}
+        actions={(
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+            {isPsych && (
+              // Leave lives on the availability page, which only the ISA could
+              // open: a psychologist could not record, or even see, their own.
+              <Button variant="secondary" size="sm" iconLeft={<Icon name="plane" size={15} />}
+                onClick={() => setOpenPsy({ id: user.id, name: user.fullname || 'You' })}>
+                Away &amp; leave{myLeaveCount ? ` (${myLeaveCount})` : ''}
+              </Button>
+            )}
+            {MANAGES_AVAILABILITY.includes(role) && (
+              <Button variant="secondary" size="sm" onClick={openCreateBlock} iconLeft={<Icon name="clock" size={15} />}>Add availability</Button>
+            )}
+          </div>
+        )}
       >
         {myBlocks.length === 0 ? (
           <div style={{ fontSize: 13, color: 'var(--text-muted)' }}>

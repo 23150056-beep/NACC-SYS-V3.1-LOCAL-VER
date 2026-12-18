@@ -167,3 +167,17 @@ export function daysOfLeave(l) {
 export const AWAY_STRIPES = 'repeating-linear-gradient(135deg, var(--amber-50), var(--amber-50) 7px, var(--amber-100) 7px, var(--amber-100) 14px)';
 
 export const STATUS_COLOR = { scheduled: 'var(--blue-600)', completed: 'var(--success-600)', no_show: 'var(--amber-500)', cancelled: 'var(--text-faint)' };
+
+/* A stable colour for each psychologist, by id: eight fixed dark tones that
+   read against a white card. It marks the left edge of an event; the status
+   colour stays the fill. */
+export const PSYCHOLOGIST_PALETTE = [
+  '#1d4ed8', '#7c3aed', '#be185d', '#b45309', '#047857', '#0e7490', '#4d7c0f', '#9f1239',
+];
+export const psychologistColor = (id) => PSYCHOLOGIST_PALETTE[Math.abs(Number(id) || 0) % PSYCHOLOGIST_PALETTE.length];
+
+// Monday to Sunday of the week holding `date`, as ISO days.
+export function weekDays(date = new Date()) {
+  const start = new Date(date.getFullYear(), date.getMonth(), date.getDate() - ((date.getDay() + 6) % 7));
+  return Array.from({ length: 7 }, (_, i) => isoOf(new Date(start.getFullYear(), start.getMonth(), start.getDate() + i)));
+}
