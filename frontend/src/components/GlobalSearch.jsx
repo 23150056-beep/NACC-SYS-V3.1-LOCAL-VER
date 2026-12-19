@@ -13,6 +13,7 @@ import { Icon, roleLabel } from '../ui';
 import { ageFrom, caseRef, initialsOf } from '../utils/child';
 import { loadAll } from '../utils/load';
 import { useChildren } from '../context/ChildrenContext';
+import { needsAttention } from '../pages/children/shared';
 import { matchChildren, matchesCommand, matchStaff, recentChildIds, rememberChild } from '../utils/search';
 import './header-phone.css';
 
@@ -93,16 +94,11 @@ function needsFor(role, children, userId) {
     }
     if (SEES_EVERY_RECORD.includes(role) && !c.social_worker) {
       rows.push({ c, rank: 0, reason: 'No social worker yet' });
-    } else if (!c.psychologist && !c.pending_assignment) {
-      rows.push({
-        c, rank: 1,
-        reason: c.declined_assignment
-          ? `Declined by ${c.declined_assignment.psychologist_name || 'the psychologist'}`
-          : 'No psychologist yet',
-      });
-    } else if (!c.has_case_referral) {
-      rows.push({ c, rank: 2, reason: 'No case referral yet' });
+      continue;
     }
+    // The Records Status rule, so this list and that column never disagree.
+    const first = needsAttention(c).find((i) => i.tone !== 'neutral');
+    if (first) rows.push({ c, rank: 1, reason: first.label });
   }
   return rows.sort((a, b) => (a.rank - b.rank) || String(a.c.fullname).localeCompare(String(b.c.fullname)));
 }

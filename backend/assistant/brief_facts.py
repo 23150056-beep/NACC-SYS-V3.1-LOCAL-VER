@@ -319,8 +319,6 @@ def brief_facts(request, child):
     # task list, and neither the ISA nor a psychologist can do these things.
     own_sw = _is_the_social_worker(request, child)
     said = _SAID_ELSEWHERE | (_SAID_IN_CASE_ROWS if kind == CASE else set())
-    if own_sw:
-        said |= _SAID_IN_NEXT_STEPS
     facts = {
         "kind": kind,
         "next_session": ({"start": _when(nxt.start), "purpose": nxt.get_purpose_display()}
@@ -350,5 +348,9 @@ def brief_facts(request, child):
             "survey": _survey(request, child),
         })
     if own_sw:
-        facts["next_steps"] = next_steps(facts, child)
+        steps = next_steps(facts, child)
+        facts["next_steps"] = steps
+        # A gap is dropped only when a step that says it fired this time.
+        said_by_steps = set().union(*(_NEXT_STEP_GAPS[s["key"]] for s in steps))
+        facts["care_gaps"] = [g for g in facts["care_gaps"] if g["type"] not in said_by_steps]
     return facts

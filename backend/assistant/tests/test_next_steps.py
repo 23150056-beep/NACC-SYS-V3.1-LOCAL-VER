@@ -380,6 +380,20 @@ class OverARecordTest(FactsFixture):
                 self.client.get("/api/reports/dashboard/").data["care_gaps"]
                 if a["child_id"] == self.child.id}
 
+    def test_a_gap_is_dropped_only_when_its_step_fired(self):
+        # No psychologist and nothing booked: the book step needs both a
+        # psychologist and a referral, so it does not fire, and the Dashboard's
+        # booking gap must stay in the list.
+        self._unassign()
+        res = self._facts(self.sw, None)
+        self.assertNotIn("book_session", [s["key"] for s in res.data["next_steps"]])
+        types = {g["type"] for g in res.data["care_gaps"]}
+        self.assertIn("no_upcoming_appointment", self._on_the_dashboard())
+        self.assertIn("no_upcoming_appointment", types)
+        # The gaps a fired step says are still dropped.
+        self.assertNotIn("no_psychologist", types)
+        self.assertNotIn("no_case_referral", types)
+
     # -- who gets them -------------------------------------------------------
 
     def test_the_record_holders_steps_are_ordered_and_linked_to_this_child(self):

@@ -309,7 +309,10 @@ class RecordFactsTest(FactsFixture):
         # The referral and consent gaps are the case brief's own rows, and the
         # booking gap is its "Book the next session" step, so only the overdue
         # follow-up is left to list.
-        self.assertEqual({"follow_up_overdue"},
+        # This child has no case referral, so the book step does not fire and
+        # its gap stays in the list (changed 19 Dec 2026: it used to be dropped
+        # whether or not the step fired).
+        self.assertEqual({"follow_up_overdue", "no_upcoming_appointment"},
                          {g["type"] for g in mine["care_gaps"]})
         self.assertIn("pre_assessment_overdue", {g["type"] for g in theirs["care_gaps"]})
         self.assertNotIn("no_case_referral", {g["type"] for g in theirs["care_gaps"]})
@@ -321,7 +324,7 @@ class RecordFactsTest(FactsFixture):
         self.assertTrue({"self_report_concern", "no_case_referral", "no_signed_consent"}
                         <= {a["type"] for a in dashboard})
         said = {"self_report_concern", "no_case_referral", "no_psychologist",
-                "no_signed_consent", "no_upcoming_appointment"}
+                "no_signed_consent"}
         self.assertEqual(
             [(g["type"], g["message"]) for g in mine["care_gaps"]],
             [(a["type"], a["message"]) for a in dashboard if a["type"] not in said])

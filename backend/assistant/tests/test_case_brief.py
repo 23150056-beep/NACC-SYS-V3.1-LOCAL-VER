@@ -425,7 +425,9 @@ class CaseBriefFactsTest(FactsFixture):
             data = self._case(self.sw)
             on_dashboard = self._gaps_on_the_dashboard(self.sw)
         said = {"no_case_referral", "no_psychologist", "no_signed_consent",
-                "survey_unanswered", "no_upcoming_appointment"}
+                "survey_unanswered"}
+        # The booking gap stays: the book step needs a psychologist and a
+        # referral, and this child has neither (changed 19 Dec 2026).
         # The control: the Dashboard carries all five, so the brief's silence
         # is the rows' and the steps' doing and not a child with no gaps.
         self.assertTrue(said <= set(on_dashboard), on_dashboard)
@@ -438,7 +440,7 @@ class CaseBriefFactsTest(FactsFixture):
         self.assertEqual(sorted(types),
                          sorted(t for t in on_dashboard
                                 if t not in said | {"self_report_concern"}))
-        self.assertEqual(["follow_up_overdue"], types)
+        self.assertEqual(["follow_up_overdue", "no_upcoming_appointment"], types)
 
     def test_the_isa_keeps_the_booking_gap_a_social_worker_is_told_as_a_step(self):
         # The ISA has no next steps, so the gap their list shares with the
@@ -448,8 +450,10 @@ class CaseBriefFactsTest(FactsFixture):
                       {g["type"] for g in self._case(self.admin)["care_gaps"]})
         self.assertIn("no_upcoming_appointment",
                       {g["type"] for g in self._case(self.psy)["care_gaps"]})
-        self.assertNotIn("no_upcoming_appointment",
-                         {g["type"] for g in self._case(self.sw)["care_gaps"]})
+        # The SW's step fires only with a psychologist and a referral; this
+        # child has neither, so the gap stays for them too.
+        self.assertIn("no_upcoming_appointment",
+                      {g["type"] for g in self._case(self.sw)["care_gaps"]})
 
     def test_the_isa_is_not_told_the_consent_gap_under_the_consent_row(self):
         # The ISA's gaps are the clinical set, whose consent gap is

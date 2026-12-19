@@ -1185,7 +1185,7 @@ Settings, no per-feature flags.
   texts, an unanswered survey, survey answers to read - each
   with a link to where it is done, firing at the same moment as its Dashboard
   gap (thresholds imported from `care_gaps`, pinned to the second). The SW's
-  leftover care gaps drop what a step says (`_NEXT_STEP_GAPS`, guard test).
+  leftover care gaps drop what a step says (`_NEXT_STEP_GAPS`, guard test), but only a gap whose step FIRED that time (19 Dec 2026: with no psychologist or referral the book step is silent, so the booking gap stays, as on the Dashboard).
   No model, so nothing can be invented; works on the demo too.
 - **Every model text a SW can still get is checked first**
   (`assistant/guards.py checked_draft`, built on `evaluation.py`): the census
@@ -2612,7 +2612,9 @@ Owner's request, 11 Oct 2026: the box in the header finds AND does
   allows. Same rules as the screens; the server checks again.
 - **Before typing**: Recent (ids only in sessionStorage, names from the
   current list, cleared by logout - office computers are shared), Needs you
-  (from the list already fetched, and `useCensus`'s pending counts), and the
+  (from the list already fetched, and `useCensus`'s pending counts; for the ISA,
+  the Officer and Staff it reads `needsAttention`, the Records Status rule, since
+  19 Dec 2026), and the
   role's actions.
 - **The header pill IS the input** (owner, 11 Oct 2026): no second box opens,
   and the results drop down under it. It was a button that opened a panel with
