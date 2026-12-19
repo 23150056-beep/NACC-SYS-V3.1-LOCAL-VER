@@ -2436,7 +2436,15 @@ button: "Pre-Assessment" with Not started / Started · Consent / In progress ·
   the ISA sees too) and on the psychologist's rail tile. The SW's and ISA's
   rail tile and the team list still say "Pre-assessed" and count finished ones.
   All three read `preAssessmentCounts` in `utils/preAssessment.js`, never
-  their own arithmetic.
+  their own arithmetic. One rule since 19 Dec 2026: "not finished" is `Child.pre_assessment_progress().state !== 'completed'`
+  (`paNotFinished(child)` in `utils/preAssessment.js`, read by the Records and
+  Monitoring tiles; a Records row for a re-assessing psychologist's child shows
+  Monitoring's label, `paRecordWord`, not "Completed"). The Dashboard card's
+  three boxes and its "N open" all come from `preAssessmentCounts`; the
+  dashboard's row counts `unassessed` and `pending_pre_assessments` are gone
+  (the Agency Summary keeps its own `pending_pre_assessments`). The team list
+  and the Summary's table column say "pre-assessments": they count completed
+  PreAssessment rows, not sessions.
 
 ## The pre-assessment tracker: times on each step
 

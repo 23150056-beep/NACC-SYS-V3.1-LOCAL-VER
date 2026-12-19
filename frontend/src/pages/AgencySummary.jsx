@@ -445,10 +445,10 @@ export default function AgencySummary() {
         </Card>
 
         <Card eyebrow="Clinical team" title="Activity &amp; caseload" padding="0">
-          <div className="racco-scroll" style={{ overflowX: 'auto' }} role="region" aria-label="Sessions and active caseload by psychologist" tabIndex={0}>
+          <div className="racco-scroll" style={{ overflowX: 'auto' }} role="region" aria-label="Completed pre-assessments and active caseload by psychologist" tabIndex={0}>
             <table style={{ width: '100%', borderCollapse: 'collapse' }}>
               <thead><tr style={THEAD_ROW}>
-                {['Psychologist', 'Sessions', 'Active caseload'].map((h) => <th key={h} scope="col" style={TH}>{h}</th>)}
+                {['Psychologist', 'Pre-assessments', 'Active caseload'].map((h) => <th key={h} scope="col" style={TH}>{h}</th>)}
               </tr></thead>
               <tbody>
                 {psychNames.length === 0

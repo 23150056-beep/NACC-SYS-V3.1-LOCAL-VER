@@ -1,4 +1,5 @@
 import { useLayout } from '../../context/LayoutContext';
+import { paNotFinished } from '../../utils/preAssessment';
 
 /* The summary tiles above Progress Monitoring.
  *
@@ -32,7 +33,7 @@ export function inTile(key, r, now = new Date()) {
       const d = localDay(r.next_session);
       return !!d && d >= today && d < addDays(today, 7);
     }
-    case 'pa': return r.pre_assessment_progress?.state !== 'completed';
+    case 'pa': return paNotFinished(r);
     case 'quiet': {
       const d = r.last_updated ? new Date(r.last_updated) : null;
       return !d || Number.isNaN(d.getTime()) || d < addDays(now, -30);

@@ -1,5 +1,6 @@
 import { useLayout } from '../../context/LayoutContext';
 import { needsAttention } from './shared';
+import { paNotFinished } from '../../utils/preAssessment';
 
 /* The summary tiles above the Records list.
  *
@@ -33,7 +34,7 @@ export function inTile(key, c, apptsByChild) {
     case 'action': return needsAttention(c).some((i) => i.tone !== 'neutral');
     case 'week': return (apptsByChild[c.id] || []).length > 0;
     case 'nopsych': return !c.psychologist;
-    case 'pa': return c.pre_assessment_status !== 'Completed';
+    case 'pa': return paNotFinished(c);
     case 'consent': return c.pre_assessment_status === 'No Consent Yet';
     default: return false;
   }

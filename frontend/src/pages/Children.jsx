@@ -24,6 +24,7 @@ import { ASSIGNMENT_ANSWER_MS, PA_HINT, fmtDay, fmtTime, localDate, needsAttenti
 import './children/records.css';
 import { ageFrom, ageGroup, caseRef } from '../utils/child';
 import { shortDate } from '../utils/time';
+import { paNotFinished, paRecordWord } from '../utils/preAssessment';
 import AssignmentRequests from '../components/AssignmentRequests';
 import RecordsSummary, { inTile, tilesFor } from './children/RecordsSummary';
 
@@ -79,11 +80,16 @@ function Chip({ tone = 'neutral', title, children }) {
 }
 
 // The pre-assessment word with its dot, and what the word means on hover.
-function PaState({ status }) {
+function PaState({ child }) {
+  // A finished child with a live re-assessment reads as Monitoring does (paRecordWord)
+  // and takes the in-progress dot and hint.
+  const reassessing = child.pre_assessment_status === 'Completed' && paNotFinished(child);
+  const status = reassessing ? 'In Progress' : child.pre_assessment_status;
+  const word = paRecordWord(child);
   return (
     <span title={PA_HINT[status] || undefined} style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontWeight: 700, fontSize: 'inherit', color: 'inherit' }}>
       <span className="racco-rec-dot" style={{ background: PA_DOT[status] || 'var(--ink-300)' }} />
-      {status || '—'}
+      {word || '—'}
     </span>
   );
 }
@@ -110,7 +116,7 @@ const ATTN_ICON = { danger: 'alert-circle', amber: 'alert-triangle', neutral: 'c
 const ATTN_COLOR = { danger: 'var(--red-700)', amber: 'var(--amber-700)', neutral: 'var(--text-muted)' };
 function StatusCell({ child: c, canManage }) {
   if (c.status !== 'active') return <Badge tone="neutral" size="sm">Closed</Badge>;
-  if (!canManage) return <span style={{ fontSize: 14, fontWeight: 600, color: 'var(--text-body)' }}><PaState status={c.pre_assessment_status} /></span>;
+  if (!canManage) return <span style={{ fontSize: 14, fontWeight: 600, color: 'var(--text-body)' }}><PaState child={c} /></span>;
   const items = needsAttention(c);
   if (items.length === 0) {
     return (
@@ -399,7 +405,7 @@ export default function Children() {
   /* The status as a phone chip, the same words as the table's Status column. */
   const statusChip = (c) => {
     if (c.status !== 'active') return <Chip>Closed</Chip>;
-    if (!canManage) return <Chip title={PA_HINT[c.pre_assessment_status]}><span className="racco-rec-dot" style={{ background: PA_DOT[c.pre_assessment_status] || 'var(--ink-300)' }} />{c.pre_assessment_status || '—'}</Chip>;
+    if (!canManage) return <Chip><PaState child={c} /></Chip>;
     const items = needsAttention(c);
     if (items.length === 0) return <Chip tone="success"><Icon name="check-circle" size={14} />All set</Chip>;
     const first = items[0];

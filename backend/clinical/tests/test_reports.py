@@ -212,7 +212,9 @@ class DashboardTest(ReportsBase):
         resp = self.client.get("/api/reports/dashboard/")
         self.assertEqual(resp.status_code, 200)
         self.assertEqual(resp.data["total_children"], 1)
-        self.assertEqual(resp.data["unassessed"], 0)
+        # The pre-assessment counts are the census's alone, never a second figure.
+        self.assertNotIn("unassessed", resp.data)
+        self.assertNotIn("pending_pre_assessments", resp.data)
         self.assertEqual(len(resp.data["trend"]), 1)
 
     def test_psychologist_scoped_dashboard(self):

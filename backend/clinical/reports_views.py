@@ -407,8 +407,8 @@ class SummaryReportView(generics.GenericAPIView):
 
 class DashboardView(generics.GenericAPIView):
     """Census Dashboard (athena pattern): census counts, today's schedule
-    strip, availability at a glance, intake vs termination trend, pending
-    pre-assessments, deterministic care-gap alerts — all role-scoped."""
+    strip, availability at a glance, intake vs termination trend,
+    deterministic care-gap alerts — all role-scoped."""
     permission_classes = [IsAuthenticated]
 
     def get(self, request):
@@ -427,11 +427,9 @@ class DashboardView(generics.GenericAPIView):
                        .exclude(status=Appointment.CANCELLED)
                        .select_related("child", "child__social_worker", "psychologist")
                        .order_by("start"))
-        pending = PreAssessment.objects.exclude(status=PreAssessment.COMPLETED)
         blocks = AvailabilityBlock.objects.filter(active=True).select_related("psychologist")
         scoped_children = scope_to_visible(scoped_children, request, path=None)
         pas = scope_to_visible(pas, request)
-        pending = scope_to_visible(pending, request)
         # Appointments and availability belong to the psychologist directly,
         # not through a child, so they are a different rule and stay here.
         if role == Role.PSYCHOLOGIST:
@@ -569,8 +567,6 @@ class DashboardView(generics.GenericAPIView):
                 {"name": k, "count": v}
                 for k, v in sorted(pre_assessed_per_psy.items(), key=lambda kv: -kv[1])],
             "total_children": active_count,
-            "unassessed": max(0, active_count - len({p.child_id for p in pas})),
-            "pending_pre_assessments": pending.count(),
             "today_schedule": schedule_strip,
             "availability_today": availability_today,
             "intake_vs_termination": intake_vs_termination,

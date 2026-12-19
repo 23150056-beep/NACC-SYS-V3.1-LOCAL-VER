@@ -189,12 +189,12 @@ export default function Dashboard() {
       {isStaff ? <CensusCard wide /> : (
       <div style={{ ...cardStyle, border: '1px solid var(--blue-200)' }}>
         <div style={{ background: 'var(--blue-50)' }}>
-          <CardHead icon="hourglass" tone="warning" title="Pre-assessments waiting on someone" meta={`${stats.pending_pre_assessments ?? 0} open`} />
+          <CardHead icon="hourglass" tone="warning" title="Pre-assessments waiting on someone" meta={`${paCounts.notFinished} open`} />
         </div>
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 1, background: 'var(--divider)' }}>
           {[
-            { label: 'Not yet started', n: stats.unassessed ?? 0, hint: 'Active children with no completed pre-assessment', fg: 'var(--red-700)' },
-            { label: 'In progress', n: stats.pending_pre_assessments ?? 0, hint: 'Started, waiting on interview or instrument titles', fg: 'var(--warning-700)' },
+            { label: 'Not yet started', n: Number(census.by_pre_assessment?.not_started) || 0, hint: 'Active children with no pre-assessment started', fg: 'var(--red-700)' },
+            { label: 'In progress', n: paCounts.inProgress, hint: 'Started or being re-assessed, not finished', fg: 'var(--warning-700)' },
             /* "In Pre-Assessment" (owner, 15 Nov 2026; it was "In counseling",
                then "Pre-assessed"): every active child whose pre-assessment is
                not finished (not started + in progress + re-assessing, as
@@ -218,7 +218,7 @@ export default function Dashboard() {
       {isStaff && <TodayCard wide />}
       {!isPsych && !isStaff && perPsych.length > 0 && (
         <div style={cardStyle}>
-          <CardHead title="Clinical team this range" meta="completed sessions" />
+          <CardHead title="Clinical team this range" meta="completed pre-assessments" />
           <div style={{ padding: '12px 14px', display: 'flex', flexDirection: 'column', gap: 10 }}>
             {perPsych.map((p) => (
               <div key={p.name} style={{ display: 'flex', alignItems: 'center', gap: 12 }}>

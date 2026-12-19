@@ -247,11 +247,12 @@ class ScreenParityTest(StatisticsBase):
         self.assertEqual(summary["terminations_by_reason"],
                          self.counts(self.stats(self.admin, measure="closures", by="reason")))
 
-    def test_pending_pre_assessments_match_each_callers_dashboard(self):
-        for user in (self.admin, self.psy):
-            dash = self._screen(user, "/api/reports/dashboard/")
-            self.assertEqual(dash["pending_pre_assessments"],
-                             self.stats(user, measure="pre_assessments")["total"])
+    def test_pending_pre_assessments_match_the_agency_summary(self):
+        # The Dashboard no longer carries a row count of its own (it counts
+        # children, through the census); the Summary's figure is the one left.
+        summary = self._screen(self.admin, "/api/reports/summary/")
+        self.assertEqual(summary["pending_pre_assessments"],
+                         self.stats(self.admin, measure="pre_assessments")["total"])
 
 
 class ScreenLinkTest(StatisticsBase):

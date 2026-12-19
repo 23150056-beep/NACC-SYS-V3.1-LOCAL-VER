@@ -13,7 +13,7 @@ import { useAuth } from './AuthContext';
  */
 const EMPTY = {
   census: { active: 0, inactive: 0, by_case_type: {}, by_pre_assessment: {} },
-  total_children: 0, unassessed: 0, pending_pre_assessments: 0,
+  total_children: 0,
   today_schedule: [], availability_today: [], intake_vs_termination: [],
   trend: [], per_psychologist: [], by_case_type: {}, care_gaps: [],
   pre_assessed_per_psychologist: [],

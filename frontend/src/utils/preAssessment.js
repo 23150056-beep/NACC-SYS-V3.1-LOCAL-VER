@@ -109,6 +109,20 @@ export function stepRailLine(entry, now = new Date()) {
 /** The entry for one step key out of a list of entries. */
 export const stepEntry = (entries, key) => (entries || []).find((e) => e.step === key) || null;
 
+/* THE rule for "pre-assessment not finished", read by Records' and Monitoring's
+ * tiles: the child's progress state is not 'completed'. A live re-assessment is
+ * state 'in_progress', so a child with one counts as not finished although
+ * Child.pre_assessment_status still says Completed. */
+export const paNotFinished = (child) => child?.pre_assessment_progress?.state !== 'completed';
+
+/* The pre-assessment word a Records row shows: the pipeline word, except that a
+ * completed child with a live re-assessment reads as Monitoring's label. */
+export const paRecordWord = (child) => (
+  child?.pre_assessment_status === 'Completed' && paNotFinished(child)
+    ? paProgressLabel(child.pre_assessment_progress)
+    : child?.pre_assessment_status
+);
+
 // Child.pre_assessment_progress states that mean a row is open.
 export const paIsOpen = (progress) => progress?.state === 'started' || progress?.state === 'in_progress';
 
