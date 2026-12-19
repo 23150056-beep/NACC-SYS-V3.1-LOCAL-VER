@@ -6,12 +6,13 @@ import { checkSmsGateway } from '../../api/sms';
 import { useAuth } from '../../context/AuthContext';
 import { useConfirm } from '../../context/ConfirmContext';
 import { useLayout } from '../../context/LayoutContext';
-import { Avatar, Icon, ROLE_META } from '../../ui';
+import { Icon, ROLE_META } from '../../ui';
 import { clock } from '../../utils/time';
 import ConsoleActions from './ConsoleActions';
 import {
   CardHead, CardSkeleton, DeskHeader, NeedsYouNow, Quiet, SubHead, Workload, cardStyle, linkBtn, monthDay, plural, useOverview,
 } from './consoleParts';
+import UserAvatar from '../../components/UserAvatar';
 
 /* The ISA's admin console, at the top of their Dashboard.
  *
@@ -323,7 +324,7 @@ function PersonLine({ person, tone, sub, right }) {
   const avatarTone = tone || ROLE_META[person.role]?.avatar || 'brand';
   return (
     <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '4px 0', minWidth: 0 }}>
-      <Avatar name={person.name} size={26} tone={avatarTone} />
+      <UserAvatar userId={person.id} name={person.name} size={26} tone={avatarTone} />
       <span style={{ flex: 1, minWidth: 0 }}>
         <button
           type="button" onClick={() => navigate(`/users?edit=${person.id}`)} title={person.name}

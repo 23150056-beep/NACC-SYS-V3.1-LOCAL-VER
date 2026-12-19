@@ -14,8 +14,8 @@ export const GAP_META = {
   consent_missing: { chip: 'No consent', action: 'Attach', to: '/pre-assessment', tone: 'danger' },
   pre_assessment_overdue: { chip: 'Stalled', action: 'Start', to: '/pre-assessment', tone: 'warning' },
   report_missing: { chip: 'Report due', action: 'Upload', to: '/reports', tone: 'warning' },
-  follow_up_overdue: { chip: 'Overdue', action: 'Book', to: '/schedule', tone: 'danger' },
-  no_upcoming_appointment: { chip: 'Unbooked', action: 'Book', to: '/schedule', tone: 'info' },
+  follow_up_overdue: { chip: 'Overdue', action: 'Book', to: (id) => `/schedule?book=1&child=${id}`, tone: 'danger' },
+  no_upcoming_appointment: { chip: 'Unbooked', action: 'Book', to: (id) => `/schedule?book=1&child=${id}`, tone: 'info' },
   self_report_concern: { chip: 'Unread words', action: 'Read', to: null, tone: 'danger' },
   // A social worker's (backend/clinical/care_gaps.py compute_staff_alerts)
   no_case_referral: { chip: 'No referral', action: 'Upload', to: (id) => `/reports?upload=1&child=${id}`, tone: 'danger' },

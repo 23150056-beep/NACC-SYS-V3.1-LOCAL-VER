@@ -1,3 +1,4 @@
+from django.core.exceptions import ObjectDoesNotExist
 from rest_framework import serializers
 from rest_framework_simplejwt.serializers import TokenObtainPairSerializer
 from django.contrib.auth import get_user_model
@@ -43,6 +44,10 @@ class UserSerializer(serializers.ModelSerializer):
     requested_role_name = serializers.CharField(
         source="requested_role.role_name", read_only=True, default=None)
 
+    # A version, not the picture and not personal data: the screen asks for the
+    # image itself only when this is set, and re-asks when it changes.
+    photo_version = serializers.SerializerMethodField()
+
     class Meta:
         model = User
         fields = [
@@ -53,7 +58,7 @@ class UserSerializer(serializers.ModelSerializer):
             "requested_role", "requested_role_name",
             "fullname", "status", "must_change_password", "admin_takeover_pending",
             "google_linked", "has_password", "verification_pending", "self_signup",
-            "last_login", "created_at",
+            "last_login", "created_at", "photo_version",
         ]
         read_only_fields = [
             # Only the person holding the handset can change these, through
@@ -63,7 +68,7 @@ class UserSerializer(serializers.ModelSerializer):
             "must_change_password", "admin_takeover_pending",
             "requested_role", "requested_role_name",
             "google_linked", "has_password", "verification_pending", "self_signup",
-            "last_login", "created_at",
+            "last_login", "created_at", "photo_version",
         ]
 
     def get_google_linked(self, obj):
@@ -74,6 +79,14 @@ class UserSerializer(serializers.ModelSerializer):
 
     def get_verification_pending(self, obj):
         return verification.verification_pending(obj)
+
+    def get_photo_version(self, obj):
+        # An account with no profile row is normal. With select_related the
+        # missing row is already known, so this costs no query per user.
+        try:
+            return obj.profile.photo_version
+        except ObjectDoesNotExist:
+            return None
 
 
 # Columns an account edit leaves alone (is_active follows the status, which

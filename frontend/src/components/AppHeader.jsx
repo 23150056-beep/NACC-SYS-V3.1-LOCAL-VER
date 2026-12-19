@@ -14,10 +14,13 @@ import {
 import { SEES_EVERY_RECORD, SOCIAL_WORK } from '../config/roles';
 import { screenIdFor, screensFor, tabIsActive, topTabsFor } from '../config/nav';
 import { ACTION_META, eventDestination, eventText } from '../utils/activity';
-import { initialsOf } from '../utils/child';
+import UserAvatar from './UserAvatar';
 import { timeAgo } from '../utils/time';
 import GlobalSearch from './GlobalSearch';
 import './header-phone.css';
+
+// The header's initials chip keeps its amber when there is no picture.
+const AMBER_CHIP = { background: 'var(--amber-400)', color: 'var(--amber-900)', fontWeight: 800 };
 
 /* The chrome, on deep navy, 56px tall, identical on every screen.
  *
@@ -539,9 +542,7 @@ export default function AppHeader() {
             onMouseEnter={(e) => { e.currentTarget.style.background = 'rgba(255,255,255,0.22)'; }}
             onMouseLeave={(e) => { e.currentTarget.style.background = 'var(--chrome-fill)'; }}
           >
-            <span style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: 30, height: 30, borderRadius: '50%', background: 'var(--amber-400)', color: 'var(--amber-900)', fontFamily: 'var(--font-display)', fontWeight: 800, fontSize: 11.5, flex: 'none' }}>
-              {initialsOf(name)}
-            </span>
+            <UserAvatar user={user} size={30} fallbackStyle={AMBER_CHIP} />
             {layout.identityOn && (
               <>
                 <span style={{ lineHeight: 1.1, textAlign: 'left' }}>
@@ -554,9 +555,7 @@ export default function AppHeader() {
           </button>
           <>
             <div style={{ padding: '12px 13px', display: 'flex', alignItems: 'center', gap: 11, borderBottom: '1px solid var(--divider)' }}>
-              <span style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: 42, height: 42, borderRadius: '50%', flex: 'none', background: 'var(--amber-400)', color: 'var(--amber-900)', fontFamily: 'var(--font-display)', fontWeight: 800, fontSize: 15 }}>
-                {initialsOf(name)}
-              </span>
+              <UserAvatar user={user} size={42} fallbackStyle={AMBER_CHIP} />
               <span style={{ flex: 1, minWidth: 0 }}>
                 <span style={{ display: 'block', fontWeight: 800, fontSize: 14, color: 'var(--text-strong)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{name}</span>
                 <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontWeight: 600, fontSize: 11.5, color: 'var(--text-muted)' }}>

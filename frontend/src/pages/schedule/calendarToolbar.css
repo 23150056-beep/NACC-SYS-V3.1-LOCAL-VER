@@ -1,0 +1,60 @@
+/* The calendar's own toolbar: one row at every width. The month name comes
+   first (index.css orders it), the title gives way with an ellipsis, and the
+   buttons tighten on a phone. */
+.rbc-toolbar.racco-cal-toolbar { flex-direction: row; flex-wrap: nowrap; gap: 6px; }
+.rbc-toolbar.racco-cal-toolbar .rbc-toolbar-label { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rbc-toolbar.racco-cal-toolbar .rbc-btn-group { flex: 0 0 auto; white-space: nowrap; }
+.rbc-toolbar.racco-cal-toolbar .rbc-btn-group:last-of-type { margin-left: 0; }
+.rbc-toolbar.racco-cal-toolbar .racco-cal-arrow { padding: 0 8px; display: inline-flex; align-items: center; justify-content: center; }
+.racco-cal-short, .racco-cal-viewselect { display: none; }
+.racco-cal-viewselect { height: 30px; font-size: 12px; }
+@media (max-width: 480px) {
+  .racco-cal-long, .rbc-toolbar.racco-cal-toolbar .racco-cal-viewbtns { display: none; }
+  .racco-cal-short, .racco-cal-viewselect { display: inline-block; }
+  .rbc-toolbar.racco-cal-toolbar { padding: 10px; gap: 4px; }
+  .rbc-toolbar.racco-cal-toolbar .rbc-toolbar-label { font-size: 14px; }
+  .rbc-toolbar.racco-cal-toolbar button { height: 30px; padding: 0 6px; font-size: 12px; }
+  .rbc-toolbar.racco-cal-toolbar .rbc-btn-group { gap: 2px; }
+  .rbc-toolbar.racco-cal-toolbar .racco-cal-arrow { padding: 0 4px; }
+}
+@media (max-width: 360px) {
+  /* Too narrow for the month name beside it; the arrows still move the page. */
+  .rbc-toolbar.racco-cal-toolbar .racco-cal-today { display: none; }
+}
+
+/* Month cell: a count and up to six status dots in place of event chips. */
+.racco-cal-count,
+.rbc-month-view .racco-cal-count.rbc-show-more {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 3px;
+  margin-top: 4px; padding: 2px 4px; border: 0; border-radius: 6px;
+  background: transparent; color: var(--text); height: auto; line-height: 1.2; white-space: nowrap; max-width: 100%; box-sizing: border-box; overflow: hidden; z-index: auto; font-family: var(--font-sans); font-size: 12px; font-weight: 600; cursor: pointer;
+}
+.racco-cal-count:hover { background: var(--divider-row); }
+.racco-cal-dots { display: flex; flex-wrap: wrap; gap: 3px; max-width: 100%; }
+@media (max-width: 640px) { .racco-cal-word { display: none; } .racco-cal-dots i { width: 6px; height: 6px; } }
+.racco-cal-dots i { width: 8px; height: 8px; border-radius: 4px; display: block; }
+@media (max-width: 400px) { .racco-cal-dots { gap: 2px; } .racco-cal-dots i { width: 5px; height: 5px; } .racco-cal-dots i:nth-child(n+4) { display: none; } }
+.rbc-agenda-content:focus-visible { outline: 2px solid var(--blue-600); outline-offset: -2px; }
+@media (max-width: 480px) { .racco-cal-count span:first-child { font-size: 11px; } }
+.rbc-agenda-view table.rbc-agenda-table tbody > tr > td.rbc-agenda-time-cell { text-transform: none; }
+.rbc-time-view .rbc-event-label { display: none; }
+
+/* Shading for one psychologist's month: a tint on the cell and the same fact
+   written in it. */
+.rbc-day-bg.racco-shade-open, .racco-shade-swatch.racco-shade-open { background: var(--success-50); }
+.rbc-day-bg.racco-shade-full, .racco-shade-swatch.racco-shade-full { background: var(--red-50); }
+.rbc-day-bg.racco-shade-leave, .racco-shade-swatch.racco-shade-leave { background: var(--amber-100); }
+.rbc-day-bg.racco-shade-off, .racco-shade-swatch.racco-shade-off { background: var(--ink-100); }
+.racco-shade-word { font-size: 10.5px; font-weight: 700; line-height: 1.3; padding: 0 3px; margin: 1px 0 2px; overflow-wrap: anywhere; }
+.racco-shade-word-open { color: var(--success-700); }
+.racco-shade-word-full { color: var(--red-700); }
+.racco-shade-word-leave { color: var(--amber-800); }
+.racco-shade-word-off { color: var(--ink-600); }
+.racco-shade-short { display: none; }
+@media (max-width: 600px) { .racco-shade-long { display: none; } .racco-shade-short { display: inline; } .racco-shade-word { font-size: 10px; padding: 0 1px; } }
+.racco-shade-legend { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; padding: 6px 12px; font-size: 11.5px; font-weight: 600; color: var(--text-muted); border-top: 1px solid var(--border); }
+.racco-shade-legend > span { display: inline-flex; align-items: center; gap: 6px; }
+.racco-shade-swatch { display: inline-block; width: 9px; height: 9px; border-radius: 3px; border: 1px solid var(--ink-400); flex: none; }
+.racco-shade-swatch.racco-shade-open { border-color: var(--success-500); }
+.racco-shade-swatch.racco-shade-full { border-color: var(--red-700); }
+.racco-shade-swatch.racco-shade-leave { border-color: var(--amber-500); }

@@ -25,6 +25,7 @@ const NOT_ICONS = new Set([
   'menu', // ARIA role
   'baseline', // CSS align-items value
   'pointer', // CSS cursor value
+  'grab', // CSS cursor value (the photo editor's crop box)
   'ghost', // Button variant name
   'radio', // input type / ARIA role
   'grid', // CSS display value

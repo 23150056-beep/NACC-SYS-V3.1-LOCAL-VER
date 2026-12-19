@@ -1,6 +1,7 @@
 import { Badge, Icon } from '../../ui';
 import { clockRange, shortRange } from '../../utils/time';
 import { localDate } from './shared';
+import UserAvatar from '../../components/UserAvatar';
 
 /* "Availability — check before you assign": who to ask, read at a glance.
  *
@@ -68,6 +69,7 @@ export default function PsychologistPicker({ psychologists, blocks, value, onPic
                 <span style={{ display: 'flex', flexDirection: 'column', justifyContent: 'center', gap: 3, minWidth: 0 }}>
                   <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, minWidth: 0 }}>
                     {on && <Icon name="check-circle-2" size={15} style={{ color: 'var(--blue-600)', flex: 'none' }} />}
+                    <UserAvatar userId={p.id} name={p.name} size={24} tone="brand" />
                     <span style={{ fontWeight: 700, fontSize: 13, color: on ? 'var(--blue-700)' : 'var(--text-strong)', overflowWrap: 'anywhere' }}>{p.name}</span>
                   </span>
                   {(String(pendingId) === String(p.id) || String(holderId) === String(p.id)) && (

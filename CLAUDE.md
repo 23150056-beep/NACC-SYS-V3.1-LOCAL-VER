@@ -550,6 +550,114 @@ Declaring leave never cancels what is booked inside it, and removing an
 availability window never does either. Those sessions were agreed with
 somebody; both screens report the count and change nothing.
 
+**The redesign, phase 1** (owner, 18 Dec 2026; design
+`docs/superpowers/specs/2026-12-18-calendar-booking-redesign-design.md`, all
+three phases built). Frontend only. `Schedule.jsx` is now the composition and
+shared state; the parts live in `pages/schedule/` (`useScheduleData`,
+`ScheduleToolbar`, `ScheduleCalendar`, `BookingForm`, `AvailabilityForm`,
+`LeaveForm`, `AppointmentCard`, `AvailabilityPanel`, `DayList`, `AwayBanner`,
+`scheduleHelpers`).
+- **One header row**: the psychologist select, status chips (`aria-pressed`,
+  cancelled hidden by default), "Only my children" for `HOLDS_RECORDS` (a row
+  with `name_hidden` false), Book. With more than one psychologist shown each
+  event has a 5px left edge in that psychologist's colour (`psychologistColor`,
+  by id); the status stays the fill. "Away this week" (Sunday-Saturday, the
+  calendar's week) names each person as a button that filters to them.
+- **Month cells draw no events**: "N sessions" plus up to 6 status dots (3 under
+  400px, the number alone under 640px), a button whose name starts with that
+  text and then the date; it opens `DayList` (a Modal, `DayListBody` is for the
+  phase 2 panel). It carries `rbc-show-more` and the calendar is
+  `selectable="ignoreEvents"`, or the click also opened the booking drawer.
+  Week/Day scroll to 8 AM; Agenda added (its scroll box is made focusable, axe
+  `scrollable-region-focusable`). Under 480px the toolbar shows "Dec 2026" and a
+  View select. Height `calc` of the window, never under 520px.
+- **Corrections on the card**, by the lifecycle table: completed -> "Correct to
+  No-show", no-show -> "Correct to Completed", either -> "Cancel as a
+  correction"; offered to the ISA or a `RECORDS_OWN_SESSION_OUTCOMES` role on
+  its own session (`sel.psychologist === user.id`), which also now gates
+  Completed/No-show on a scheduled one. The Officer and a SW get none on a
+  recorded outcome. A 400/409 shows the server's sentence and reloads.
+- Leave and Record leave show with no availability blocks; the cards are built
+  from `/psychologists/` plus the blocks, and a holder of windows missing from
+  `/psychologists/` reads "Not offered for booking". A card sets `?psy=<id>`,
+  filters the calendar and opens the page; Back returns. Psychologists see their
+  own availability as patterns. Dates written out (`weekdayDate`). Blocked
+  submits are `aria-disabled` and say why in a toast (the faded look is scoped
+  to `.racco-schedule`). `?availability=1` opens only for `MANAGES_AVAILABILITY`.
+  The two booking care gaps link to `/schedule?book=1&child=<id>`.
+
+**Phase 2: the side panel** (owner, 18 Dec 2026; "Phase 2 decisions" in the
+design note). `DayList` is gone; the day click opens that day in Today.
+- **`GET /api/schedule/needs-booking/`** (`scheduling/needs_booking.py`,
+  explicitly routed, `KEEPS_RECORDS`: a psychologist 403, anonymous 401) is
+  `alerts_for` over `scope_to_visible` active children, kept to
+  `no_upcoming_appointment` and `follow_up_overdue`. It never restates the
+  rule, and a test holds its ids equal to the Dashboard's booking care gaps
+  for a SW, the Officer and the ISA. Rows: child, case number, psychologist,
+  `has_referral`, `last_completed`, `overdue`, `bookable` (referral AND
+  psychologist), sorted bookable, overdue, never seen, oldest. Query count
+  pinned (`NeedsBookingQueryCountTest`: 11 / 11 / 8, flat with rows).
+- **Layout**: from 1100px a grid, the calendar beside a panel (320px, 360 from
+  1280) with Today / Needs booking / Availability; under 1100 a tab strip that
+  adds Calendar, one at a time (`SchedulePanel.jsx`, `role="tablist"`, arrows,
+  Home/End). `?panel=` (replace history) keeps the tab; Today is the default
+  on wide screens, Calendar on narrow ones. The Calendar tab has no
+  `aria-controls` (no panel element exists then; axe `aria-valid-attr-value`).
+  `?psy=` opens the psychologist page INSIDE the Availability tab.
+- **Today** (`TodayTab.jsx`) reads its own `todayAppointments` (the calendar may
+  be paged elsewhere) through the same chips and filters, a "Next: ..., in N
+  min" line (no live region: it changes every minute) and "Away today".
+  Completed/No-show on a past scheduled row come from `canRecordOutcome`, the
+  card's own rule, and `useOutcomeConfirm` is the one confirm and action for
+  both. A cancel or an outcome also refreshes Needs booking (`loadAll`).
+- **Needs booking** (`NeedsBookingTab.jsx`, `useNeedsBooking.js`): "Find a
+  time" asks `/availability/next-slots/?child=` for that row on press; a time
+  opens the form preset. "Can't book yet" links a missing referral to
+  `/reports?upload=1&child=` (Records reads no `upload`) and a missing
+  psychologist to `/children?edit=`. The tab's count is the bookable rows.
+- **Booking sits in the panel from 1100px** (a Drawer below). Every opener
+  goes through `startBooking()`, which asks "Close without saving?" before
+  replacing a form that CHANGED (compared with what it opened with, so a
+  preset is not a change): with no scrim, the toolbar, a slot click and
+  Reschedule are all live while it is open. Focus goes to the heading per
+  opening (`openKey`), and back to the `data-return-focus` row, else the
+  opener, else `[data-schedule-book]`. A psychologist not in `/psychologists/`
+  (unverified) shows as "<name> (not offered for booking)" rather than a blank
+  select. The refusal sits in an always-mounted `role="alert"` wrapper.
+
+**Phase 3: shading, who is free, drag, live refresh** (owner, 18 Dec 2026;
+"Phase 3 decisions" in the design note). No backend change.
+- **Shading** (`useMonthShading.js`): Month view only, and only when ONE
+  psychologist is shown (their own calendar, the filter, `?psy=`). One
+  `/availability/month/` per (psychologist, month) with NO child - `Diary`
+  treats no child as referral-ok, pinned by
+  `test_with_no_child_every_day_matches_the_slot_endpoint`. Cells say "N times open" (the count is bookable half-hour start times, not sessions; "Open" in a narrow cell)
+  / "Full" / "Away" / "Day off" (the word is `aria-hidden`; it is in the day
+  button's name after the visible text), past days nothing, a legend below.
+  Months before this one or past 12 ahead are never asked (a 400 each).
+  `loadAll` invalidates it; a failed refetch shows nothing rather than the old
+  picture.
+- **Who is free** (`WhoIsFree.jsx`, Availability tab, `KEEPS_RECORDS`): one
+  `/availability/psychologists/` with no child or day, open first, "Next open:
+  <day>" or the server's label, "(not offered for booking)" for anyone missing
+  from `/psychologists/`; a row sets `?psy=`. Non-open rows are a dashed
+  border, never dimmed text (opacity failed axe contrast).
+- **Drag** (`useDragMove.js`, react-big-calendar's own dragAndDrop addon):
+  Week and Day only, no resize. `canDragReschedule` = the card's
+  `canReschedule` (one helper for both) plus a future start. A drop asks,
+  PATCHes `start` with the stored `duration_minutes`, and moves nothing on
+  screen before the 200; a refusal is the server's sentence in a toast. The
+  card's Reschedule stays the keyboard path.
+- **Live refresh** (`useLiveRefresh.js`): every 60 s while visible and on
+  becoming visible, a quiet re-read (no toasts, no alert lines) of the range,
+  today, leave, availability, the shading and Needs booking when its tab is
+  open. Paused until the first load lands and while the booking form, a
+  drawer, the card, an outcome question, any `useConfirm` dialog
+  (`confirmIsOpen()`) or a drag is open. "Updated N min ago" in the toolbar,
+  not a live region. `window.__RACCO_LIVE_REFRESH_MS` shortens it for a
+  browser test. Week scroll is kept (a Playwright click on an off-screen
+  event scrolls the grid itself; click a visible one when checking).
+
 **The calendar screen** (`pages/Schedule.jsx`, tested in a browser as a SW, a
 psychologist and the ISA on 2 Oct 2026):
 
@@ -3161,6 +3269,38 @@ is not a system user; see "The custodian and their texts".
   `manage.py test`. Semaphore's "Sent" means the network took it; look at
   the handset too. Live-check rows count toward the agency's credits but
   not toward any per-number limit, so the tester's own number still works.
+
+## My Profile and the profile picture
+
+Owner's request, 18 Dec 2026; design in
+`docs/superpowers/specs/2026-12-18-profile-layout-and-photo-design.md`.
+
+- **The page is tabs, not one long column** (`?tab=`): Overview (stats,
+  activity, Intro), Profile (photo, links), Notifications (how you sign in,
+  mobile, email). There is no PRC license field (removed, see above). The ISA
+  and the RACC Officer get no Overview, for the old reason (their data would be
+  the whole agency's); the Intro facts sit on the ISA's and the Officer's
+  Profile tab. The old sticky left column hid its own bottom cards.
+- **Any size of photo is picked, like Facebook**: the browser checks the type
+  only, the person crops it in a SQUARE box (drag, arrow keys, zoom), and only
+  Save shrinks it to a 512px WebP (~40 KB) and sends it. The server's 8 MB and
+  40-megapixel limits only ever meet what the browser made; they guard a
+  request that skipped the editor.
+- **The server never trusts the file** (`accounts/photos.py`): Pillow sniffs
+  the format (JPEG, PNG, WebP only), the pixel count is read from the header
+  BEFORE decoding, then it re-encodes to 512 and 128 WebP, which drops EXIF and
+  GPS. Old files are deleted on commit.
+- **Photos are fetched as blobs with the token** (`api/photo.js`): an
+  `<img src>` cannot carry it. `clearPhotoCache()` runs on every sign-out.
+  `photo_version` on the user is the cache key; `v=` that matches gets an
+  immutable cache header.
+- **Colleagues see each other's photos** (owner, 18 Dec 2026): any signed-in
+  account sees an ACTIVE account's photo; a pending, setting-up or archived
+  one's only its owner and the ISA (a stranger's sign-up must not put a picture
+  in front of staff). The Officer does not administer accounts, so is not
+  added. `GET /api/people/photos/` is one `{id: version}` map, so a screen
+  that knows a person's id gets their face through `UserAvatar` with no change
+  to its own endpoint. Refreshed on focus at most every 5 minutes.
 
 ## Role names on screen
 

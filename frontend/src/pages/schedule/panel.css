@@ -1,0 +1,47 @@
+/* The Calendar's side panel (from 1100px) and its tab strip (below). */
+.racco-sched-grid { display: block; }
+.racco-sched-grid.is-wide { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 14px; align-items: start; }
+@media (min-width: 1280px) { .racco-sched-grid.is-wide { grid-template-columns: minmax(0, 1fr) 360px; } }
+.racco-panel { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-card); box-shadow: var(--shadow-card); min-width: 0; display: flex; flex-direction: column; }
+.is-wide > .racco-panel { height: calc(max(520px, 100vh - 280px) + 34px); }
+.racco-panel-tabs { display: flex; gap: 2px; padding: 6px 6px 0; border-bottom: 1px solid var(--border); overflow-x: auto; flex: none; }
+.racco-panel-tab { background: none; border: none; border-bottom: 3px solid transparent; padding: 9px 12px 8px; font: inherit; font-weight: 700; font-size: 13px; color: var(--text-muted); cursor: pointer; white-space: nowrap; display: inline-flex; gap: 6px; align-items: center; }
+.racco-panel-tab[aria-selected="true"] { color: var(--blue-700); border-bottom-color: var(--blue-600); }
+.racco-panel-badge { background: var(--blue-50); color: var(--blue-700); border-radius: 999px; padding: 1px 7px; font-size: 11px; }
+.racco-panel-body { padding: 14px; flex: 1; min-height: 0; overflow-y: auto; outline: none; }
+.racco-panel-h { margin: 0; font-family: var(--font-display); font-weight: 800; font-size: 17px; color: var(--text-strong); }
+.racco-panel-h:focus { outline: none; }
+.racco-panel-h:focus-visible { outline: 2px solid var(--blue-600); outline-offset: 2px; border-radius: 4px; }
+.racco-panel-sub { font-size: 12.5px; color: var(--text-muted); margin-top: 2px; }
+.racco-panel-empty { margin: 0; font-size: 13px; color: var(--text-muted); }
+.racco-today { display: flex; flex-direction: column; gap: 12px; }
+.racco-today-next { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-radius: var(--radius-md); background: var(--blue-50); color: var(--blue-700); font-weight: 700; font-size: 13px; }
+.racco-today-away { display: flex; align-items: flex-start; gap: 8px; padding: 8px 12px; border-radius: var(--radius-md); background: var(--amber-50); border: 1px solid var(--amber-500); font-size: 13px; color: var(--text-strong); }
+.racco-today-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.racco-today-row { border: 1px solid var(--border); border-radius: 8px; background: var(--surface); overflow: hidden; }
+.racco-today-open { width: 100%; text-align: left; display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; background: none; border: none; cursor: pointer; font: inherit; color: var(--text); }
+.racco-today-dot { width: 10px; height: 10px; border-radius: 5px; flex: none; margin-top: 5px; }
+.racco-today-time { display: block; font-weight: 700; font-size: 13px; color: var(--text-strong); }
+.racco-today-name { display: block; font-weight: 600; font-size: 13.5px; overflow-wrap: anywhere; }
+.racco-today-sub { display: block; font-size: 12px; color: var(--text-muted); }
+.racco-today-actions { display: flex; gap: 8px; flex-wrap: wrap; padding: 0 12px 10px 32px; }
+.racco-form-panel { display: flex; flex-direction: column; gap: 14px; }
+.racco-form-panel-head { display: flex; align-items: center; gap: 8px; }
+.racco-form-panel-head h2 { flex: 1; margin: 0; font-family: var(--font-display); font-weight: 800; font-size: 17px; color: var(--text-strong); }
+.racco-form-panel-foot { position: sticky; bottom: -14px; background: var(--surface); padding: 12px 0 2px; margin-top: 4px; border-top: 1px solid var(--border); }
+/* Beside a 320px panel under 1280px the calendar is ~440px wide: the month
+   name gets a row of its own so the buttons do not squeeze it to a letter. */
+@media (max-width: 1279px) {
+  .is-wide .rbc-toolbar.racco-cal-toolbar { flex-wrap: wrap; }
+  .is-wide .rbc-toolbar.racco-cal-toolbar .rbc-toolbar-label { flex: 1 1 100%; }
+  .is-wide .racco-cal-word { display: none; }
+}
+.racco-needs-row { padding: 10px 12px; display: flex; flex-direction: column; gap: 3px; align-items: flex-start; }
+.racco-needs-head { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.racco-needs-name { font-weight: 700; font-size: 13.5px; color: var(--blue-700); overflow-wrap: anywhere; }
+.racco-needs-chip { background: var(--amber-50); border: 1px solid var(--amber-500); color: var(--text-strong); border-radius: 999px; padding: 0 8px; font-size: 11px; font-weight: 700; }
+.racco-needs-sub { margin: 4px 0 8px; font-size: 13px; font-weight: 800; color: var(--text-strong); }
+.racco-needs-times { width: 100%; margin-top: 6px; }
+.racco-needs-slots { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; }
+.racco-linkbtn { background: none; border: none; padding: 0; font: inherit; color: var(--blue-700); text-decoration: underline; cursor: pointer; }
+.racco-needs-link { text-decoration: underline; }

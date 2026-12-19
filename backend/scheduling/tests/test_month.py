@@ -500,6 +500,29 @@ class MonthEquivalenceTest(MonthBase):
         states = {d["state"] for d in self.month().data["days"]}
         self.assertEqual({"open", "full", "leave", "off"}, states)
 
+    def test_with_no_child_every_day_matches_the_slot_endpoint(self):
+        """The Calendar's shading asks with no child. The answer must equal the
+        day grid's with no child, and the referral rule holds nothing back."""
+        month = self.client.get("/api/availability/month/", {
+            "month": "2026-12", "psychologist": self.psy.id})
+        self.assertEqual(200, month.status_code)
+        self.assertFalse(month.data["blocked"])
+        self.assertEqual(31, len(month.data["days"]))
+        for day in month.data["days"]:
+            single = self.client.get("/api/availability/slots/", {
+                "psychologist": self.psy.id, "date": day["date"]})
+            self.assertEqual(200, single.status_code, day["date"])
+            self.assertEqual(single.data["slots"], day["slots"], day["date"])
+        # The child's own clash (busy with the other psychologist on Dec 16 at
+        # 10:00) is left out when no child is named, and present when one is.
+        with_child = self.client.get("/api/availability/month/", {
+            "month": "2026-12", "psychologist": self.psy.id, "child": self.child.id})
+        mine = {d["date"]: d["slots"] for d in month.data["days"]}
+        theirs = {d["date"]: d["slots"] for d in with_child.data["days"]}
+        self.assertNotEqual(mine["2026-12-16"], theirs["2026-12-16"])
+        states = {d["state"] for d in month.data["days"]}
+        self.assertEqual({"open", "full", "leave", "off"}, states)
+
     def test_moving_matches_the_slot_endpoint_too(self):
         own = Appointment.objects.create(child=self.child, psychologist=self.psy,
                                          start=at(16, 11), duration_minutes=60)

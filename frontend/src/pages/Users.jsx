@@ -3,12 +3,13 @@ import { useSearchParams } from 'react-router-dom';
 import api from '../api/client';
 import { useActivity } from '../context/ActivityContext';
 import {
-  Alert, Avatar, Badge, Button, ConfirmDialog, Drawer, EmptyState, FormField, hoverLift,
+  Alert, Badge, Button, ConfirmDialog, Drawer, EmptyState, FormField, hoverLift,
   Icon, iconBtn, Input, Menu, Modal, PAGE, PageHeader, RoleAccessPanel, RoleBadge, Select,
   ROLE_META, Skeleton, TOOLBAR, roleLabel, roleOption,
 } from '../ui';
 import { useToast } from '../context/ToastContext';
 import { useConfirm, useNotice } from '../context/ConfirmContext';
+import UserAvatar from '../components/UserAvatar';
 import { verifyPsychologist } from '../api/auth';
 import OverviewStrip from './users/OverviewStrip';
 import {
@@ -772,7 +773,7 @@ export default function Users() {
                         >
                           <td style={TD}>
                             <div style={{ display: 'flex', alignItems: 'center', gap: 11, minWidth: 0 }}>
-                              <Avatar name={nameOf(u)} tone={off ? 'neutral' : toneFor(u.role_name)} size="sm" />
+                              <UserAvatar user={u} tone={off ? 'neutral' : toneFor(u.role_name)} size="sm" />
                               <div style={{ minWidth: 0 }}>
                                 {/* The focusable thing in the row, rather than
                                     the row itself. Everything the row's old
@@ -855,7 +856,7 @@ export default function Users() {
           as="form" onSubmit={save} noValidate
           title={form.id ? nameOf(form) : 'Invite someone'}
           subtitle={form.id ? form.email : 'A new agency account'}
-          avatar={form.id ? <Avatar name={nameOf(form)} tone={toneFor(form.role_name)} size="md" /> : null}
+          avatar={form.id ? <UserAvatar user={form} tone={toneFor(form.role_name)} size="md" /> : null}
           dismissible={!dirty}
           onClose={closeForm}
           onDismissBlocked={() => setConfirm({ kind: 'discard' })}

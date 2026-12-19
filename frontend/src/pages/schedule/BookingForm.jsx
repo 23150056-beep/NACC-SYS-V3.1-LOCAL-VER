@@ -1,0 +1,372 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { format, parse } from 'date-fns';
+import api from '../../api/client';
+import { useToast } from '../../context/ToastContext';
+import { useConfirm } from '../../context/ConfirmContext';
+import { clock, weekdayDate } from '../../utils/time';
+import { SESSION_MINUTES } from '../../utils/child';
+import { firstError } from '../../utils/errors';
+import { Alert, Button, Drawer, FormField, Icon, Input, Select } from '../../ui';
+import BookingMonth from './MonthSlots';
+import { spokenDays, useMonthSlots } from './monthSlots';
+import { usePsychologistPicker, pickerOption } from './psychologistPicker';
+import { PURPOSES, SLOT_EMPTY, workingWeekdays } from './scheduleHelpers';
+
+/* The booking form: a Drawer below 1100px, and the same body inside the
+   Calendar's side panel from 1100px (`inPanel`). It is always mounted
+   below 1100; with no booking it draws nothing and asks nothing. */
+export default function BookingForm({
+  booking, setBooking, error, setError, once, saving, load, setSel, tellIfNoText,
+  childList, psychologists, blocks, isPsych, user, inPanel = false,
+  openKey = 0, discardRef = null, returnFocus = null,
+}) {
+  const toast = useToast();
+  const confirm = useConfirm();
+  const children = childList;
+  // The openings for the psychologist actually chosen, on the day actually
+  // chosen, at the length the booking carries (an hour, or the moved
+  // appointment's own). The old version asked about the
+  // child's ASSIGNED psychologist regardless of who was picked in the form,
+  // so booking anyone else showed somebody else's free time.
+  useEffect(() => {
+    if (!booking?.child || booking.psychologist || isPsych) return;
+    const c = children.find((x) => String(x.id) === String(booking.child));
+    if (c?.psychologist) setBooking((b) => ({ ...b, psychologist: String(c.psychologist) }));
+  }, [booking?.child, booking?.psychologist, children, isPsych, setBooking]);
+
+  const bookingPsy = booking?.psychologist || (isPsych ? user?.id : '');
+  const bookingWorkingDays = useMemo(
+    () => (bookingPsy ? workingWeekdays(blocks, bookingPsy) : []),
+    [blocks, bookingPsy],
+  );
+  const bookingDate = booking?.date;
+  const bookingDuration = booking?.duration;
+  const bookingChild = booking?.child;
+  const movingId = booking?.id;
+  const month = useMonthSlots({
+    psychologist: bookingPsy, child: bookingChild, duration: bookingDuration || SESSION_MINUTES,
+    exclude: movingId, date: bookingDate, open: !!booking,
+  });
+  const monthData = month.data;
+  const picker = usePsychologistPicker({
+    child: bookingChild, duration: bookingDuration || SESSION_MINUTES, day: bookingDate,
+    exclude: movingId, open: !!booking && !isPsych,
+  });
+  // The chosen day's times, kept when somebody pages to another month and
+  // back (or just peeks), so a look at December does not lose the pick.
+  const [pickedDay, setPickedDay] = useState(null);
+  const dayInThisMonth = monthData?.days?.find((d) => d.date === bookingDate) || null;
+  const askedFor = `${bookingPsy}|${bookingChild || ''}|${bookingDuration || 60}|${movingId || ''}`;
+  useEffect(() => {
+    if (dayInThisMonth) setPickedDay({ askedFor, day: dayInThisMonth });
+  }, [dayInThisMonth, askedFor]);
+  // Only what was read for the same psychologist, child and length.
+  const dayInfo = dayInThisMonth
+    || (pickedDay?.askedFor === askedFor && pickedDay.day.date === bookingDate ? pickedDay.day : null);
+  const [droppedDay, setDroppedDay] = useState('');   // a day that came with the drawer and was not open
+  const bookingError = useRef(null);
+  // A different psychologist, child, length or moved appointment is a new
+  // question: the old time was offered for the old one, and the old "not open"
+  // note was about it. The day stays - the effect below judges it once the new
+  // answer arrives. Every way of opening the drawer starts with no time.
+  const lastAsked = useRef(askedFor);
+  useEffect(() => {
+    if (lastAsked.current === askedFor) return;
+    lastAsked.current = askedFor;
+    setDroppedDay('');
+    setBooking((b) => (b && b.time ? { ...b, time: '' } : b));
+  }, [askedFor, setBooking]);
+  // A chosen day that is no longer open, or a time no longer offered, is
+  // cleared as soon as the month answers again (a different child, length or
+  // psychologist, or a refused booking), so the form never keeps a pick the
+  // server would turn down.
+  useEffect(() => {
+    // Only the month the chosen day belongs to can say it is no longer open.
+    if (!monthData || !bookingDate || monthData.month !== bookingDate.slice(0, 7)) return;
+    const day = monthData.days.find((d) => d.date === bookingDate);
+    if (!day || day.state !== 'open') {
+      setDroppedDay(`${format(parse(bookingDate, 'yyyy-MM-dd', new Date()), 'MMM d')} is not open for ${monthData.psychologist}.`);
+    }
+    setBooking((b) => {
+      if (!b || b.date !== bookingDate) return b;
+      if (!day || day.state !== 'open') {
+        return { ...b, date: '', time: '' };
+      }
+      if (b.time && !day.slots.some((s) => s.start === b.time)) return { ...b, time: '' };
+      return b;
+    });
+  }, [monthData, bookingDate, setBooking]);
+  // A refusal sits at the foot of a drawer the month has made tall: bring it
+  // into view, or pressing Book seems to do nothing.
+  useEffect(() => {
+    if (error && booking) bookingError.current?.scrollIntoView?.({ block: 'nearest', behavior: 'smooth' });
+  }, [error, booking]);
+  useEffect(() => { if (!booking) setDroppedDay(''); }, [booking]);
+
+  // What is still missing, in words. The button stays focusable and says it
+  // here, in a toast, when pressed; it used to be `disabled` and said nothing.
+  const missing = !booking ? ''
+    : !booking.child ? 'Choose a child'
+      : (!isPsych && !booking.psychologist) ? 'Choose a psychologist'
+        : !booking.date ? 'Choose a day'
+          : !dayInfo ? 'Checking that day…'
+            : !booking.time ? 'Choose a time' : '';
+  const book = (e) => {
+    e.preventDefault();
+    if (saving) return undefined;
+    if (missing) { toast.info(missing); return undefined; }
+    return once(() => bookIt());
+  };
+  const bookIt = async () => {
+    setError('');
+    const payload = {
+      child: booking.child, psychologist: booking.psychologist || undefined,
+      start: `${booking.date}T${booking.time}:00`,
+      duration_minutes: booking.duration || SESSION_MINUTES,
+      purpose: booking.purpose, notes: booking.notes || '',
+    };
+    const who = booking.id ? booking.label
+      : children.find((c) => String(c.id) === String(booking.child))?.fullname;
+    if (!(await confirm({
+      description: booking.id
+        ? `This moves ${who || 'the child'}'s appointment to the new time.`
+        : `This books an appointment for ${who || 'the child'}.`,
+      confirmLabel: booking.id ? 'Yes, move it' : 'Yes, book it',
+      details: [['Child', who], ['Date', weekdayDate(booking.date)], ['Time', clock(booking.time)],
+        ['Purpose', PURPOSES.find((p) => p.v === booking.purpose)?.label]],
+    }))) return;
+    try {
+      // Moving one is the same form and the same rules, so it is the same
+      // handler — only the verb differs. Cancel-and-rebook was the previous
+      // answer, and it threw away who booked it and when.
+      let answer;
+      if (booking.id) {
+        answer = await api.patch(`/appointments/${booking.id}/`, payload);
+        toast.success('Appointment moved');
+      } else {
+        answer = await api.post('/appointments/', payload);
+        toast.success('Appointment booked');
+      }
+      tellIfNoText(answer.data);
+      setBooking(null); setSel(null); load();
+    } catch (err) {
+      setError(firstError(err.response?.data));
+      // Whatever was just refused must stop being offered.
+      if ([400, 409].includes(err.response?.status)) { month.refresh(); picker.refresh(); }
+    }
+  };
+
+  /* Asked before the panel closes, or is replaced by another opening, with
+     something changed from what it opened with: child, day, time, purpose or
+     notes. The psychologist is left out - picking a child fills it in. The
+     opening values are taken during render, once per opening (`openKey`). */
+  const snap = useRef({ key: null, values: null });
+  if (!booking) snap.current = { key: null, values: null };
+  else if (snap.current.key !== openKey) snap.current = { key: openKey, values: booking };
+  const was = snap.current.values;
+  const dirty = !!booking && !!was && ['child', 'date', 'time', 'purpose', 'notes']
+    .some((k) => (booking[k] ?? '') !== (was[k] ?? ''));
+  const headingRef = useRef(null);
+  // The panel is not a dialog, so focus is kept by hand: onto the heading on
+  // each opening, and back to where the person came from when the form goes.
+  useEffect(() => {
+    if (!inPanel || !booking) return;
+    headingRef.current?.focus();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [inPanel, openKey, !!booking]);
+  useEffect(() => {
+    if (!inPanel || !booking) return undefined;
+    const opener = document.activeElement;
+    return () => {
+      const find = () => {
+        const marked = returnFocus?.current
+          ? document.querySelector(`[data-return-focus="${returnFocus.current}"]`) : null;
+        return marked || (opener && opener.isConnected && opener !== document.body ? opener : null);
+      };
+      const focusIt = () => {
+        const t = find() || document.querySelector('[data-schedule-book]');
+        t?.focus?.();
+      };
+      focusIt();
+      // The Needs list re-renders after a booking and its row may go: look
+      // again once the list has settled, only if focus was lost to the page.
+      setTimeout(() => {
+        if (!document.activeElement || document.activeElement === document.body) focusIt();
+      }, 300);
+    };
+    // Once per opening of the panel, not on every keystroke.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [inPanel, !!booking]);
+  const askDiscard = async () => !dirty || !!(await confirm({
+    description: 'Close without saving? What you chose here will be lost.',
+    confirmLabel: 'Yes, close it',
+  }));
+  if (discardRef) discardRef.current = inPanel ? askDiscard : null;
+  const closer = useRef(null);
+  const closePanel = async () => {
+    if (!(await askDiscard())) return;
+    setBooking(null);
+  };
+  closer.current = closePanel;
+
+  if (!booking) return null;
+  // A psychologist who is not in the picker (not yet verified) still holds
+  // the child: name them so the select does not read blank.
+  const heldBy = children.find((x) => String(x.id) === String(booking.child));
+  const unlistedName = (heldBy && String(heldBy.psychologist) === String(booking.psychologist) && heldBy.psychologist_name) || 'Psychologist';
+  const title = booking.id ? 'Move appointment' : 'Book appointment';
+  const footer = (
+
+            // Says what is still missing rather than sitting there grey.
+            <Button
+              type="submit" variant="primary" fullWidth
+              aria-disabled={saving || !!missing}
+              title={missing || (booking.id ? 'Move it' : 'Book it')}
+              iconLeft={<Icon name="calendar" size={16} />}
+            >
+              {booking.time ? `${booking.id ? 'Move to' : 'Book'} ${clock(booking.time)}` : (booking.id ? 'Move' : 'Book')}
+            </Button>
+  );
+  const body = (
+    <>
+          <div ref={bookingError} role="alert">{error && <Alert tone="danger" icon={<Icon name="alert-triangle" size={18} />}>{String(error)}</Alert>}</div>
+          {booking.id ? (
+            <FormField label="Child">
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '10px 13px', borderRadius: 'var(--radius-md)', background: 'var(--ink-50)', border: '1px solid var(--border)', color: 'var(--text-strong)', fontWeight: 700, fontSize: 14 }}>
+                {booking.label}
+                <Icon name="lock" size={13} style={{ color: 'var(--text-faint)', marginLeft: 'auto' }} />
+              </div>
+            </FormField>
+          ) : (
+          <FormField label="Child" required>
+            <Select value={booking.child} onChange={(e) => {
+              const childId = e.target.value;
+              const c = children.find((x) => String(x.id) === childId);
+              setBooking({ ...booking, child: childId, psychologist: booking.psychologist || (c?.psychologist ?? '') });
+            }}>
+              <option value="">— Select child —</option>
+              {children.map((c) => <option key={c.id} value={c.id}>{c.fullname}</option>)}
+            </Select>
+          </FormField>
+          )}
+          {!isPsych && (
+            <FormField
+              label="Psychologist" required
+              hint={(() => {
+                const chosen = picker.rows.get(String(booking.psychologist));
+                if (chosen && chosen.state !== 'open') return picker.onDay
+                  ? `${chosen.label}. Pick another psychologist or another day.`
+                  : `${chosen.label}. Pick another psychologist.`;
+                const greyed = psychologists.some((p) => pickerOption(p, picker.rows, booking.psychologist).disabled);
+                return greyed
+                  ? (picker.onDay
+                    ? 'Greyed out: no open time on that day. Bookings must fall inside their availability.'
+                    : 'Greyed out: no open time in the next 12 months. Bookings must fall inside their availability.')
+                  : 'Bookings must fall inside their availability.';
+              })()}
+            >
+              <Select value={booking.psychologist} onChange={(e) => setBooking({ ...booking, psychologist: e.target.value })}>
+                <option value="">— Select psychologist —</option>
+                {booking.psychologist && !psychologists.some((p) => String(p.id) === String(booking.psychologist)) && (
+                  <option value={booking.psychologist}>{unlistedName} (not offered for booking)</option>
+                )}
+                {psychologists.map((p) => {
+                  const opt = pickerOption(p, picker.rows, booking.psychologist);
+                  return <option key={p.id} value={p.id} disabled={opt.disabled}>{opt.text}</option>;
+                })}
+              </Select>
+            </FormField>
+          )}
+          {/* No length to pick: a new session is the standard hour, and a
+              moved one keeps its own (booking.duration). */}
+          <FormField label="Purpose">
+            <Select value={booking.purpose} onChange={(e) => setBooking({ ...booking, purpose: e.target.value })}>
+              {PURPOSES.map((p) => <option key={p.v} value={p.v}>{p.label}</option>)}
+            </Select>
+          </FormField>
+          <FormField
+            label="Day" required
+            hint={bookingPsy && (monthData?.works || bookingWorkingDays).length
+              ? `Works ${spokenDays(monthData?.works || bookingWorkingDays)}. Pick a day with open times.`
+              : undefined}
+          >
+            {!bookingPsy ? (
+              <div style={SLOT_EMPTY}>Choose a psychologist to see their open days.</div>
+            ) : (
+              <BookingMonth
+                month={month.month} first={month.first} last={month.last}
+                onMonth={(m) => { setDroppedDay(''); month.setMonth(m); }}
+                data={monthData} busy={month.busy} error={month.error} onRetry={month.refresh}
+                date={booking.date}
+                onPick={(iso) => { setDroppedDay(''); setBooking((b) => ({ ...b, date: iso, time: '' })); }}
+              />
+            )}
+            {/* Always in the page, so a sentence put into it is announced. */}
+            <div role="status" style={{ marginTop: droppedDay ? 8 : 0, fontSize: 12, color: 'var(--text-muted)' }}>{droppedDay}</div>
+          </FormField>
+
+          {/* The time is chosen, not typed. Every option here comes from the
+              month answer, which runs the same check the booking endpoint
+              runs, so a slot on this grid cannot come back refused. */}
+          <FormField label="Time" required>
+            {(!bookingPsy || !booking.date) ? (
+              <div style={SLOT_EMPTY}>
+                Choose {isPsych ? 'a day' : 'a psychologist and a day'} to see open times.
+              </div>
+            ) : !dayInfo ? (
+              <div style={SLOT_EMPTY}>Checking that day&hellip;</div>
+            ) : dayInfo.slots.length ? (
+              <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                {dayInfo.slots.map((s) => {
+                  const on = booking.time === s.start;
+                  return (
+                    <button
+                      key={s.start} type="button" aria-pressed={on}
+                      title={`${clock(s.start)} to ${clock(s.end)}`}
+                      onClick={() => setBooking({ ...booking, time: s.start })}
+                      style={{
+                        padding: '7px 12px', borderRadius: 'var(--radius-control)',
+                        border: `1px solid ${on ? 'var(--blue-600)' : 'var(--border)'}`,
+                        background: on ? 'var(--blue-600)' : 'var(--surface)',
+                        color: on ? '#fff' : 'var(--text-strong)',
+                        fontFamily: 'var(--font-sans)', fontWeight: 700,
+                        fontSize: 12.5, cursor: 'pointer', minWidth: 66,
+                      }}
+                    >
+                      {clock(s.start)}
+                    </button>
+                  );
+                })}
+              </div>
+            ) : (
+              <Alert tone="warning" icon={<Icon name="calendar" size={17} />}>
+                No open times that day.
+              </Alert>
+            )}
+          </FormField>
+          <FormField label="Notes">
+            <Input value={booking.notes} onChange={(e) => setBooking({ ...booking, notes: e.target.value })} />
+          </FormField>
+    </>
+  );
+  if (inPanel) {
+    return (
+      <form
+        onSubmit={book} className="racco-form-panel" aria-labelledby="racco-panel-book-h"
+        onKeyDown={(e) => { if (e.key === 'Escape' && !e.defaultPrevented) { e.preventDefault(); e.stopPropagation(); closer.current(); } }}
+      >
+        <div className="racco-form-panel-head">
+          <h2 id="racco-panel-book-h" ref={headingRef} tabIndex={-1} className="racco-panel-h">{booking.id ? 'Move appointment' : 'Book'}</h2>
+          <Button type="button" variant="ghost" size="sm" onClick={closePanel} iconLeft={<Icon name="x" size={15} />}>Close</Button>
+        </div>
+        {body}
+        <div className="racco-form-panel-foot">{footer}</div>
+      </form>
+    );
+  }
+  return (
+    <Drawer as="form" onSubmit={book} width={420} title={title} onClose={() => setBooking(null)} footer={footer}>
+      {body}
+    </Drawer>
+  );
+}

@@ -24,6 +24,12 @@ const ConfirmContext = createContext(null);
 
 export const PROCEED = 'Are you sure you want to proceed?';
 
+// True while a confirm or end dialog is up, for a timed refresh that must not
+// redraw under somebody who is deciding.
+let dialogUp = false;
+// eslint-disable-next-line react-refresh/only-export-components
+export const confirmIsOpen = () => dialogUp;
+
 export function ConfirmProvider({ children }) {
   const [request, setRequest] = useState(null);
   // Held in a ref as well, so a second confirm() arriving before the first is
@@ -34,12 +40,14 @@ export function ConfirmProvider({ children }) {
   const confirm = useCallback((options = {}) => new Promise((resolve) => {
     pending.current?.resolve(false);
     pending.current = { resolve, notice: !!options.notice };
+    dialogUp = true;
     setRequest(options);
   }), []);
 
   const settle = (answer) => {
     const waiting = pending.current;
     pending.current = null;
+    dialogUp = false;
     setRequest(null);
     waiting?.resolve(answer);
   };
@@ -55,6 +63,7 @@ export function ConfirmProvider({ children }) {
     if (wasSignedIn.current && !signedIn) {
       const waiting = pending.current;
       pending.current = null;
+      dialogUp = false;
       setRequest(null);
       waiting?.resolve(waiting.notice);
     }

@@ -15,6 +15,7 @@ import { clock, clockRange } from '../../utils/time';
 import { firstError } from '../../utils/errors';
 import { SESSION_MINUTES } from '../../utils/child';
 import { worksRecord } from '../../config/roles';
+import UserAvatar from '../../components/UserAvatar';
 import './drawer.css';
 
 /* Text typed into the record's boxes, shown as typed: its line breaks kept,
@@ -340,8 +341,12 @@ export default function ChildDrawer({ child, upcoming = [], canEdit, canTerminat
             <span className="racco-cd-flabel">Psychologist</span>
             <span className="racco-cd-fvalue">
               <span className="racco-cd-fmain">
-                {hasPsychologist ? child.psychologist_name
-                  : asking ? `Waiting for ${asking.psychologist_name} to accept`
+                {hasPsychologist ? (
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
+                    <UserAvatar userId={child.psychologist} name={child.psychologist_name} size={24} tone="brand" />
+                    <span>{child.psychologist_name}</span>
+                  </span>
+                ) : asking ? `Waiting for ${asking.psychologist_name} to accept`
                   : declined ? `${declined.psychologist_name} declined`
                   : 'None yet'}
               </span>
@@ -471,7 +476,14 @@ export default function ChildDrawer({ child, upcoming = [], canEdit, canTerminat
           <div className="racco-cd-fact">
             <span className="racco-cd-flabel">Social worker</span>
             <span className="racco-cd-fvalue">
-              <span className="racco-cd-fmain">{child.social_worker_name || 'No social worker yet'}</span>
+              <span className="racco-cd-fmain">
+                {child.social_worker_name && child.social_worker != null ? (
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
+                    <UserAvatar userId={child.social_worker} name={child.social_worker_name} size={24} tone="brand" />
+                    <span>{child.social_worker_name}</span>
+                  </span>
+                ) : (child.social_worker_name || 'No social worker yet')}
+              </span>
             </span>
           </div>
         </div>
