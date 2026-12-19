@@ -48,7 +48,7 @@ def facts(**changes):
     """The facts of a child with nothing left to do, then `changes`."""
     base = {
         "kind": "case", "case_referral": REFERRAL, "psychologist": ASSIGNED,
-        "consent": SIGNED, "custodian_texts": None, "survey": None,
+        "consent": SIGNED, "needs_consent": False, "custodian_texts": None, "survey": None,
         "next_session": SESSION, "unreviewed_self_reports": 0,
     }
     base.update(changes)
@@ -71,7 +71,7 @@ class EveryRuleTest(SimpleTestCase):
 
     def test_a_step_is_a_key_one_sentence_and_a_link_or_none(self):
         every = next_steps(facts(
-            case_referral=None, psychologist={"state": "none"}, consent=None,
+            case_referral=None, psychologist={"state": "none"}, consent=None, needs_consent=True,
             next_session=None, custodian_texts="No contact number - texts off",
             survey={"state": "sent", "date": "2026-09-30", "elapsed_days": 8},
             unreviewed_self_reports=2), CHILD)
@@ -178,13 +178,12 @@ class EveryRuleTest(SimpleTestCase):
         self.assertEqual(
             [{"key": "consent", "link": None,
               "text": "Ask the psychologist to record the signed consent."}],
-            steps(consent=None))
+            steps(consent=None, needs_consent=True))
 
     def test_a_consent_not_signed_is_a_step_and_a_signed_one_is_not(self):
-        for status, expected in (("pending", ["consent"]), ("declined", ["consent"]),
-                                 ("signed", [])):
-            with self.subTest(status=status):
-                self.assertEqual(expected, keys(consent={"status": status, "date": "2026-09-12"}))
+        for needs, expected in ((True, ["consent"]), (False, [])):
+            with self.subTest(needs_consent=needs):
+                self.assertEqual(expected, keys(needs_consent=needs))
 
     # -- booking -------------------------------------------------------------
 
@@ -282,7 +281,7 @@ class EveryRuleTest(SimpleTestCase):
 
     def test_the_order_is_the_order_to_do_them_in(self):
         every = next_steps(facts(
-            case_referral=None, psychologist={"state": "none"}, consent=None,
+            case_referral=None, psychologist={"state": "none"}, consent=None, needs_consent=True,
             next_session=None, custodian_texts="No contact number - texts off",
             survey={"state": "sent", "date": "2026-09-30", "elapsed_days": 8},
             unreviewed_self_reports=2), CHILD)
@@ -292,7 +291,7 @@ class EveryRuleTest(SimpleTestCase):
             [s["key"] for s in every])
 
     def test_the_order_when_a_psychologist_is_there_and_a_session_is_wanted(self):
-        got = keys(case_referral=REFERRAL, consent=None, next_session=None,
+        got = keys(case_referral=REFERRAL, consent=None, needs_consent=True, next_session=None,
                    custodian_texts="No consent recorded - texts off",
                    survey={"state": "expired", "date": "2026-09-30", "elapsed_days": 9},
                    unreviewed_self_reports=1)
@@ -301,9 +300,9 @@ class EveryRuleTest(SimpleTestCase):
              "self_reports"], got)
 
     def test_the_silent_and_declined_psychologist_steps_come_before_consent(self):
-        silent = keys(consent=None, psychologist={
+        silent = keys(consent=None, needs_consent=True, psychologist={
             "state": "asked", "name": "M", "days_ago": 8, "elapsed_days": 8})
-        declined = keys(consent=None, psychologist={
+        declined = keys(consent=None, needs_consent=True, psychologist={
             "state": "declined", "name": "M", "reason": "Full."})
         self.assertEqual(["psychologist_silent", "consent"], silent)
         self.assertEqual(["psychologist_declined", "consent"], declined)
@@ -314,7 +313,7 @@ class EveryRuleTest(SimpleTestCase):
         # A step nobody mapped to the gap types it says would leave the same
         # sentence twice on the screen, or a gap dropped by accident.
         every_state = [
-            facts(case_referral=None, psychologist={"state": "none"}, consent=None,
+            facts(case_referral=None, psychologist={"state": "none"}, consent=None, needs_consent=True,
                   next_session=None, custodian_texts="No contact number - texts off",
                   survey={"state": "sent", "date": "2026-09-30", "elapsed_days": 8},
                   unreviewed_self_reports=2),
@@ -441,6 +440,15 @@ class OverARecordTest(FactsFixture):
     def test_the_consent_step_goes_when_a_consent_is_signed(self):
         self.assertIn("consent", self._keys())
         ConsentRecord.objects.create(child=self.child, status=ConsentRecord.SIGNED,
+                                     date=NOW.date())
+        self.assertNotIn("consent", self._keys())
+
+    def test_an_older_signed_consent_still_clears_the_step(self):
+        # Child.needs_consent, the care gap's rule: any signed consent counts,
+        # not only the newest.
+        ConsentRecord.objects.create(child=self.child, status=ConsentRecord.SIGNED,
+                                     date=NOW.date() - timedelta(days=30))
+        ConsentRecord.objects.create(child=self.child, status=ConsentRecord.PENDING,
                                      date=NOW.date())
         self.assertNotIn("consent", self._keys())
 

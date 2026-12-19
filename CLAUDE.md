@@ -1794,6 +1794,12 @@ the owner picked the plan. Presentation only - no server rule changed.
   Declined, No signed consent - the SW care gaps' rules and thresholds
   (`care_gaps.py`), never contradicting the Dashboard. The ISA sees the SW
   rules here, not its own Dashboard list. Case Status stays on All/Archived.
+  **Consent is one rule** (19 Dec 2026): `Child.needs_consent()`, no signed
+  consent of any date and no completed pre-assessment, served as the
+  `needs_consent` boolean. The "No signed consent" item, the "Need something"
+  and psychologist "No consent yet" tiles, the SW care gap and the brief's
+  consent step all read it; the psychologist's `consent_missing` gap (open
+  pre-assessment, no signed consent) stays narrower, so the tile is its superset.
 - **The record window** is the shared `Drawer` (focus trap, Escape); a tap
   outside does not close it while a booking question or the referral replace
   is open. Open full record, Edit as the main button, Terminate outlined red

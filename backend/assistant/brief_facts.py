@@ -244,8 +244,7 @@ def next_steps(facts, child):
         stop = "" if said[-1] in ".!?" else "."
         add("psychologist_declined", f"{said}{stop} Ask another psychologist.", edit)
 
-    consent = facts.get("consent")
-    if consent is None or consent.get("status") != "signed":
+    if facts.get("needs_consent"):
         # Recording a consent is the psychologist's (or the ISA's) to do: a
         # social worker has no screen for it, so there is no link.
         add("consent", "Ask the psychologist to record the signed consent.")
@@ -344,6 +343,9 @@ def brief_facts(request, child):
             "case_referral": _case_referral(request, child),
             "psychologist": _psychologist(request, child),
             "consent": _consent(request, child),
+            # The consent ROW describes the newest consent; the STEP fires on
+            # Child.needs_consent, the SW care gap's rule.
+            "needs_consent": child.needs_consent(),
             "custodian_texts": _custodian_texts(child),
             "survey": _survey(request, child),
         })

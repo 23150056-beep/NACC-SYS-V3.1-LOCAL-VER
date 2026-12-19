@@ -59,3 +59,34 @@ class PreAssessmentPipelineStatusTest(APITestCase):
         PreAssessment.objects.create(
             child=self.child, psychologist=self.psy, status="in_progress")
         self.assertEqual(self._status(), "Completed")
+
+
+class NeedsConsentTest(APITestCase):
+    """One consent rule (19 Dec 2026): needs_consent is true with no signed
+    consent of any date AND no completed pre-assessment. Records, Monitoring,
+    the SW care gap and the brief's step all read it."""
+
+    setUp = PreAssessmentPipelineStatusTest.setUp
+
+    def _needs(self):
+        return self.client.get(f"/api/children/{self.child.id}/").data["needs_consent"]
+
+    def test_the_rule(self):
+        self.assertTrue(self._needs())
+        ConsentRecord.objects.create(child=self.child, status="signed", signer_name="M")
+        self.assertFalse(self._needs())
+
+    def test_an_older_signed_consent_counts_after_a_newer_unsigned_one(self):
+        ConsentRecord.objects.create(child=self.child, status="signed", signer_name="M")
+        ConsentRecord.objects.create(child=self.child, status="pending")
+        self.assertFalse(self._needs())
+
+    def test_an_open_pre_assessment_without_consent_still_needs_one(self):
+        PreAssessment.objects.create(
+            child=self.child, psychologist=self.psy, status="in_progress")
+        self.assertTrue(self._needs())
+
+    def test_a_completed_pre_assessment_does_not(self):
+        PreAssessment.objects.create(
+            child=self.child, psychologist=self.psy, status="completed")
+        self.assertFalse(self._needs())

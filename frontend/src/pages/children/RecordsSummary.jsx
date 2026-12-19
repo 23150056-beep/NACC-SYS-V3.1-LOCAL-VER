@@ -35,7 +35,7 @@ export function inTile(key, c, apptsByChild) {
     case 'week': return (apptsByChild[c.id] || []).length > 0;
     case 'nopsych': return !c.psychologist;
     case 'pa': return paNotFinished(c);
-    case 'consent': return c.pre_assessment_status === 'No Consent Yet';
+    case 'consent': return c.needs_consent;
     default: return false;
   }
 }

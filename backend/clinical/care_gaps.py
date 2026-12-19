@@ -10,7 +10,7 @@ worker's. `alerts_for` picks between them by role, and the Dashboard card and
 the assistant's list_care_gaps both go through it, so they name the same
 children.
 """
-from django.db.models import Count
+from django.db.models import Count, prefetch_related_objects
 from django.utils import timezone
 
 from accounts import capabilities
@@ -172,10 +172,9 @@ def compute_staff_alerts(children_qs, active_children=None):
 
     has_referral = set(CaseReferral.objects.filter(
         child_id__in=ids).values_list("child_id", flat=True))
-    signed_consent = set(ConsentRecord.objects.filter(
-        child_id__in=ids, status=ConsentRecord.SIGNED).values_list("child_id", flat=True))
-    assessed = set(PreAssessment.objects.filter(
-        child_id__in=ids, status=PreAssessment.COMPLETED).values_list("child_id", flat=True))
+    # Child.needs_consent reads these two relations; fetched once for the
+    # list (a no-op for rows the caller already prefetched).
+    prefetch_related_objects(children, "consents", "pre_assessments")
     asked_at = dict(AssignmentRequest.objects.filter(
         child_id__in=ids, status=AssignmentRequest.PENDING
     ).values_list("child_id", "created_at"))
@@ -214,7 +213,7 @@ def compute_staff_alerts(children_qs, active_children=None):
 
         # A child with a completed pre-assessment is skipped: completing one
         # required a signed consent (PreAssessmentViewSet.complete).
-        if c.id not in signed_consent and c.id not in assessed:
+        if c.needs_consent():
             alerts.append(_alert(c, "no_signed_consent", "No signed consent on file."))
 
         # Booking is a social worker's job, so they keep the two booking rules

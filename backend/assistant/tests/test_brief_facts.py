@@ -106,7 +106,7 @@ class ScopeTest(FactsFixture):
         shared = {"kind", "next_session", "last_session", "open_problems",
                   "treatment_plan", "unreviewed_self_reports", "care_gaps"}
         # The case brief's extra rows (CaseBriefTest holds what is in them).
-        case_rows = {"case_referral", "psychologist", "consent", "custodian_texts",
+        case_rows = {"case_referral", "psychologist", "consent", "needs_consent", "custodian_texts",
                      "survey"}
         # And the record's own social worker's: what to do next
         # (test_next_steps). The ISA and a psychologist get neither.

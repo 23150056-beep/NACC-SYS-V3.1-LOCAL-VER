@@ -68,7 +68,7 @@ export function needsAttention(c, now = Date.now()) {
       out.push({ key: 'psych', tone: 'amber', label: 'No psychologist', title: 'Nobody is assigned, and nobody is being asked.' });
     }
   }
-  if (c.pre_assessment_status === 'No Consent Yet') {
+  if (c.needs_consent) {
     out.push({ key: 'consent', tone: 'amber', label: 'No signed consent', title: 'No signed consent is on file.' });
   }
   return out;

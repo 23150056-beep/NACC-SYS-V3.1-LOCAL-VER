@@ -315,6 +315,17 @@ class Child(models.Model):
             return self.PA_NOT_YET
         return self.PA_NO_CONSENT
 
+    def needs_consent(self):
+        """The one consent rule: no signed consent on file (any of them, not
+        only the newest) and no completed pre-assessment, which itself
+        required one. The social worker's no_signed_consent care gap, the
+        Records and Monitoring tiles and the brief's consent step all read
+        this. Literals, never an import of clinical; iterates .all() so
+        prefetches keep list views flat."""
+        if any(p.status == "completed" for p in self.pre_assessments.all()):
+            return False
+        return not any(c.status == "signed" for c in self.consents.all())
+
     def pre_assessment_progress(self):
         """Where the psychologist is in the pre-assessment, for the child's
         page, Monitoring and the wizard's list. Same keys in every state.
