@@ -28,9 +28,9 @@ export const paProgressTone = (progress) => TONES[progress?.state] || 'neutral';
 export const paProgressDetail = (progress) => {
   if (progress?.state !== 'in_progress' && progress?.state !== 'started') return '';
   const parts = [];
-  // The server counts the Child step as 1 (the wizard's "of 6"); the tracker's
-  // five steps start at Consent, so convert.
-  if (progress.step_number > 1) parts.push(`Step ${progress.step_number - 1} of ${PA_STEPS.length}`);
+  // The server's numbering, the wizard's "step N of 6": Child is 1, Consent 2,
+  // ... Review 6. Not the tracker's five-step count.
+  if (progress.step_number) parts.push(`Step ${progress.step_number} of ${progress.total_steps || 6}`);
   if (progress.reassessment) parts.push('re-assessment');
   return parts.join(' · ');
 };
