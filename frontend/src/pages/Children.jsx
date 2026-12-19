@@ -20,6 +20,7 @@ import { EMPTY, NOT_AN_ANSWER, formFromRecord, newIntakeToken } from './children
 import ChildDrawer, { TerminateModal } from './children/ChildDrawer';
 import CaseloadCard from './children/CaseloadCard';
 import RemoveDuplicateDialog from './children/RemoveDuplicateDialog';
+import { isUpcomingThisWeek } from '../utils/time';
 import { ASSIGNMENT_ANSWER_MS, PA_HINT, fmtDay, fmtTime, localDate, needsAttention } from './children/shared';
 import './children/records.css';
 import { ageFrom, ageGroup, caseRef } from '../utils/child';
@@ -95,11 +96,11 @@ function PaState({ child }) {
 }
 
 /* The next session in two lines: the day, then the time. Only the coming seven
- * days are loaded, so "none" is said as "none this week", never as "none". */
+ * days are loaded, so "none" is said as "none in the next 7 days", never as "none". */
 function NextCell({ child: c, appts }) {
   if (c.status !== 'active') return <span style={{ color: 'var(--text-faint)' }}>—</span>;
   const next = (appts || [])[0];
-  if (!next) return <span style={{ color: 'var(--text-muted)' }}>None this week</span>;
+  if (!next) return <span style={{ color: 'var(--text-muted)' }}>None in the next 7 days</span>;
   const isToday = next.start.slice(0, 10) === localDate(new Date());
   return (
     <span style={{ display: 'inline-flex', flexDirection: 'column', gap: 1 }}>
@@ -232,7 +233,7 @@ export default function Children() {
   // false as the screen opens (a request already out is joined).
   const loadWith = useCallback((fresh) => {
     const today = new Date();
-    const weekAhead = new Date(today); weekAhead.setDate(today.getDate() + 7);
+    const weekAhead = new Date(today); weekAhead.setDate(today.getDate() + 6);
     return loadAll(toast, [
       // Include inactive (terminated) cases — the V2 roster shows them with chips.
       () => (fresh ? refreshChildren() : revalidateChildren()),
@@ -247,13 +248,13 @@ export default function Children() {
         .sort((a, b) => a.name.localeCompare(b.name))))),
       // Availability blocks power the assignment-time comparison panel — admin/staff only.
       canManage && (() => api.get('/availability/').then((r) => setBlocks(r.data))),
-      // Upcoming (next 7 days) scheduled appointments → roster chips + drawer list.
+      // Upcoming (today through today + 6, still ahead) scheduled appointments → roster chips + drawer list.
       // Role-scoped server-side: psychologists get only their own caseload.
       () => api.get(`/appointments/?from=${localDate(today)}&to=${localDate(weekAhead)}`)
         .then((r) => {
           const map = {};
           (r.data || [])
-            .filter((a) => a.status === 'scheduled')
+            .filter((a) => a.status === 'scheduled' && isUpcomingThisWeek(a.start, today))
             .sort((a, b) => a.start.localeCompare(b.start))
             .forEach((a) => { (map[a.child] ||= []).push(a); });
           setApptsByChild(map);
@@ -393,7 +394,7 @@ export default function Children() {
   );
 
   /* The next appointment as a phone chip. The list only knows the coming seven
-   * days, so "none" is said as "none this week", never as "none". */
+   * days, so "none" is said as "none in the next 7 days", never as "none". */
   const nextChip = (c) => {
     if (c.status !== 'active') return null;
     const next = (apptsByChild[c.id] || [])[0];

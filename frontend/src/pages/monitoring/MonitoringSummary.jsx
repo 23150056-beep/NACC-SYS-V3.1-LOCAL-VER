@@ -1,4 +1,5 @@
 import { useLayout } from '../../context/LayoutContext';
+import { isInNextSevenDays } from '../../utils/time';
 import { paNotFinished } from '../../utils/preAssessment';
 
 /* The summary tiles above Progress Monitoring.
@@ -21,17 +22,15 @@ export function localDay(text) {
   return m ? new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])) : null;
 }
 
-const startOfToday = (now) => new Date(now.getFullYear(), now.getMonth(), now.getDate());
 const addDays = (d, n) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + n);
 
 /* The one rule for which child a tile holds. */
 export function inTile(key, r, now = new Date()) {
-  const today = startOfToday(now);
   switch (key) {
     case 'all': return true;
     case 'week': {
       const d = localDay(r.next_session);
-      return !!d && d >= today && d < addDays(today, 7);
+      return !!d && isInNextSevenDays(d, now);
     }
     case 'pa': return paNotFinished(r);
     case 'quiet': {

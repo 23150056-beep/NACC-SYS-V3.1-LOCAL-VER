@@ -157,3 +157,21 @@ export function timeValue(text, period) {
   if (h < 1 || h > 12 || Number(m[2]) > 59) return '';
   return `${String((h % 12) + (period === 'PM' ? 12 : 0)).padStart(2, '0')}:${m[2]}`;
 }
+
+/* The one "within the next 7 days" rule (Records and Monitoring read it): the
+ * agency day is today through today + 6. A session also has to still be ahead,
+ * which the caller checks against its own start. `day` is a Date. */
+export function weekAheadDays(now = new Date()) {
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  return { today, last: new Date(today.getFullYear(), today.getMonth(), today.getDate() + 6) };
+}
+export function isInNextSevenDays(day, now = new Date()) {
+  const { today, last } = weekAheadDays(now);
+  const d = new Date(day.getFullYear(), day.getMonth(), day.getDate());
+  return d >= today && d <= last;
+}
+/* A scheduled session that is within the next 7 days and not yet over. */
+export function isUpcomingThisWeek(start, now = new Date()) {
+  const d = new Date(start);
+  return !Number.isNaN(d.getTime()) && d >= now && isInNextSevenDays(d, now);
+}

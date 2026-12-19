@@ -363,7 +363,7 @@ export default function ChildDrawer({ child, upcoming = [], canEdit, canTerminat
             <span className="racco-cd-flabel">Next session</span>
             <span className="racco-cd-fvalue">
               {upcoming.length === 0 ? (
-                <span className="racco-cd-fmain">None booked</span>
+                <span className="racco-cd-fmain">None in the next 7 days</span>
               ) : (
                 <>
                   {upcoming.slice(0, UPCOMING_SHOWN).map((a, i) => {

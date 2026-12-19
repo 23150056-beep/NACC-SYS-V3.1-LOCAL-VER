@@ -1749,6 +1749,7 @@ the owner picked the plan. Presentation only - no server rule changed.
   social worker), open times, and "Show all details" (closed each time it
   opens) holding every field it had before. Presentation only, nothing
   removed from what a role can do.
+  **One "this week" for sessions** (19 Dec 2026): a session counts when it is scheduled, still ahead, and its agency day is today through today + 6 (`utils/time.js isUpcomingThisWeek` / `isInNextSevenDays`, read by Records' map and Monitoring's tile). Records asks `to=today+6` and drops earlier-today rows; "None in the next 7 days" is the wording in the table and the record window. The ISA console's "On leave in the next 7 days" is today..today+6 and no longer says "this week"; the Calendar's "Away this week" stays Sunday-Saturday.
 - **Progress Monitoring and Results & Reports got the same treatment**
   (owner, 16 Dec 2026, presentation only). Monitoring: four tiles (All
   children, Session this week, Pre-assessment not finished, No update in 30

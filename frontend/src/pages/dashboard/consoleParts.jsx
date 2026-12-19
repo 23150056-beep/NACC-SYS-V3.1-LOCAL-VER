@@ -619,7 +619,7 @@ export function Workload({ workload, noSocialWorker, twoCols }) {
       )}
       {leave.length > 0 && (
         <Strip icon="calendar-off">
-          On leave this week:{' '}
+          On leave in the next 7 days:{' '}
           {leave.map((l, i) => (
             <Fragment key={`${l.id}-${l.start}`}>
               {i > 0 && ', '}
@@ -629,7 +629,7 @@ export function Workload({ workload, noSocialWorker, twoCols }) {
         </Strip>
       )}
       {workload.no_availability.length === 0 && leave.length === 0 && (
-        <Strip icon="check-circle">Every psychologist has availability posted, and nobody is on leave this week.</Strip>
+        <Strip icon="check-circle">Every psychologist has availability posted, and nobody is on leave in the next 7 days.</Strip>
       )}
     </div>
   );
