@@ -67,15 +67,48 @@ export function exactDate(iso) {
   return `${shortDate(iso)}, ${clock(iso)}`;
 }
 
-/** "Wednesday, Dec 23 at 9:00 AM" - a moment in words, on the 12-hour clock.
- *  A string with no zone ("2026-12-23T09:00:00") is read as local wall-clock
- *  time, as the booking drawer does. */
-export function dayAndTime(value) {
-  if (!value) return '';
+/** The agency's zone. Must match TIME_ZONE in backend/config/settings.py. */
+export const AGENCY_TZ = 'Asia/Manila';
+
+const AGENCY_OFFSET_MS = 8 * 3600 * 1000; // Manila has no DST, so a fixed +08:00 is exact.
+const agencyFmt = new Intl.DateTimeFormat('en-CA', {
+  timeZone: AGENCY_TZ, year: 'numeric', month: '2-digit', day: '2-digit',
+  hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+});
+
+/** A moment as the agency's wall clock: {date: 'YYYY-MM-DD', time: 'HH:MM', instant: Date},
+ *  or null for empty/invalid. A string with no offset or Z ("2026-12-22T08:30:00",
+ *  what the forms send) is already agency wall-clock time and is taken as written;
+ *  an offset string or a Date is converted into the agency's zone, whatever the
+ *  browser's zone is. */
+export function agencyParts(value) {
+  if (value == null || value === '') return null;
+  if (typeof value === 'string') {
+    const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::\d{2}(?:\.\d+)?)?$/.exec(value.trim());
+    if (m) {
+      const ms = Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5]);
+      if (Number.isNaN(ms)) return null;
+      return { date: `${m[1]}-${m[2]}-${m[3]}`, time: `${m[4]}:${m[5]}`, instant: new Date(ms - AGENCY_OFFSET_MS) };
+    }
+  }
   const d = value instanceof Date ? value : new Date(value);
-  if (Number.isNaN(d.getTime())) return '';
-  const day = d.toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric' });
-  return `${day} at ${clock(d)}`;
+  if (Number.isNaN(d.getTime())) return null;
+  const p = {};
+  agencyFmt.formatToParts(d).forEach((x) => { p[x.type] = x.value; });
+  return { date: `${p.year}-${p.month}-${p.day}`, time: `${p.hour}:${p.minute}`, instant: d };
+}
+
+/** "Wednesday, Dec 23 at 9:00 AM" - a moment in words, on the 12-hour clock, in
+ *  the agency's zone (so every computer reads the same time). A string with no
+ *  zone ("2026-12-23T09:00:00") is agency wall-clock time, as the forms send it. */
+export function dayAndTime(value) {
+  const p = agencyParts(value);
+  if (!p) return '';
+  const [y, mo, da] = p.date.split('-').map(Number);
+  const day = new Date(Date.UTC(y, mo - 1, da, 12)).toLocaleDateString('en-US', {
+    weekday: 'long', month: 'short', day: 'numeric', timeZone: 'UTC',
+  });
+  return `${day} at ${clock(p.time)}`;
 }
 
 /** "12 Aug 2026" — the day, without the time. */

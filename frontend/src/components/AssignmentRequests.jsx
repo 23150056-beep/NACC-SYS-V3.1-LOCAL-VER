@@ -8,7 +8,7 @@ import { useConfirm, useNotice } from '../context/ConfirmContext';
 import { Alert, Badge, Button, FormField, Icon, IconChip, Input, Modal, Select, TimeInput } from '../ui';
 import { DURATIONS, PURPOSE_LABEL, initialsOf } from '../utils/child';
 import { firstError } from '../utils/errors';
-import { clock, clockRange, dayAndTime, timeAgo } from '../utils/time';
+import { agencyParts, clock, clockRange, dayAndTime, timeAgo } from '../utils/time';
 
 /* "Waiting for your answer" - the children a psychologist has been asked to
  * take (owner's request, 28 Sep 2026).
@@ -310,14 +310,15 @@ function DeclineDialog({ request, onDecline, onClose }) {
 function ScheduleFirstSession({ request, psychologistId, onDone }) {
   const confirm = useConfirm();
   const canBook = !!request.has_case_referral;
-  // The time the social worker asked for, read as the local day and time the
-  // booking body takes. Once it has passed it is only shown, never offered.
-  const askedAt = request.preferred_start ? new Date(request.preferred_start) : null;
-  const asked = askedAt && !Number.isNaN(askedAt.getTime()) ? {
-    date: localIsoDay(askedAt),
-    time: `${String(askedAt.getHours()).padStart(2, '0')}:${String(askedAt.getMinutes()).padStart(2, '0')}`,
+  // The time the social worker asked for, read as the agency's day and time, which
+  // is what the booking body takes. Once it has passed it is only shown, never offered.
+  const askedAt = request.preferred_start || null;
+  const parts = agencyParts(askedAt);
+  const asked = parts ? {
+    date: parts.date,
+    time: parts.time,
     duration: request.preferred_duration || 60,
-    passed: askedAt.getTime() <= Date.now(),
+    passed: parts.instant.getTime() <= Date.now(),
   } : null;
   const askedBy = request.requested_by_name || 'the social worker';
   const [mode, setMode] = useState(canBook ? (asked && !asked.passed ? 'preferred' : 'availability') : 'later');
