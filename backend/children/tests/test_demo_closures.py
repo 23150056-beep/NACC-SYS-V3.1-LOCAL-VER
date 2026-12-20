@@ -1,21 +1,26 @@
 """The seeder closes four demo cases through the endpoint's own rule."""
 import shutil
 import tempfile
+from datetime import datetime, timedelta, timezone as dt_tz
 from io import StringIO
+from unittest.mock import patch
 
 from django.core.management import call_command
 from django.test import override_settings
+from django.utils import timezone
 from rest_framework.test import APITestCase
 
 from accounts.models import Role, User
 from children import termination
 from children.models import AssignmentRequest, Child, TerminationRecord
-from clinical.models import PreAssessment
+from clinical.models import CaseReferral, OpinionnaireInvite, PreAssessment, RemarkNote
 from scheduling.models import Appointment
 from locations.models import Barangay, Municipality, Province
 
 
 MEDIA = tempfile.mkdtemp(prefix="demo-closures-")
+# Mid-morning Manila time, so no day boundary is near.
+NOW = datetime(2026, 12, 15, 2, 0, tzinfo=dt_tz.utc)
 
 
 @override_settings(DEBUG=True, MEDIA_ROOT=MEDIA)
@@ -31,7 +36,8 @@ class DemoClosuresTest(APITestCase):
             email="admin@racco1.gov.ph", username="admin@racco1.gov.ph",
             password="pass1234", role=role)
         cls.out = StringIO()
-        call_command("seed_demo_data", children=30, stdout=cls.out)
+        with patch("django.utils.timezone.now", return_value=NOW):
+            call_command("seed_demo_data", children=30, stdout=cls.out)
         cls.closed = list(Child.objects.filter(status=Child.INACTIVE))
 
     @classmethod
@@ -90,3 +96,44 @@ class DemoClosuresTest(APITestCase):
         self.assertEqual(resp.status_code, 200, resp.content)
         self.assertTrue(AssignmentRequest.objects.filter(
             child=child, psychologist=psych, status=AssignmentRequest.PENDING).exists())
+
+    def test_the_two_psychologist_closures_are_by_two_psychologists(self):
+        closers = [TerminationRecord.objects.get(child=c).terminated_by_id for c in self.closed
+                   if TerminationRecord.objects.get(child=c).terminated_by.role.role_name
+                   == Role.PSYCHOLOGIST]
+        self.assertEqual(len(closers), 2)
+        self.assertEqual(len(set(closers)), 2)
+
+    def test_a_closure_is_after_everything_the_child_has_on_file(self):
+        now = NOW
+        today = timezone.localtime(NOW).date()
+        day = lambda dt: timezone.localtime(dt).date()
+        for child in self.closed:
+            closed_on = TerminationRecord.objects.get(child=child).date
+            seen = [day(child.created_at)]
+            seen += [day(a.start) for a in Appointment.objects.filter(child=child, start__lt=now)
+                     .exclude(status=Appointment.CANCELLED)]
+            seen += list(RemarkNote.objects.filter(child=child).values_list("date", flat=True))
+            seen += [day(i.submitted_at) for i in OpinionnaireInvite.objects.filter(
+                child=child, submitted_at__isnull=False)]
+            for pa in PreAssessment.objects.filter(child=child):
+                seen.append(pa.date)
+                if pa.completed_at:
+                    seen.append(day(pa.completed_at))
+            seen += [day(r.created_at) for r in CaseReferral.objects.filter(child=child)]
+            self.assertGreaterEqual(closed_on, max(seen), child.pk)
+            self.assertLessEqual(closed_on, today, child.pk)
+            rec = TerminationRecord.objects.get(child=child)
+            self.assertEqual(rec.referral_when, closed_on + timedelta(days=3))
+
+    def test_every_seeded_referral_is_dated_after_intake_and_before_any_closure(self):
+        now = NOW
+        refs = CaseReferral.objects.all()
+        self.assertTrue(refs.exists())
+        for ref in refs:
+            self.assertGreaterEqual(ref.created_at, ref.child.created_at)
+            self.assertLessEqual(ref.created_at, now)
+        for child in self.closed:
+            closed_on = TerminationRecord.objects.get(child=child).date
+            for ref in CaseReferral.objects.filter(child=child):
+                self.assertLess(timezone.localtime(ref.created_at).date(), closed_on)
