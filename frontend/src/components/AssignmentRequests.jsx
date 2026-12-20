@@ -8,7 +8,7 @@ import { useConfirm, useNotice } from '../context/ConfirmContext';
 import { Alert, Badge, Button, FormField, Icon, IconChip, Input, Modal, Select, TimeInput } from '../ui';
 import { SESSION_MINUTES, PURPOSE_LABEL, initialsOf } from '../utils/child';
 import { firstError } from '../utils/errors';
-import { clock, clockRange, timeAgo, weekdayDate, weekdayDateTime } from '../utils/time';
+import { agencyToday, clock, clockRange, timeAgo, weekdayDate, weekdayDateTime } from '../utils/time';
 
 /* "Waiting for your answer" - the children a psychologist has been asked to
  * take (owner's request, 28 Sep 2026).
@@ -31,9 +31,6 @@ import { clock, clockRange, timeAgo, weekdayDate, weekdayDateTime } from '../uti
  * server so (api/assignment.js) and the acceptance goes then.
  */
 
-const localIsoDay = (d = new Date()) => (
-  `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
-);
 
 // "Tue 30 Sep" from 2026-09-30, read as a local date (not UTC midnight).
 function dayLabel(iso) {
@@ -311,7 +308,7 @@ function ScheduleFirstSession({ request, psychologistId, onDone }) {
   const confirm = useConfirm();
   const canBook = !!request.has_case_referral;
   const [mode, setMode] = useState(canBook ? 'availability' : 'later');
-  const [date, setDate] = useState(localIsoDay());
+  const [date, setDate] = useState(agencyToday());
   const [time, setTime] = useState('');
   const [purpose, setPurpose] = useState(request.pre_assessment_status === 'Completed' ? 'session' : 'pre_assessment');
   const [openings, setOpenings] = useState(null);
@@ -427,7 +424,7 @@ function ScheduleFirstSession({ request, psychologistId, onDone }) {
         <>
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, marginTop: 10 }}>
             <FormField label="Date">
-              <Input type="date" value={date} min={localIsoDay()} onChange={(e) => setDate(e.target.value)} />
+              <Input type="date" value={date} min={agencyToday()} onChange={(e) => setDate(e.target.value)} />
             </FormField>
             <FormField label="Time">
               <TimeInput value={time} onChange={setTime} />

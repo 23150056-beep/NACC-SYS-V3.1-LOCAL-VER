@@ -11,7 +11,7 @@ import {
   DYNAMIC, HEALTH_CONDITIONS, LEGAL_STATUSES, PLACEMENT, REFERRAL_SOURCES, RETIRED_CASE_TYPES, SPECIAL_NEEDS, TYPES_OF_ADOPTION, ageRange, ageRefusal, caseChanged, caseTypesFor,
   dateFieldFor, requiredFields, unaskedAnswers,
 } from '../../config/caseData';
-import { clock, shortDate, timeAgo } from '../../utils/time';
+import { agencyToday, clock, shortDate, timeAgo } from '../../utils/time';
 import { writtenAddress } from '../../utils/child';
 import { PolishBar, usePolish } from '../../components/PolishWriting';
 import CustodianFields from './CustodianFields';
@@ -360,7 +360,8 @@ export default function ChildForm({ form, setForm, draftKey, psychologists, soci
   // birthday, and the picker offers exactly the dates it accepts, worked out
   // with the same age arithmetic from local dates (not toISOString, which in
   // Manila is the day before).
-  const today = new Date();
+  const [ty, tm, td] = agencyToday().split('-').map(Number);
+  const today = new Date(ty, tm - 1, td);
   const ageOn = (born) => today.getFullYear() - born.getFullYear()
     - ((today.getMonth() < born.getMonth()
       || (today.getMonth() === born.getMonth() && today.getDate() < born.getDate())) ? 1 : 0);

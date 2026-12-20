@@ -1,4 +1,4 @@
-import { clock } from './time';
+import { addDays, agencyDay, agencyParts, agencyToday, clock } from './time';
 
 /* The pre-assessment wizard's steps and the status the rest of the app shows
  * for them. `index` is the wizard's internal step number in PreAssessment.jsx
@@ -40,7 +40,6 @@ export const paProgressDetail = (progress) => {
  * seconds } (clinical/step_times.py). Times are the 12-hour clock via clock(),
  * never toLocaleTimeString. */
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-const dayKey = (d) => d.getFullYear() * 10000 + d.getMonth() * 100 + d.getDate();
 
 /** "Today, 9:30 AM" · "Yesterday, 9:30 AM" · "Nov 3, 9:30 AM" (+ year when not this year). */
 export function formatStepMoment(iso, now = new Date()) {
@@ -48,11 +47,13 @@ export function formatStepMoment(iso, now = new Date()) {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return '';
   const time = clock(d);
-  const yesterday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
-  if (dayKey(d) === dayKey(now)) return `Today, ${time}`;
-  if (dayKey(d) === dayKey(yesterday)) return `Yesterday, ${time}`;
-  const year = d.getFullYear() === now.getFullYear() ? '' : `, ${d.getFullYear()}`;
-  return `${MONTHS[d.getMonth()]} ${d.getDate()}${year}, ${time}`;
+  const day = agencyDay(d);
+  const today = agencyToday(now);
+  if (day === today) return `Today, ${time}`;
+  if (day === addDays(today, -1)) return `Yesterday, ${time}`;
+  const p = agencyParts(d);
+  const year = p.year === agencyParts(now).year ? '' : `, ${p.year}`;
+  return `${MONTHS[p.month - 1]} ${p.day}${year}, ${time}`;
 }
 
 /** "45 sec" · "12 min" · "1 hr 5 min" · "2 days 3 hr". */
@@ -88,9 +89,10 @@ export function shortMoment(iso, now = new Date()) {
   if (!iso) return '';
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return '';
-  if (dayKey(d) === dayKey(now)) return clock(d);
-  const year = d.getFullYear() === now.getFullYear() ? '' : ` ${d.getFullYear()}`;
-  return `${MONTHS[d.getMonth()]} ${d.getDate()}${year}`;
+  if (agencyDay(d) === agencyToday(now)) return clock(d);
+  const p = agencyParts(d);
+  const year = p.year === agencyParts(now).year ? '' : ` ${p.year}`;
+  return `${MONTHS[p.month - 1]} ${p.day}${year}`;
 }
 
 /** The short line under a wizard rail step: "Done 9:14 AM · 9 min",

@@ -1,5 +1,5 @@
 import { Badge } from '../../ui';
-import { clock } from '../../utils/time';
+import { agencyDateText, clock } from '../../utils/time';
 
 /* The handful of things the records page and the record drawer both need.
  *
@@ -20,7 +20,7 @@ export { PURPOSE_LABEL } from '../../utils/child';
 // Local YYYY-MM-DD (never toISOString — it shifts the date in UTC+8 evenings).
 export const localDate = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 export const fmtTime = (iso) => clock(iso);
-export const fmtDay = (iso) => new Date(iso).toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' });
+export const fmtDay = (iso) => agencyDateText(iso, { weekday: 'short', month: 'short', day: 'numeric' }, []);
 
 /* What each pre-assessment word means, read from Child.pre_assessment_status()
  * (children/models.py) and not from the words themselves. There are four

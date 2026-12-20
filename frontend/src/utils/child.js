@@ -1,3 +1,4 @@
+import { agencyParts } from './time';
 /* The four things every screen that shows a child needs, in one place.
  *
  * `caseRef` had three identical copies (Children, Report, ChildProgressReport)
@@ -48,10 +49,9 @@ export function ageFrom(birth) {
   const parts = birthParts(birth);
   if (!parts) return null;
   const [y, m, d] = parts;
-  const now = new Date();
-  const month = now.getMonth() + 1;
-  const reached = month > m || (month === m && now.getDate() >= d);
-  return Math.max(0, now.getFullYear() - y - (reached ? 0 : 1));
+  const now = agencyParts(new Date());
+  const reached = now.month > m || (now.month === m && now.day >= d);
+  return Math.max(0, now.year - y - (reached ? 0 : 1));
 }
 
 // Adviser-optimized age groups: Child 1-12, Teen 13-17.

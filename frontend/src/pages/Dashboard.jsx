@@ -10,6 +10,7 @@ import AdminConsole from './dashboard/AdminConsole';
 import CaseworkDesk from './dashboard/CaseworkDesk';
 import { CardHead, cardStyle } from './dashboard/consoleParts';
 import { OVERSEES_CASEWORK } from '../config/roles';
+import { agencyDateText, agencyParts } from '../utils/time';
 import { preAssessmentCounts } from '../utils/preAssessment';
 import { caseRef, initialsOf } from '../utils/child';
 import { gapMeta, gapTarget } from '../config/careGaps';
@@ -43,7 +44,7 @@ const GAP_CHIP = {
 };
 
 function greeting() {
-  const h = new Date().getHours();
+  const h = agencyParts(new Date()).hour;
   if (h < 12) return 'Good morning';
   if (h < 18) return 'Good afternoon';
   return 'Good evening';
@@ -109,7 +110,7 @@ export default function Dashboard() {
     { label: 'Upload case referral', icon: 'upload', to: '/reports?upload=1' },
   ];
 
-  const today = new Date().toLocaleDateString(undefined, {
+  const today = agencyDateText(new Date(), {
     weekday: 'long', day: 'numeric', month: 'long', year: 'numeric',
   });
 

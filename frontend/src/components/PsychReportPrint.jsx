@@ -1,3 +1,4 @@
+import { agencyToday } from '../utils/time';
 import { ageFrom, caseRef } from '../utils/child';
 import { SPECIAL_NEEDS, caseDate } from '../config/caseData';
 
@@ -31,8 +32,7 @@ function longDate(value) {
 }
 
 function todayIso() {
-  const t = new Date();
-  return `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, '0')}-${String(t.getDate()).padStart(2, '0')}`;
+  return agencyToday();
 }
 
 const S = {

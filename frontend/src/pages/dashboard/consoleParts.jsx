@@ -7,7 +7,7 @@ import { useConfirm } from '../../context/ConfirmContext';
 import { useToast } from '../../context/ToastContext';
 import { firstError } from '../../utils/errors';
 import { Button, Icon, IconChip, Skeleton } from '../../ui';
-import { clock, timeAgo } from '../../utils/time';
+import { agencyDateText, clock, timeAgo } from '../../utils/time';
 
 /* The parts the ISA's admin console (AdminConsole.jsx) and the RACC Officer's
  * casework desk (CaseworkDesk.jsx) share: the card and its head, the queue
@@ -62,14 +62,9 @@ export function Quiet({ children }) {
   return <div style={{ fontSize: 12.5, lineHeight: 1.5, color: 'var(--text-muted)', padding: '2px 0' }}>{children}</div>;
 }
 
-// A day sent as 2026-10-15 is a day, not a moment: new Date() would read it as
-// UTC midnight, the evening before in any zone west of Greenwich.
-export function parseDay(value) {
-  const day = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(value));
-  return day ? new Date(Number(day[1]), Number(day[2]) - 1, Number(day[3])) : new Date(value);
-}
-
-export const monthDay = (d) => d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+// A 'YYYY-MM-DD' string is a day and an ISO string an instant; both are
+// worded in the agency's zone (utils/agencyTime.js).
+export const monthDay = (value) => agencyDateText(value, { month: 'short', day: 'numeric' });
 
 /* ------------------------------ the overview ------------------------------ */
 
@@ -528,9 +523,7 @@ export function Strip({ icon, tone, children }) {
 const joinNames = (names) => (names.length <= 1 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`);
 
 function leaveRange(start, end) {
-  const a = parseDay(start);
-  const b = parseDay(end);
-  return a.getTime() === b.getTime() ? monthDay(a) : `${monthDay(a)}–${monthDay(b)}`;
+  return start === end ? monthDay(start) : `${monthDay(start)}–${monthDay(end)}`;
 }
 
 export function Workload({ workload, noSocialWorker, twoCols }) {

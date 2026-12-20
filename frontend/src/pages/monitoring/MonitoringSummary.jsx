@@ -22,20 +22,20 @@ export function localDay(text) {
   return m ? new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])) : null;
 }
 
-const addDays = (d, n) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + n);
+const shiftDays = (d, n) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + n);
 
 /* The one rule for which child a tile holds. */
 export function inTile(key, r, now = new Date()) {
   switch (key) {
     case 'all': return true;
     case 'week': {
-      const d = localDay(r.next_session);
-      return !!d && isInNextSevenDays(d, now);
+      const day = /^\d{4}-\d{2}-\d{2}/.test(String(r.next_session || '')) ? String(r.next_session).slice(0, 10) : null;
+      return !!day && isInNextSevenDays(day, now);
     }
     case 'pa': return paNotFinished(r);
     case 'quiet': {
       const d = r.last_updated ? new Date(r.last_updated) : null;
-      return !d || Number.isNaN(d.getTime()) || d < addDays(now, -30);
+      return !d || Number.isNaN(d.getTime()) || d < shiftDays(now, -30);
     }
     default: return false;
   }

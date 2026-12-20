@@ -7,6 +7,7 @@ import { useToast } from '../context/ToastContext';
 import {
   Avatar, Button, EmptyState, Icon, Input, PAGE, PageHeader, Segmented, TD, TH, THEAD_ROW, TOOLBAR, TR,
 } from '../ui';
+import { agencyParts } from '../utils/time';
 import { paProgressDetail, paProgressLabel, paProgressTone, shortMoment } from '../utils/preAssessment';
 import MonitoringSummary, { TILES, inTile, localDay } from './monitoring/MonitoringSummary';
 import './monitoring.css';
@@ -16,7 +17,7 @@ import './monitoring.css';
 
 const SHORT_DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-const plainDay = (d, now = new Date()) => `${MONTHS[d.getMonth()]} ${d.getDate()}${d.getFullYear() === now.getFullYear() ? '' : `, ${d.getFullYear()}`}`;
+const plainDay = (d, now = new Date()) => `${MONTHS[d.getMonth()]} ${d.getDate()}${d.getFullYear() === agencyParts(now).year ? '' : `, ${d.getFullYear()}`}`;
 
 /* A date with no time ("2026-12-03"): "today", "yesterday" or "Dec 3". Built
  * from the local day, so a UTC reading cannot shift it. */

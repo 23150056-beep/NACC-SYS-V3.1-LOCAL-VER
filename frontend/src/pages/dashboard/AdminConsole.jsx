@@ -7,7 +7,7 @@ import { useAuth } from '../../context/AuthContext';
 import { useConfirm } from '../../context/ConfirmContext';
 import { useLayout } from '../../context/LayoutContext';
 import { Icon, ROLE_META } from '../../ui';
-import { clock } from '../../utils/time';
+import { agencyDateText, agencyDay, agencyToday, clock, dayDiff } from '../../utils/time';
 import ConsoleActions from './ConsoleActions';
 import {
   CardHead, CardSkeleton, DeskHeader, NeedsYouNow, Quiet, SubHead, Workload, cardStyle, linkBtn, monthDay, plural, useOverview,
@@ -38,27 +38,26 @@ import UserAvatar from '../../components/UserAvatar';
 
 /* ------------------------------ shared bits ------------------------------ */
 
-const startOfDay = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate());
-const daysBetween = (a, b) => Math.round((startOfDay(b) - startOfDay(a)) / 86400000);
+// Whole agency days between an instant and today.
+const daysAgo = (iso) => dayDiff(agencyDay(iso), agencyToday());
 
 /** "Today 3:12 PM", "Yesterday 9:40 AM", "Tue 11:48 PM", "Oct 9, 2:15 PM". */
 function whenLabel(iso) {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return '';
-  const ago = daysBetween(d, new Date());
+  const ago = daysAgo(iso);
   if (ago <= 0) return `Today ${clock(d)}`;
   if (ago === 1) return `Yesterday ${clock(d)}`;
-  if (ago < 7) return `${d.toLocaleDateString(undefined, { weekday: 'short' })} ${clock(d)}`;
-  return `${monthDay(d)}, ${clock(d)}`;
+  if (ago < 7) return `${agencyDateText(iso, { weekday: 'short' })} ${clock(d)}`;
+  return `${monthDay(iso)}, ${clock(d)}`;
 }
 
 /** "today", "yesterday", "Oct 13". */
 function dayWord(iso) {
-  const d = new Date(iso);
-  const ago = daysBetween(d, new Date());
+  const ago = daysAgo(iso);
   if (ago <= 0) return 'today';
   if (ago === 1) return 'yesterday';
-  return monthDay(d);
+  return monthDay(iso);
 }
 
 /* ----------------------------- 2. needs you ----------------------------- */
@@ -246,7 +245,7 @@ function HealthRow({ item, status, last, detail, extra, onTest }) {
 function upSince(iso) {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return '';
-  return daysBetween(d, new Date()) <= 0 ? clock(d) : `${monthDay(d)}, ${clock(d)}`;
+  return daysAgo(iso) <= 0 ? clock(d) : `${monthDay(iso)}, ${clock(d)}`;
 }
 
 const knownCommit = (c) => !!c && c !== 'unknown';
@@ -413,7 +412,7 @@ function PeopleAccess({ people }) {
               <PersonLine
                 key={p.id} person={p} tone="neutral"
                 sub={p.last_sign_in
-                  ? `Last sign-in ${monthDay(new Date(p.last_sign_in))} · ${daysQuiet(p.last_sign_in)} days ago`
+                  ? `Last sign-in ${monthDay(p.last_sign_in)} · ${daysQuiet(p.last_sign_in)} days ago`
                   : 'Has never signed in'}
                 right={<OpenLink person={p} />}
               />

@@ -1,6 +1,5 @@
 import { Badge, Icon } from '../../ui';
-import { clockRange, shortRange } from '../../utils/time';
-import { localDate } from './shared';
+import { agencyParts, agencyToday, clockRange, shortRange } from '../../utils/time';
 import UserAvatar from '../../components/UserAvatar';
 
 /* "Availability — check before you assign": who to ask, read at a glance.
@@ -25,9 +24,8 @@ function dayLabel(iso) {
 }
 
 export default function PsychologistPicker({ psychologists, blocks, value, onPick, pendingId = null, holderId = null }) {
-  const now = new Date();
-  const today = (now.getDay() + 6) % 7;          // AvailabilityBlock counts Monday as 0
-  const todayIso = localDate(now);
+  const today = (agencyParts(new Date()).weekday + 6) % 7;          // AvailabilityBlock counts Monday as 0
+  const todayIso = agencyToday();
   const open = blocks.filter((b) => b.active !== false);
   const weekly = open.filter((b) => b.date == null && b.weekday != null);
   // Saturday and Sunday only when somebody works them: two empty columns on

@@ -10,8 +10,8 @@ import {
   Alert, Avatar, Badge, Button, ConfirmDialog, Drawer, FormField, Icon, Select, roleLabel,
 } from '../../ui';
 import { ADMISSION, CASE_TYPE_FIELDS, PLACEMENT, SPECIAL_NEEDS, dateFieldFor } from '../../config/caseData';
-import { PURPOSE_LABEL, fmtDay, fmtTime, localDate } from './shared';
-import { clock, clockRange } from '../../utils/time';
+import { PURPOSE_LABEL, fmtDay, fmtTime } from './shared';
+import { agencyToday, clock, clockRange } from '../../utils/time';
 import { firstError } from '../../utils/errors';
 import { SESSION_MINUTES } from '../../utils/child';
 import { paRecordWord } from '../../utils/preAssessment';
@@ -243,7 +243,7 @@ export default function ChildDrawer({ child, upcoming = [], canEdit, canTerminat
     // social worker moved up into Key facts.
     .filter(([, rows]) => rows.length > 0);
 
-  const today = localDate(new Date());
+  const today = agencyToday();
   const moreUpcoming = Math.max(0, upcoming.length - UPCOMING_SHOWN);
   const asking = child.pending_assignment;
   const declined = !asking && child.declined_assignment;

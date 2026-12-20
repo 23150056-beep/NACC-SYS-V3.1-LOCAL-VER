@@ -20,8 +20,8 @@ import { EMPTY, NOT_AN_ANSWER, formFromRecord, newIntakeToken } from './children
 import ChildDrawer, { TerminateModal } from './children/ChildDrawer';
 import CaseloadCard from './children/CaseloadCard';
 import RemoveDuplicateDialog from './children/RemoveDuplicateDialog';
-import { isUpcomingThisWeek } from '../utils/time';
-import { ASSIGNMENT_ANSWER_MS, PA_HINT, fmtDay, fmtTime, localDate, needsAttention } from './children/shared';
+import { addDays, agencyToday, isUpcomingThisWeek } from '../utils/time';
+import { ASSIGNMENT_ANSWER_MS, PA_HINT, fmtDay, fmtTime, needsAttention } from './children/shared';
 import './children/records.css';
 import { ageFrom, ageGroup, caseRef } from '../utils/child';
 import { shortDate } from '../utils/time';
@@ -101,7 +101,7 @@ function NextCell({ child: c, appts }) {
   if (c.status !== 'active') return <span style={{ color: 'var(--text-faint)' }}>—</span>;
   const next = (appts || [])[0];
   if (!next) return <span style={{ color: 'var(--text-muted)' }}>None in the next 7 days</span>;
-  const isToday = next.start.slice(0, 10) === localDate(new Date());
+  const isToday = next.start.slice(0, 10) === agencyToday();
   return (
     <span style={{ display: 'inline-flex', flexDirection: 'column', gap: 1 }}>
       <span style={{ fontWeight: 600, fontSize: 14, color: isToday ? 'var(--amber-700)' : 'var(--text-strong)' }}>{isToday ? 'Today' : fmtDay(next.start)}</span>
@@ -232,8 +232,8 @@ export default function Children() {
   // `fresh` is true after a write (the list is asked for again outright) and
   // false as the screen opens (a request already out is joined).
   const loadWith = useCallback((fresh) => {
-    const today = new Date();
-    const weekAhead = new Date(today); weekAhead.setDate(today.getDate() + 6);
+    const today = agencyToday();
+    const weekAhead = addDays(today, 6);
     return loadAll(toast, [
       // Include inactive (terminated) cases — the V2 roster shows them with chips.
       () => (fresh ? refreshChildren() : revalidateChildren()),
@@ -250,7 +250,7 @@ export default function Children() {
       canManage && (() => api.get('/availability/').then((r) => setBlocks(r.data))),
       // Upcoming (today through today + 6, still ahead) scheduled appointments → roster chips + drawer list.
       // Role-scoped server-side: psychologists get only their own caseload.
-      () => api.get(`/appointments/?from=${localDate(today)}&to=${localDate(weekAhead)}`)
+      () => api.get(`/appointments/?from=${today}&to=${weekAhead}`)
         .then((r) => {
           const map = {};
           (r.data || [])
@@ -399,7 +399,7 @@ export default function Children() {
     if (c.status !== 'active') return null;
     const next = (apptsByChild[c.id] || [])[0];
     if (!next) return <Chip tone="faint">No session this week</Chip>;
-    const isToday = next.start.slice(0, 10) === localDate(new Date());
+    const isToday = next.start.slice(0, 10) === agencyToday();
     return <Chip tone={isToday ? 'amber' : 'neutral'}>{isToday ? `Next: today ${fmtTime(next.start)}` : `Next: ${fmtDay(next.start)}`}</Chip>;
   };
 
@@ -529,7 +529,7 @@ export default function Children() {
     const url = URL.createObjectURL(new Blob(['﻿' + csv], { type: 'text/csv;charset=utf-8' }));
     const a = document.createElement('a');
     a.href = url;
-    a.download = `racco1-records-${localDate(new Date())}.csv`;
+    a.download = `racco1-records-${agencyToday()}.csv`;
     a.click();
     URL.revokeObjectURL(url);
     // The file is made here, not by the server, so the server cannot know it
@@ -879,7 +879,7 @@ export default function Children() {
         + 'and a social worker, the RACC Officer or the ISA can reopen it if the child returns.',
       details: [['Child', `${c.fullname} (${caseRef(c.id)})`], ['Reason', reason],
         ['Closing summary', note.length > 160 ? `${note.slice(0, 157)}…` : note],
-        ['Closed on', shortDate(new Date())]],
+        ['Closed on', shortDate(agencyToday())]],
     });
     return true;
   };
