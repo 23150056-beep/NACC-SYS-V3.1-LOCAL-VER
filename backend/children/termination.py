@@ -93,3 +93,61 @@ def refusal(role, child, reason):
     if role == Role.PSYCHOLOGIST:
         return _why_not(reason, record_facts(child)) or None
     return None
+
+
+REFERRAL_DAYS = 365
+
+
+def check_closure(role, child, data):
+    """Validate a closure request. Returns (cleaned, errors); errors is a
+    {field: sentence} dict holding every failing field at once.
+
+    `reasons` is a list; an older caller sending `reason_category` alone is
+    read as a list of one. Every reason must pass `refusal()`. Where, who and
+    when are required on every closure (owner, 20 Dec 2026)."""
+    from datetime import date, timedelta
+
+    from django.utils import timezone
+
+    errors = {}
+    raw = data.get("reasons")
+    if raw is None or raw == "":
+        raw = data.get("reason_category")
+    if isinstance(raw, str):
+        raw = [raw]
+    elif not isinstance(raw, (list, tuple)):
+        raw = []
+    reasons = list(dict.fromkeys(r.strip() for r in raw if isinstance(r, str) and r.strip()))
+    if not reasons:
+        errors["reasons"] = "Select at least one termination reason."
+    else:
+        for r in reasons:
+            refused = refusal(role, child, r)
+            if refused:
+                errors["reasons"] = refused
+                break
+
+    cleaned = {"reasons": reasons, "note": (data.get("note") or "").strip()}
+    if not cleaned["note"]:
+        errors["note"] = "A reason note is required to terminate a case."
+    for field, message in (("referral_where", "Say where the child is going next."),
+                           ("referral_who", "Say who is receiving them.")):
+        value = data.get(field)
+        value = value.strip() if isinstance(value, str) else ""
+        if not value or len(value) > 200:
+            errors[field] = message if not value else "Keep this to 200 characters or fewer."
+        cleaned[field] = value
+
+    when = data.get("referral_when")
+    parsed = None
+    if isinstance(when, str) and len(when.strip()) == 10:
+        try:
+            parsed = date.fromisoformat(when.strip())
+        except ValueError:
+            parsed = None
+    if parsed is None:
+        errors["referral_when"] = "Give the date of the referral or hand-over."
+    elif abs((parsed - timezone.localdate()).days) > REFERRAL_DAYS:
+        errors["referral_when"] = "That date is more than a year away - check it."
+    cleaned["referral_when"] = parsed
+    return cleaned, errors

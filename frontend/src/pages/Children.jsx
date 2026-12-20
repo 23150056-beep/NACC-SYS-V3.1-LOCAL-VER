@@ -21,7 +21,7 @@ import CaseloadCard from './children/CaseloadCard';
 import RemoveDuplicateDialog from './children/RemoveDuplicateDialog';
 import { ASSIGNMENT_ANSWER_MS, PA_HINT, fmtDay, fmtTime, localDate, needsAttention } from './children/shared';
 import './children/records.css';
-import { ageFrom, ageGroup, caseRef } from '../utils/child';
+import { ageFrom, ageGroup, caseRef, termReasons } from '../utils/child';
 import AssignmentRequests from '../components/AssignmentRequests';
 
 // Live "who else has this record open" chip — polls the presence heartbeat endpoint.
@@ -254,7 +254,7 @@ export default function Children() {
   const visible = rows
     .filter((c) => fold(c.fullname).includes(wanted) || c.ref.toLowerCase().includes(wanted))
     .filter((c) => status === 'all' || c.status === status)
-    .filter((c) => !showArchiveColumns || !reasonFilter || c.termination?.reason_category === reasonFilter)
+    .filter((c) => !showArchiveColumns || !reasonFilter || termReasons(c.termination).includes(reasonFilter))
     .filter((c) => !isAdmin || !swFilter
       || (swFilter === 'none' ? !c.social_worker : String(c.social_worker) === swFilter))
     .sort((a, b) => sortMode === 'newest'
@@ -371,7 +371,7 @@ export default function Children() {
           {status === 'all' && <Chip tone={c.status === 'active' ? 'success' : 'neutral'}>{c.status === 'active' ? 'Active' : 'Archived'}</Chip>}
           {showArchiveColumns ? (
             <>
-              {c.termination?.reason_category && <Chip>{c.termination.reason_category}</Chip>}
+              {termReasons(c.termination).map((x) => <Chip key={x}>{x}</Chip>)}
               {c.termination?.date && <Chip tone="faint">Terminated {c.termination.date}{c.termination.terminated_by ? ` by ${c.termination.terminated_by}` : ''}</Chip>}
             </>
           ) : (
@@ -387,6 +387,9 @@ export default function Children() {
           )}
         </div>
         {showArchiveColumns && c.termination?.note && <p className="racco-rec-card-note">{c.termination.note}</p>}
+        {showArchiveColumns && c.termination?.referral_where && (
+          <p className="racco-rec-card-note">Next: {c.termination.referral_where} · {c.termination.referral_who}{c.termination.referral_when ? ` · ${c.termination.referral_when}` : ''}</p>
+        )}
         {showArchiveColumns && (
           <div className="racco-rec-card-actions">
             <button type="button" className="racco-rec-tap" title="View full record" aria-label={`View ${c.fullname}'s record`} onClick={(e) => { e.stopPropagation(); navigate(`/report/child/${c.id}`); }} style={iconBtn('var(--blue-600)', 44)}><Icon name="eye" size={17} /></button>
@@ -443,11 +446,12 @@ export default function Children() {
    * already looking at. */
   const exportCsv = () => {
     const head = showArchiveColumns
-      ? ['Case ref', 'Child', 'Age', 'Case type', 'Terminated on', 'Reason', 'Terminated by', 'Note']
+      ? ['Case ref', 'Child', 'Age', 'Case type', 'Terminated on', 'Reasons', 'Terminated by', 'Note', 'Where next', 'Received by', 'Referral date']
       : ['Case ref', 'Child', 'Age', 'Gender', 'Case type', 'Category', 'Case status', 'Psychologist', 'Pre-assessment',
         ...(isAdmin ? ['Social worker'] : [])];
     const body = visible.map((c) => (showArchiveColumns
-      ? [c.ref, c.fullname, c.age, c.case_type, c.termination?.date, c.termination?.reason_category, c.termination?.terminated_by, c.termination?.note]
+      ? [c.ref, c.fullname, c.age, c.case_type, c.termination?.date, termReasons(c.termination).join('; '), c.termination?.terminated_by, c.termination?.note,
+        c.termination?.referral_where, c.termination?.referral_who, c.termination?.referral_when]
       : [c.ref, c.fullname, c.age, c.gender, c.case_type, c.case_category, c.status === 'active' ? 'Active' : 'Archived', c.psychologist_name, c.pre_assessment_status,
         ...(isAdmin ? [c.social_worker_name || ''] : [])]));
     const csv = [head, ...body].map((r) => r.map(csvCell).join(',')).join('\r\n');
@@ -947,8 +951,8 @@ export default function Children() {
                       <>
                         <td style={{ ...TD, whiteSpace: 'nowrap' }}>{c.case_type || '—'}</td>
                         <td style={{ ...TD, whiteSpace: 'nowrap' }} className="racco-mono">{c.termination?.date || '—'}</td>
-                        <td style={TD}>{c.termination?.reason_category
-                          ? <Badge tone="neutral" size="sm" dot>{c.termination.reason_category}</Badge> : '—'}</td>
+                        <td style={TD}>{termReasons(c.termination).length
+                          ? <span style={{ display: 'inline-flex', gap: 4, flexWrap: 'wrap' }}>{termReasons(c.termination).map((x) => <Badge key={x} tone="neutral" size="sm" dot>{x}</Badge>)}</span> : '—'}</td>
                         <td style={{ ...TD, whiteSpace: 'nowrap' }}>{c.termination?.terminated_by || '—'}</td>
                         <td style={{ ...TD, maxWidth: 260 }}>
                           <span style={{ display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: 'var(--text-muted)' }} title={c.termination?.note || ''}>

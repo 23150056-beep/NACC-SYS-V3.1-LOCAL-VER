@@ -8,6 +8,7 @@ from django.contrib.auth import get_user_model
 from accounts.display import display_name
 from accounts.models import Role
 from children.models import Child
+from children.tests.payloads import CLOSING
 from clinical.models import (
     AgencyFormTemplate, CaseReferral, OpinionnaireInvite, PreAssessment, ResultEntry,
 )
@@ -60,7 +61,7 @@ class CaseTrackerTest(BlueprintBase):
         self.client.post(f"/api/children/{self.child.id}/terminate/", {
             # "Other": a psychologist closes from the clinical list since
             # 28 Sep 2026 (children/termination.py), and it is on both.
-            "reason_category": "Other", "note": "Done."}, format="json")
+            **CLOSING, "reason_category": "Other", "note": "Done."}, format="json")
         self.child.refresh_from_db()
         self.assertEqual(self.child.case_status, Child.STAGE_TERMINATED)
 

@@ -2,6 +2,7 @@ from rest_framework.test import APITestCase
 from django.contrib.auth import get_user_model
 from accounts.models import Role
 from children.models import Child
+from children.tests.payloads import CLOSING
 
 User = get_user_model()
 
@@ -49,7 +50,7 @@ class ChildApiTest(APITestCase):
                                      assigned_psychologist=self.psychologist)
         self._auth("c@racco1.gov.ph", "couns1234")
         resp = self.client.post(f"/api/children/{child.id}/terminate/", {
-            "reason_category": "Other", "note": "Case closed."})
+            **CLOSING, "reason_category": "Other", "note": "Case closed."})
         self.assertEqual(200, resp.status_code, resp.data)
         names = [c["fullname"] for c in self.client.get("/api/children/").data]
         self.assertNotIn("Ana Lopez", names)

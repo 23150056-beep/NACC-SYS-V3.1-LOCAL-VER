@@ -19,12 +19,19 @@ export function useTerminateCase({ onDone } = {}) {
   const notice = useNotice();
   const [target, setTarget] = useState(null);
 
-  const terminate = async (c, reason, note) => {
+  const terminate = async (c, closure, note) => {
+    const { reasons, referral_where: where, referral_who: who, referral_when: when } = closure;
     try {
-      await api.post(`/children/${c.id}/terminate/`, { reason_category: reason, note });
+      await api.post(`/children/${c.id}/terminate/`, {
+        reasons, reason_category: reasons[0], referral_where: where, referral_who: who, referral_when: when, note,
+      });
     } catch (err) {
       const d = err.response?.data;
-      toast.error(d?.note || d?.reason_category || d?.detail || 'Could not terminate the case.');
+      if (err.response?.status === 400 && d && typeof d === 'object'
+        && ['reasons', 'reason_category', 'referral_where', 'referral_who', 'referral_when', 'note'].some((k) => d[k])) {
+        return { ...d, reasons: d.reasons || d.reason_category };
+      }
+      toast.error(d?.detail || 'Could not terminate the case.');
       return false;
     }
     setTarget(null);
@@ -36,7 +43,8 @@ export function useTerminateCase({ onDone } = {}) {
       icon: 'archive',
       description: `${c.fullname}'s case is now inactive and moved to the archive. Every record is kept, `
         + 'and a social worker or the ISA can reopen it if the child returns.',
-      details: [['Child', `${c.fullname} (${caseRef(c.id)})`], ['Reason', reason],
+      details: [['Child', `${c.fullname} (${caseRef(c.id)})`], [reasons.length > 1 ? 'Reasons' : 'Reason', reasons.join('; ')],
+        ['Where next', where], ['Receiving', who], ['When', shortDate(when)],
         ['Closing summary', note.length > 160 ? `${note.slice(0, 157)}…` : note],
         ['Closed on', shortDate(new Date())]],
     });

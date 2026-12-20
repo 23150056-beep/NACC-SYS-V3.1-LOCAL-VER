@@ -42,6 +42,7 @@ from children.models import Child, TerminationRecord
 from clinical.models import RemarkNote
 from scheduling.models import Appointment
 from scheduling.tests.test_api import give_referral, next_weekday
+from children.tests.payloads import CLOSING
 
 User = get_user_model()
 
@@ -152,7 +153,7 @@ class ChildrenAreTerminatedNotDeleted(HardDeleteBase):
     def test_terminate_is_still_the_way_a_case_ends(self):
         self._auth(self.admin)
         response = self.client.post(f"/api/children/{self.child.id}/terminate/", {
-            "reason_category": TerminationRecord.REASON_CHOICES[0][0],
+            **CLOSING, "reason_category": TerminationRecord.REASON_CHOICES[0][0],
             "note": "Case closed at the guardian's request."}, format="json")
         self.assertEqual(200, response.status_code)
         self.child.refresh_from_db()

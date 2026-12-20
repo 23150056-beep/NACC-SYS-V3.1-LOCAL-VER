@@ -58,6 +58,7 @@ class ActivityApiTest(APITestCase):
 
 
 from children.models import Child
+from children.tests.payloads import CLOSING
 
 
 class RecordHookTest(APITestCase):
@@ -91,7 +92,7 @@ class RecordHookTest(APITestCase):
 
         child = Child.objects.create(fullname="Ana Lopez", case_type="Adoption")
         resp = self.client.post(f"/api/children/{child.id}/terminate/", {
-            "reason_category": "Adoption finalized", "note": "Placement completed."})
+            **CLOSING, "reason_category": "Adoption finalized", "note": "Placement completed."})
         self.assertEqual(200, resp.status_code, resp.data)
         self.assertEqual(
             ActivityLog.objects.filter(category="record", action="archived").count(), 1)

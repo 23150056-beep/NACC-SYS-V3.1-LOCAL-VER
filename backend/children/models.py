@@ -352,9 +352,22 @@ class TerminationRecord(models.Model):
         "accounts.User", on_delete=models.SET_NULL, null=True, blank=True,
         related_name="terminations_made")
     date = models.DateField(default=timezone.localdate)
+    # The first reason picked; the archive filter and exports key off it.
     reason_category = models.CharField(max_length=50, choices=REASON_CHOICES)
+    # Every reason ticked (20 Dec 2026), in the order picked.
+    reasons = models.JSONField(default=list, db_default=[], blank=True)
+    # Where / who / when the child or case goes next, typed by whoever closes.
+    referral_where = models.CharField(max_length=200, blank=True, default="", db_default="")
+    referral_who = models.CharField(max_length=200, blank=True, default="", db_default="")
+    referral_when = models.DateField(null=True, blank=True)
     note = models.TextField()
     created_at = models.DateTimeField(auto_now_add=True)
+
+    @property
+    def all_reasons(self):
+        """`reasons`, or the single category for a row with an empty list."""
+        return list(self.reasons) if self.reasons else (
+            [self.reason_category] if self.reason_category else [])
 
     class Meta:
         db_table = "tbl_termination_record"

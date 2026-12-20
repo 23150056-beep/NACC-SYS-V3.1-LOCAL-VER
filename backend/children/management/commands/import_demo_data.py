@@ -31,6 +31,7 @@ from django.db import transaction
 
 from accounts.models import AgencyProfile, Role
 from case_study.sections import PAP_CONTACT_ROWS, PAP_SIDES
+from children.demo_closures import closing_details
 from children import demo_custodians, demo_owners, demo_profiles
 from children.models import Child
 from clinical import demo_referrals, demo_reports
@@ -71,6 +72,16 @@ def upgrade_rows(rows):
             fields = row.get("fields", {})
             if fields.get("reason_category") in _RENAMED_REASONS:
                 fields["reason_category"] = _RENAMED_REASONS[fields["reason_category"]]
+                changed = True
+            if not fields.get("reasons") and fields.get("reason_category"):
+                fields["reasons"] = [fields["reason_category"]]
+                changed = True
+            if not (fields.get("referral_where") and fields.get("referral_who")
+                    and fields.get("referral_when")):
+                w, who, when = closing_details(fields.get("reasons") or [], fields.get("date"))
+                fields["referral_where"] = fields.get("referral_where") or w
+                fields["referral_who"] = fields.get("referral_who") or who
+                fields["referral_when"] = fields.get("referral_when") or when
                 changed = True
             continue
         if row.get("model") != "children.child":

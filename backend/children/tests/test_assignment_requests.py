@@ -25,6 +25,7 @@ from children.models import AssignmentRequest, Child
 from children.tests.payloads import complete
 from scheduling.models import Appointment, AvailabilityBlock
 from scheduling.tests.test_api import give_referral
+from children.tests.payloads import CLOSING
 
 User = get_user_model()
 
@@ -433,7 +434,7 @@ class WithdrawTest(AssignmentBase):
         self.child.save()
         req = self._ask(self.psy2)
         res = self._as(self.admin).post(f"/api/children/{self.child.id}/terminate/", {
-            "reason_category": "Services completed", "note": "Done."}, format="json")
+            **CLOSING, "reason_category": "Services completed", "note": "Done."}, format="json")
         self.assertEqual(200, res.status_code, res.data)
         req.refresh_from_db()
         self.assertEqual(AssignmentRequest.WITHDRAWN, req.status)

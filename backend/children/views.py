@@ -260,20 +260,16 @@ class ChildViewSet(viewsets.ModelViewSet):
         if child.status == Child.INACTIVE:
             return Response({"detail": "This case is already inactive."},
                             status=status.HTTP_400_BAD_REQUEST)
-        reason = request.data.get("reason_category", "")
-        note = (request.data.get("note") or "").strip()
         # The ISA's list, or the psychologist's - and a psychologist's reason
         # only when the record bears it out (children/termination.py).
-        refused = termination.refusal(role_of(request), child, reason)
-        if refused:
-            return Response({"reason_category": refused},
-                            status=status.HTTP_400_BAD_REQUEST)
-        if not note:
-            return Response({"note": "A reason note is required to terminate a case."},
-                            status=status.HTTP_400_BAD_REQUEST)
+        cleaned, errors = termination.check_closure(role_of(request), child, request.data)
+        if errors:
+            return Response(errors, status=status.HTTP_400_BAD_REQUEST)
         record = TerminationRecord.objects.create(
             child=child, terminated_by=request.user,
-            reason_category=reason, note=note)
+            reason_category=cleaned["reasons"][0], reasons=cleaned["reasons"],
+            referral_where=cleaned["referral_where"], referral_who=cleaned["referral_who"],
+            referral_when=cleaned["referral_when"], note=cleaned["note"])
         child.status = Child.INACTIVE
         child.case_status = Child.STAGE_TERMINATED
         child.save(update_fields=["status", "case_status", "updated_at"])
@@ -283,10 +279,16 @@ class ChildViewSet(viewsets.ModelViewSet):
         # The pre-assessment it followed reads "closed" (clinical/outcome.py).
         from clinical import outcome
         outcome.record_closed(child, request.user)
+        # The record's social worker is told when someone else closes it.
+        sw = child.social_worker
+        if sw is not None and sw.pk != request.user.pk and sw.status == sw.ACTIVE:
+            email_notifications.case_closed(child, sw, by=request.user, on=record.date)
         return Response({
             "status": "inactive",
             "termination": {
                 "date": record.date, "reason_category": record.reason_category,
+                "reasons": record.all_reasons, "referral_where": record.referral_where,
+                "referral_who": record.referral_who, "referral_when": record.referral_when,
                 "note": record.note,
             },
         }, status=status.HTTP_200_OK)

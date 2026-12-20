@@ -39,6 +39,7 @@ from accounts.models import EmailOptOut, Role
 from children import notifications
 from children.models import AssignmentRequest, Child
 from children.tests.payloads import complete, planted_text
+from children.tests.payloads import CLOSING
 
 User = get_user_model()
 
@@ -49,7 +50,7 @@ NOW = datetime(2026, 10, 21, 2, 0, tzinfo=dt_timezone.utc)
 PREFERENCES = "/api/auth/me/email-notifications/"
 KEYS = ["case_request", "request_withdrawn", "my_calendar",
         "case_accepted", "case_declined", "records_transferred",
-        "case_taken_over", "child_sessions"]
+        "case_taken_over", "case_closed", "child_sessions"]
 
 
 class MailBase(TestCase):
@@ -154,7 +155,7 @@ class CatalogueTest(SimpleTestCase):
             self.assertTrue(kind.description.strip(), kind.key)
 
     def test_the_psychologists_come_first_then_the_social_workers(self):
-        self.assertEqual([Role.PSYCHOLOGIST] * 3 + [Role.STAFF] * 5, [k.role for k in KINDS])
+        self.assertEqual([Role.PSYCHOLOGIST] * 3 + [Role.STAFF] * 6, [k.role for k in KINDS])
 
     def test_the_lookup_has_every_kind_once(self):
         self.assertEqual(KEYS, list(KIND))
@@ -1383,6 +1384,8 @@ class TriggersTest(MailBase):
         self._ask(self.psy2)
 
     def _the_only_mail_is_to_psy2(self, sent):
+        # Closing also tells the social worker (case_closed): not what this is about.
+        sent = [m for m in sent if m[0] != "case_closed"]
         self.assertEqual(["request_withdrawn"], self.kinds_to(sent, self.psy2))
         self.assertEqual(1, len(sent), [(k, p["to"][0]["email"]) for k, p in sent])
         self.assertEqual(f"Case {self._ref(self.child)} is no longer waiting for you",
@@ -1417,7 +1420,7 @@ class TriggersTest(MailBase):
             with self.outbox() as sent:
                 res = self._as(closer).post(
                     f"/api/children/{self.child.id}/terminate/",
-                    {"reason_category": reason, "note": "Done."}, format="json")
+                    {**CLOSING, "reason_category": reason, "note": "Done."}, format="json")
             self.assertEqual(200, res.status_code, res.data)
             payload = self._the_only_mail_is_to_psy2(sent)
             self.assertIn("was closed, so the request for you to take it is no longer open",

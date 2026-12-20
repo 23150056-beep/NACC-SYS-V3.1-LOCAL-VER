@@ -1594,6 +1594,24 @@ record bears it out:
   `caseData.js` keeps both lists (for the archive filter) pinned by a test.
 - Neither role can use the other's list. Past closures keep what they were
   written with, except a rename the owner chose to carry back (0033, above).
+- **Several reasons, and where the child goes** (owner, 20 Dec 2026).
+  The reason list is multi-select for both roles: `TerminationRecord.reasons`
+  (JSON list, children 0035) holds every pick, `reason_category` the FIRST
+  (archive filter, exports and old callers key off it). `termination.check_closure`
+  is the one validator the terminate endpoint uses: `reasons` (or a legacy single
+  `reason_category`), each through `refusal()`, so one unavailable pick refuses
+  the request; and Where / Who / When are required on every closure
+  (`referral_where`, `referral_who` 1-200 characters trimmed; `referral_when` a
+  date within 365 days of the agency's today). It answers 400 `{field: sentence}`
+  for every failing field at once. Serializers give `reasons` (falling back to
+  `[reason_category]`) and the three fields. The migration copies
+  `reason_category` into `reasons` for old rows. **The record's social worker
+  is emailed `case_closed` when someone else closes it** (active account only;
+  case reference, who closed it and the date - never reasons, summary, where,
+  who or any name); the bell's Archived line already reaches them as a Child line
+  of their own record. Demo data: `seed_demo_data` creates no closures;
+  `import_demo_data` fills reasons and where/who/when for fixture closures that
+  lack them (`children/demo_closures.py`, fictional offices only).
 - **Terminating ends with an end dialog** (`useNotice`, owner 30 Sep 2026):
   "Case terminated", reading back the child and case number, the reason, the
   closing summary and the date - it was a toast, gone before anyone read it.

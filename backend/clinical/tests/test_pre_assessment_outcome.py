@@ -7,6 +7,7 @@ from django.contrib.auth import get_user_model
 from clinical.models import PreAssessment
 from scheduling.models import Appointment
 from scheduling.tests.test_api import SchedulingBase, next_weekday
+from children.tests.payloads import CLOSING
 
 User = get_user_model()
 URL = "/api/appointments/series/"
@@ -101,7 +102,7 @@ class OutcomeTests(SchedulingBase):
         pending = self.pa(status="in_progress")
         self._auth("p@racco1.gov.ph")
         r = self.client.post(f"/api/children/{self.child.id}/terminate/", {
-            "reason_category": "Other", "note": "Done."}, format="json")
+            **CLOSING, "reason_category": "Other", "note": "Done."}, format="json")
         self.assertEqual(200, r.status_code, r.data)
         for pa in (old, new, pending):
             pa.refresh_from_db()
@@ -115,7 +116,7 @@ class OutcomeTests(SchedulingBase):
         pa = self.pa(outcome="follow_up")
         self._auth("p@racco1.gov.ph")
         self.client.post(f"/api/children/{self.child.id}/terminate/", {
-            "reason_category": "Other", "note": "Done."}, format="json")
+            **CLOSING, "reason_category": "Other", "note": "Done."}, format="json")
         pa.refresh_from_db()
         self.assertEqual("closed", pa.outcome)
 
@@ -123,7 +124,7 @@ class OutcomeTests(SchedulingBase):
         pa = self.pa()
         self._auth("p@racco1.gov.ph")
         self.client.post(f"/api/children/{self.child.id}/terminate/", {
-            "reason_category": "Other", "note": "Done."}, format="json")
+            **CLOSING, "reason_category": "Other", "note": "Done."}, format="json")
         self._auth("a@racco1.gov.ph")
         r = self.client.post(f"/api/children/{self.child.id}/reopen/")
         self.assertEqual(200, r.status_code, getattr(r, "data", None))
@@ -133,5 +134,5 @@ class OutcomeTests(SchedulingBase):
     def test_terminate_without_a_pre_assessment_still_works(self):
         self._auth("p@racco1.gov.ph")
         r = self.client.post(f"/api/children/{self.child.id}/terminate/", {
-            "reason_category": "Other", "note": "Done."}, format="json")
+            **CLOSING, "reason_category": "Other", "note": "Done."}, format="json")
         self.assertEqual(200, r.status_code)

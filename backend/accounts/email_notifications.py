@@ -95,6 +95,10 @@ KINDS = (
     Kind("case_taken_over", Role.STAFF, "My closed case is taken over",
          "When another social worker reopens one of your closed cases at "
          "intake and it moves to their records."),
+    Kind("case_closed", Role.STAFF, "Someone closes my case",
+         "When a psychologist or the ISA closes a case in your records. The "
+         "email gives the case reference, who closed it and the date; the "
+         "reasons and the closing summary are on the record."),
     Kind("child_sessions", Role.STAFF, "Sessions for my children",
          "When someone else books, moves or cancels a session for a child in "
          "your records. A psychologist's first session, booked as they accept "
@@ -1127,6 +1131,22 @@ def records_transferred(target, source, count, *, by):
     notify("records_transferred", target, subject=subject, heading=subject,
            paragraphs=[f"{who} moved {n} to you from {entered_name(source, 'a colleague')}."],
            button=("Open Records", "/children"), by=by)
+
+
+@_never_raises
+def case_closed(child, target, *, by, on):
+    """`by` closed `child`, a case in `target`'s records (children/views.py
+    terminate). Case reference, who and the date only: never the reasons, the
+    closing summary or where the child goes."""
+    if target is None or target.pk == by.pk:
+        return
+    ref, who = _ref(child), entered_name(by, "A colleague")
+    day = f"{on:%B} {on.day}, {on.year}"
+    subject = f"Case {ref} was closed by {who}"
+    notify("case_closed", target, subject=subject, heading=subject,
+           paragraphs=[f"{who} closed case {ref}, a case in your records, on {day}. "
+                       "The reasons and the closing summary are on the record."],
+           button=OPEN_NACC, by=by)
 
 
 @_never_raises
