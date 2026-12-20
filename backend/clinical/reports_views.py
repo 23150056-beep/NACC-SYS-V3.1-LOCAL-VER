@@ -283,7 +283,7 @@ def _summary_csv(data):
     for k, v in data["by_case_type"].items():
         w.writerow([k, v])
     w.writerow([])
-    w.writerow(["Psychologist", "Sessions"])
+    w.writerow(["Psychologist", "Pre-assessments"])
     for p in data["per_psychologist"]:
         w.writerow([p["name"], p["count"]])
     w.writerow([])

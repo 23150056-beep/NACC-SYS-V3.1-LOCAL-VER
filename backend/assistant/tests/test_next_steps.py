@@ -390,9 +390,19 @@ class OverARecordTest(FactsFixture):
         types = {g["type"] for g in res.data["care_gaps"]}
         self.assertIn("no_upcoming_appointment", self._on_the_dashboard())
         self.assertIn("no_upcoming_appointment", types)
-        # The gaps a fired step says are still dropped.
+        # These two are dropped by _SAID_IN_CASE_ROWS, not by a fired step.
         self.assertNotIn("no_psychologist", types)
         self.assertNotIn("no_case_referral", types)
+
+    def test_the_booking_gap_is_dropped_when_the_book_step_fires(self):
+        # A psychologist, a case referral and nothing booked: the book step
+        # fires, so it says the booking gap and the leftover list drops it.
+        self._referral()
+        res = self._facts(self.sw, None)
+        self.assertIn("book_session", [s["key"] for s in res.data["next_steps"]])
+        self.assertIn("no_upcoming_appointment", self._on_the_dashboard())
+        self.assertNotIn("no_upcoming_appointment",
+                         {g["type"] for g in res.data["care_gaps"]})
 
     # -- who gets them -------------------------------------------------------
 

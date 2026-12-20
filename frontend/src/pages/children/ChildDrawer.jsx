@@ -14,6 +14,7 @@ import { PURPOSE_LABEL, fmtDay, fmtTime, localDate } from './shared';
 import { clock, clockRange } from '../../utils/time';
 import { firstError } from '../../utils/errors';
 import { SESSION_MINUTES } from '../../utils/child';
+import { paRecordWord } from '../../utils/preAssessment';
 import { worksRecord } from '../../config/roles';
 import UserAvatar from '../../components/UserAvatar';
 import './drawer.css';
@@ -221,7 +222,7 @@ export default function ChildDrawer({ child, upcoming = [], canEdit, canTerminat
         ? `${child.health_condition}${child.health_condition === SPECIAL_NEEDS && child.special_needs ? `: ${child.special_needs}` : ''}` : '—'],
       ['Current Whereabouts', child.current_placement || '—'],
       ['Educational Placement', child.education_level || '—'],
-      ['Pre-Assessment', child.pre_assessment_status || '—', PRE_ASSESSMENT_HINT[child.pre_assessment_status]],
+      ['Pre-Assessment', paRecordWord(child) || '—', PRE_ASSESSMENT_HINT[child.pre_assessment_status]],
     ]],
     ['People', [
       // Who the child lives with now, and whether they get appointment texts
