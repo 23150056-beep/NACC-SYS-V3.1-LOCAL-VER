@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import api from '../../api/client';
+import { agencyParts } from '../../utils/time';
 
 const pad = (n) => String(n).padStart(2, '0');
 const monthKey = (y, m) => `${y}-${pad(m + 1)}`;
@@ -8,9 +9,9 @@ const monthKey = (y, m) => `${y}-${pad(m + 1)}`;
    neighbours that spill into the first and last rows. */
 export function monthsOnScreen(date) {
   // The server refuses a month already over, so it is not asked.
-  const now = new Date();
-  const thisMonth = monthKey(now.getFullYear(), now.getMonth());
-  const last = new Date(now.getFullYear(), now.getMonth() + 12, 1);
+  const now = agencyParts(new Date());
+  const thisMonth = monthKey(now.year, now.month - 1);
+  const last = new Date(now.year, now.month - 1 + 12, 1);
   const lastMonth = monthKey(last.getFullYear(), last.getMonth());
   const y = date.getFullYear();
   const m = date.getMonth();

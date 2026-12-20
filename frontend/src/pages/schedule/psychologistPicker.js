@@ -1,11 +1,8 @@
 import { useEffect, useState } from 'react';
 import api from '../../api/client';
+import { agencyToday } from '../../utils/time';
 
-const pad = (n) => String(n).padStart(2, '0');
-const localToday = () => {
-  const d = new Date();
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-};
+const localToday = agencyToday;
 
 /* Which psychologists the booking drawer may still offer for this child, length
    and day. The server answers with the booking rule itself, so a name it marks

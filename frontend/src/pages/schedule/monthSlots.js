@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { addMonths } from 'date-fns';
 import api from '../../api/client';
 import { firstError } from '../../utils/errors';
+import { agencyToday } from '../../utils/time';
 
 const pad = (n) => String(n).padStart(2, '0');
 // Local date, never toISOString(): that is UTC and gives yesterday east of Greenwich.
@@ -21,7 +22,8 @@ export const spokenDays = (weekdays) => {
 /* The server's window: this month up to twelve months ahead. */
 export function monthBounds(today) {
   // The server's date when it has told us (the agency's clock), else the browser's.
-  const now = today ? new Date(Number(today.slice(0, 4)), Number(today.slice(5, 7)) - 1, 1) : new Date();
+  const t = today || agencyToday();
+  const now = new Date(Number(t.slice(0, 4)), Number(t.slice(5, 7)) - 1, 1);
   return { first: monthOf(isoOf(now)), last: monthOf(isoOf(addMonths(now, 12))) };
 }
 
@@ -65,7 +67,7 @@ export function useMonthSlots({ psychologist, child, duration, exclude, date, op
         // A refused month carries the agency's date: re-aim at the month it
         // will take instead of showing an error for a clock disagreement.
         const today = err.response?.status === 400 && err.response.data?.today;
-        if (today && today.slice(0, 7) !== monthOf(serverToday || isoOf(new Date()))) {
+        if (today && today.slice(0, 7) !== monthOf(serverToday || agencyToday())) {
           setServerToday(today); setPicked(null); return;
         }
         setState({ key, data: null, error: firstError(err.response?.data, 'Could not load this month.') });

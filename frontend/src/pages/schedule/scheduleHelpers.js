@@ -1,4 +1,4 @@
-import { clockRange, weekdayDate } from '../../utils/time';
+import { agencyToday, agencyNowWall, clockRange, weekdayDate } from '../../utils/time';
 import { RECORDS_OWN_SESSION_OUTCOMES } from '../../config/roles';
 
 export const WEEKDAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
@@ -167,8 +167,9 @@ export function crowdedDays(blocks) {
 
 // Local date. toISOString() converts to UTC and hands back yesterday for
 // anybody east of Greenwich, which is all of the Philippines.
+// The day of a wall or day Date (its local fields), never toISOString().
 export const isoOf = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-export const todayIso = () => isoOf(new Date());
+export const todayIso = () => agencyToday();
 
 /* "Mondays", or "Sat, Oct 10, 2026" for a window on one date. The list used to
    add an "s" to whichever it had, and read "2026-10-10s". */
@@ -212,7 +213,7 @@ export const psychologistColor = (id) => PSYCHOLOGIST_PALETTE[Math.abs(Number(id
 
 // The seven days of the calendar's own week (Sunday first, as the Week view
 // draws it) holding `date`, as ISO days.
-export function weekDays(date = new Date()) {
+export function weekDays(date = agencyNowWall()) {
   const start = new Date(date.getFullYear(), date.getMonth(), date.getDate() - date.getDay());
   return Array.from({ length: 7 }, (_, i) => isoOf(new Date(start.getFullYear(), start.getMonth(), start.getDate() + i)));
 }

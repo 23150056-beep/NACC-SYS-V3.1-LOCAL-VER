@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { clock, weekdayDate } from '../../utils/time';
+import { agencyDay, clock, weekdayDate } from '../../utils/time';
 import { SESSION_MINUTES, lengthNote, scheduleName } from '../../utils/child';
 import { Button, Icon } from '../../ui';
 import { useToast } from '../../context/ToastContext';
@@ -67,7 +67,7 @@ export default function TodayTab({
   // Today's list has its own read; another day comes from the calendar's.
   const items = useMemo(() => sortByStart(
     filterAppointments(isToday ? todayAppointments : appointments, filters)
-      .filter((a) => isoOf(new Date(a.start)) === iso),
+      .filter((a) => agencyDay(a.start) === iso),
   ), [isToday, todayAppointments, appointments, filters, iso]);
   const away = useMemo(() => {
     const names = new Map();

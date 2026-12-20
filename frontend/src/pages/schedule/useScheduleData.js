@@ -4,6 +4,7 @@ import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
 import { useChildren } from '../../context/ChildrenContext';
 import { loadAll } from '../../utils/load';
+import { agencyNowWall } from '../../utils/time';
 import { isoOf, todayIso } from './scheduleHelpers';
 
 /* Everything the Calendar page reads from the server, and the one `load` that
@@ -23,7 +24,7 @@ export default function useScheduleData() {
   const children = useMemo(() => allChildren.filter((c) => c.status === 'active'), [allChildren]);
   const [psychologists, setPsychologists] = useState([]);
   const [leave, setLeave] = useState([]);          // declared absences
-  const [calDate, setCalDate] = useState(() => new Date());
+  const [calDate, setCalDate] = useState(() => agencyNowWall());
   const [calView, setCalView] = useState('month');
   const [firstLoaded, setFirstLoaded] = useState(false);
   // When everything was last read in full, for the toolbar's "Updated ...".

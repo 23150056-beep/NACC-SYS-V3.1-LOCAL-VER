@@ -4,7 +4,7 @@ import api from '../api/client';
 import { useToast } from '../context/ToastContext';
 import { useConfirm, confirmIsOpen } from '../context/ConfirmContext';
 import { SESSION_MINUTES, scheduleName } from '../utils/child';
-import { clockRange } from '../utils/time';
+import { agencyDay, clockRange, toWall } from '../utils/time';
 import { PAGE } from '../ui';
 import './schedule/panel.css';
 import { prefetchBriefs } from '../api/assistant';
@@ -228,8 +228,7 @@ export default function Schedule() {
   useEffect(() => {
     if (!wantAppt || !firstLoaded) return;
     const show = (a) => {
-      const at = new Date(a.start);
-      setCalDate(at);
+      setCalDate(toWall(a.start));
       setSel(a);
     };
     const found = appointments.find((a) => String(a.id) === wantAppt);
@@ -253,11 +252,9 @@ export default function Schedule() {
     // The API writes the start with the agency's own offset (+08:00), so its
     // first ten characters are the agency's day. Going through the browser's
     // Date read an early appointment as the previous day on any other clock.
-    const at = new Date(appt.start);
-    const pad = (n) => String(n).padStart(2, '0');
     const day = /^\d{4}-\d{2}-\d{2}/.test(appt.start || '')
       ? appt.start.slice(0, 10)
-      : `${at.getFullYear()}-${pad(at.getMonth() + 1)}-${pad(at.getDate())}`;
+      : agencyDay(appt.start);
     startBooking({
       id: appt.id,
       // Moving keeps the child, so it is shown the way the calendar shows it

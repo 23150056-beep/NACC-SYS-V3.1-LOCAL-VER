@@ -3384,6 +3384,13 @@ reads says "9:30 AM", never "09:30".
   `wallClock`, `fromWall`). `clock(Date)` reads an instant in the agency zone;
   a calendar wall Date uses `wallClock`. `npm run test:time` runs
   `scripts/agency-time.test.mjs` under five `TZ` values.
+  **The Schedule screen holds wall Dates** (20 Dec 2026): every Date the
+  calendar holds or is handed back (`calDate`, event start/end, a slot, a drop)
+  has local fields that read the agency's clock, built by `toWall` and sent back
+  by `fromWall` (a naive string the server reads in `TIME_ZONE`); `getNow` is
+  `agencyNowWall`. A drag in another zone used to move a session by the zone's
+  offset. Accepted: a wall time inside the browser's own DST gap shifts an hour
+  on the grid.
 - **The calendar's formats are pinned** (`CAL_FORMATS` in `Schedule.jsx`); the
   localizer's defaults ask the locale.
 - **Server prose goes through `config/clock.py`**: booking refusals, the

@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { addMonths, format } from 'date-fns';
 import { Alert, Button, Icon } from '../../ui';
 import { isoOf, monthOf } from './monthSlots';
+import { agencyToday } from '../../utils/time';
 
 /* The month a booking is chosen from.
 
@@ -69,7 +70,7 @@ function hoverText(date, day, today, blocked) {
 
 export default function BookingMonth({ month, first, last, onMonth, data, busy, error, onRetry, date, onPick }) {
   // The server's date when it has answered: the agency's clock, not the browser's.
-  const today = data?.today || isoOf(new Date());
+  const today = data?.today || agencyToday();
   const blocked = !!data?.blocked;
   const [y, m] = month.split('-').map(Number);
   const daysInMonth = new Date(y, m, 0).getDate();

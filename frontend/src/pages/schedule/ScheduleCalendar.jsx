@@ -7,23 +7,31 @@ import 'react-big-calendar/lib/css/react-big-calendar.css';
 import 'react-big-calendar/lib/addons/dragAndDrop/styles.css';
 import './calendarToolbar.css';
 import { Icon } from '../../ui';
-import { clock } from '../../utils/time';
+import { clock, wallClock, toWall, addWallMinutes, agencyDay, agencyNowWall } from '../../utils/time';
 import { SESSION_MINUTES, scheduleName, shortName } from '../../utils/child';
 import {
   AWAY_STRIPES, PURPOSES, STATUS_COLOR, STATUS_LABEL, daysOfLeave, filterAppointments, isoOf, psychologistColor, canDragReschedule,
 } from './scheduleHelpers';
 
+/* Wall-Date convention: every Date this calendar holds or is handed back is a
+   WALL Date, whose local fields (getHours, getDate...) read the agency's
+   clock (Asia/Manila), whatever zone the browser is in. toWall/addWallMinutes
+   build them from server instants; fromWall turns one back into the naive
+   string the server reads in its own zone. Residual risk, accepted: a wall
+   time that does not exist in the browser's zone (its DST gap, 1 hour a year)
+   is pushed forward an hour on the grid; sessions are 8 AM-5 PM so real data
+   never meets it. In a Manila browser the bridge is the identity. */
 const localizer = dateFnsLocalizer({ format, parse, startOfWeek, getDay, locales: { 'en-US': enUS } });
 // Every time the calendar draws, on the 12-hour clock. The localizer's own
 // defaults ask the locale ('p'), which is 12-hour in en-US only by luck.
 const CAL_FORMATS = {
-  timeGutterFormat: (d) => clock(d),
-  agendaTimeFormat: (d) => clock(d),
-  eventTimeRangeFormat: ({ start, end }) => `${clock(start)} – ${clock(end)}`,
-  eventTimeRangeStartFormat: ({ start }) => `${clock(start)} – `,
-  eventTimeRangeEndFormat: ({ end }) => ` – ${clock(end)}`,
-  selectRangeFormat: ({ start, end }) => `${clock(start)} – ${clock(end)}`,
-  agendaTimeRangeFormat: ({ start, end }) => `${clock(start)} – ${clock(end)}`,
+  timeGutterFormat: (d) => wallClock(d),
+  agendaTimeFormat: (d) => wallClock(d),
+  eventTimeRangeFormat: ({ start, end }) => `${wallClock(start)} – ${wallClock(end)}`,
+  eventTimeRangeStartFormat: ({ start }) => `${wallClock(start)} – `,
+  eventTimeRangeEndFormat: ({ end }) => ` – ${wallClock(end)}`,
+  selectRangeFormat: ({ start, end }) => `${wallClock(start)} – ${wallClock(end)}`,
+  agendaTimeRangeFormat: ({ start, end }) => `${wallClock(start)} – ${wallClock(end)}`,
 };
 
 const DnDCalendar = withDragAndDrop(Calendar);
@@ -55,7 +63,7 @@ function AgendaEvent({ event }) {
 function TimedEvent({ event }) {
   const a = event.resource;
   const purpose = PURPOSES.find((p) => p.v === a.purpose)?.label || a.purpose;
-  const first = `${clock(event.start)} ${scheduleName(a)}`;
+  const first = `${clock(a.start)} ${scheduleName(a)}`;
   return (
     <div title={`${first} · ${purpose}`} style={{ lineHeight: 1.2 }}>
       <div style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{first}</div>
@@ -127,14 +135,14 @@ export default function ScheduleCalendar({
   }, [awayByDay, shadeAway, shaded]);
   const allEvents = useMemo(() => filterAppointments(appointments, { calPsy, hiddenStatuses, onlyMine })
     .map((a) => {
-    const start = new Date(a.start);
+    const start = toWall(a.start);
     return {
       id: a.id,
       // A social worker sees names only for children they referred; others
       // read "C-0042 · Ref. E. Pascua" (utils/child.js scheduleName).
       title: `${scheduleName(a)} · ${PURPOSES.find((p) => p.v === a.purpose)?.label || a.purpose}`,
       start,
-      end: new Date(start.getTime() + (a.duration_minutes || SESSION_MINUTES) * 60000),
+      end: addWallMinutes(start, a.duration_minutes || SESSION_MINUTES),
       resource: a,
     };
   }), [appointments, calPsy, hiddenStatuses, onlyMine]);
@@ -145,7 +153,7 @@ export default function ScheduleCalendar({
   const byDay = useMemo(() => {
     const map = new Map();
     for (const e of allEvents) {
-      const k = isoOf(e.start);
+      const k = agencyDay(e.resource.start);
       if (!map.has(k)) map.set(k, []);
       map.get(k).push(e.resource);
     }
@@ -251,6 +259,7 @@ export default function ScheduleCalendar({
         <div style={{ height: 'max(520px, calc(100vh - 280px))' }}>
           <DnDCalendar
             localizer={localizer}
+            getNow={agencyNowWall}
             formats={CAL_FORMATS}
             events={events}
             startAccessor="start"

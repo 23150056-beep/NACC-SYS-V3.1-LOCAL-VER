@@ -3,11 +3,9 @@ import api from '../../api/client';
 import { useToast } from '../../context/ToastContext';
 import { useConfirm } from '../../context/ConfirmContext';
 import { firstError } from '../../utils/errors';
-import { clock, weekdayDate } from '../../utils/time';
+import { wallClock, fromWall, toWall, weekdayDate } from '../../utils/time';
 import { SESSION_MINUTES, scheduleName } from '../../utils/child';
 import { isoOf } from './scheduleHelpers';
-
-const pad = (n) => String(n).padStart(2, '0');
 
 /* Drag a session to a new time in Week or Day. A drop asks first, then sends
    the same PATCH the booking form's move sends (the new start and the
@@ -51,17 +49,17 @@ export default function useDragMove({ load, tellIfNoText }) {
   const onEventDrop = useCallback(async ({ event, start, isAllDay }) => {
     const a = event.resource;
     if (busy.current || isAllDay || !a) { release(); return; }
-    if (new Date(a.start).getTime() === start.getTime()) { busy.current = false; release(); return; }
+    if (toWall(a.start).getTime() === start.getTime()) { busy.current = false; release(); return; }
     busy.current = true;
     try {
       const ok = await confirm({
-        description: `Move ${scheduleName(a)} to ${weekdayDate(isoOf(start))}, ${clock(start)}?`,
+        description: `Move ${scheduleName(a)} to ${weekdayDate(isoOf(start))}, ${wallClock(start)}?`,
         confirmLabel: 'Yes, move it',
       });
       if (!ok) return;
       try {
         const answer = await api.patch(`/appointments/${a.id}/`, {
-          start: `${isoOf(start)}T${pad(start.getHours())}:${pad(start.getMinutes())}:00`,
+          start: fromWall(start),
           duration_minutes: a.duration_minutes || SESSION_MINUTES,
         });
         toast.success('Appointment moved');
