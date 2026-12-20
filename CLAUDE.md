@@ -2837,9 +2837,9 @@ and census stay underneath, as they were.
 - **Times**: queue rows and health lines ("Locked today at 3:37 PM", "newest file
   Sep 30 at 3:37 AM") are worded by the server in `TIME_ZONE`, as all server
   prose is (see "Times on screen"); the security log, "up since" and "Signed in
-  today" are formatted by the browser. In the Philippines they agree; a browser
-  in another zone shows the two sets in its own and the agency's clock. Left as
-  it is, because the agency works in one zone.
+  today" are formatted by the browser, but since 20 Dec 2026 through the
+  agency-zone helpers (`utils/agencyTime.js`), so the two sets agree in any
+  browser zone.
 - **The screen**: a queue's rows open in place under the ROW of tiles the tapped
   tile is in (two to a row on a narrow pane, so not always under the whole
   group), right after it in the tab order; Escape closes the list and returns
@@ -3391,6 +3391,16 @@ reads says "9:30 AM", never "09:30".
   `agencyNowWall`. A drag in another zone used to move a session by the zone's
   offset. Accepted: a wall time inside the browser's own DST gap shifts an hour
   on the grid.
+- **Guard and rule of thumb** (20 Dec 2026). Every date and time on screen is
+  the agency's (`utils/agencyTime.js`, `AGENCY_TIME_ZONE` pinned to
+  `settings.TIME_ZONE` by `config/tests/test_agency_time_zone.py`).
+  `clock(Date)` means an INSTANT; a calendar wall Date goes through
+  `wallClock`. The calendar holds wall Dates (`toWall` / `fromWall` /
+  `wallClock`, `getNow`); a day-only 'YYYY-MM-DD' string is a day, not an
+  instant. `npm run test:time` runs the helpers under five zones.
+  `scripts/check-local-time.mjs` (part of `npm run lint`) fails on
+  `.getHours(`, `.getMinutes(` or `toLocaleTimeString(` anywhere in `src`
+  except `agencyTime.js`; its ALLOWED list needs a reason per entry.
 - **The calendar's formats are pinned** (`CAL_FORMATS` in `Schedule.jsx`); the
   localizer's defaults ask the locale.
 - **Server prose goes through `config/clock.py`**: booking refusals, the
