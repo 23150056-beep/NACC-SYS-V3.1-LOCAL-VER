@@ -53,7 +53,7 @@ function fieldsOf(c) {
     { key: 'ref', text: fold(caseRef(c.id)), loose: true },
     { key: 'custodian', text: fold(c.custodian_name), reason: c.custodian_name && `Custodian: ${c.custodian_name}` },
     { key: 'place', text: fold(place), reason: place && `Lives in ${place}` },
-    { key: 'born', text: birthForms(c.birth_date), loose: true, reason: c.birth_date && `Born ${shortDate(`${c.birth_date}T00:00:00`)}` },
+    { key: 'born', text: birthForms(c.birth_date), loose: true, reason: c.birth_date && `Born ${shortDate(c.birth_date)}` },
     { key: 'case', text: fold([c.case_type, c.case_category, c.type_of_adoption].filter(Boolean).join(' ')), reason: [c.case_type, c.case_category].filter(Boolean).join(' · ') },
     { key: 'psych', text: fold(c.psychologist_name), reason: c.psychologist_name && `Psychologist: ${c.psychologist_name}` },
     { key: 'sw', text: fold(c.social_worker_name), reason: c.social_worker_name && `Social worker: ${c.social_worker_name}` },

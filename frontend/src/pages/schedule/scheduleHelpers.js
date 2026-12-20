@@ -165,8 +165,6 @@ export function crowdedDays(blocks) {
 }
 
 
-// Local date. toISOString() converts to UTC and hands back yesterday for
-// anybody east of Greenwich, which is all of the Philippines.
 // The day of a wall or day Date (its local fields), never toISOString().
 export const isoOf = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 export const todayIso = () => agencyToday();

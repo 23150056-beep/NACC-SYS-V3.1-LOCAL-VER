@@ -17,8 +17,6 @@ export function StatusChip({ child, size = 'sm' }) {
 // Re-exported, not redefined: the left rail and the header both label
 // appointments too, and neither should be importing out of a page.
 export { PURPOSE_LABEL } from '../../utils/child';
-// Local YYYY-MM-DD (never toISOString — it shifts the date in UTC+8 evenings).
-export const localDate = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 export const fmtTime = (iso) => clock(iso);
 export const fmtDay = (iso) => agencyDateText(iso, { weekday: 'short', month: 'short', day: 'numeric' }, []);
 

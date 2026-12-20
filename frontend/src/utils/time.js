@@ -12,7 +12,7 @@
  * stops being easier to read than the date itself.
  */
 
-import { agencyParts, agencyDay, agencyDateText, addDays } from './agencyTime.js';
+import { agencyParts, agencyDay, agencyDateText, agencyWallMinutes, addDays } from './agencyTime.js';
 
 export * from './agencyTime.js';
 
@@ -98,7 +98,10 @@ export function weekdayDateTime(iso) {
 /** "just now" · "5 min ago" · "3 hr ago" · "2 d ago" · "12 Aug 2026". */
 export function timeAgo(iso) {
   if (!iso) return '—';
-  const secs = (Date.now() - new Date(iso).getTime()) / 1000;
+  const naive = typeof iso === 'string' && !/(Z|[+-]\d{2}:?\d{2})$/i.test(iso) && /T\d{2}:\d{2}/.test(iso);
+  const secs = naive
+    ? (agencyWallMinutes(new Date()) - agencyWallMinutes(iso)) * 60
+    : (Date.now() - new Date(iso).getTime()) / 1000;
   if (secs < 60) return 'just now';
   // Rounding alone produced "0 min ago" for anything under 30 seconds that
   // slipped past the check above (a clock skewed a little into the future).
@@ -174,6 +177,6 @@ export function isInNextSevenDays(day, now = new Date()) {
 }
 /* A scheduled session that is within the next 7 days and not yet over. */
 export function isUpcomingThisWeek(start, now = new Date()) {
-  const d = new Date(start);
-  return !Number.isNaN(d.getTime()) && d >= now && isInNextSevenDays(agencyDay(start), now);
+  const ahead = agencyWallMinutes(start) >= agencyWallMinutes(now);
+  return ahead && isInNextSevenDays(agencyDay(start), now);
 }

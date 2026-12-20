@@ -21,7 +21,7 @@ export const spokenDays = (weekdays) => {
 
 /* The server's window: this month up to twelve months ahead. */
 export function monthBounds(today) {
-  // The server's date when it has told us (the agency's clock), else the browser's.
+  // The server's date when it has told us (the agency's clock), else the agency's (agencyToday).
   const t = today || agencyToday();
   const now = new Date(Number(t.slice(0, 4)), Number(t.slice(5, 7)) - 1, 1);
   return { first: monthOf(isoOf(now)), last: monthOf(isoOf(addMonths(now, 12))) };

@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   clock, agencyDay, agencyToday, weekdayDate, toWall, fromWall, wallClock,
-  addWallMinutes, isInNextSevenDays, isUpcomingThisWeek, addDays, dayDiff,
+  addWallMinutes, agencyParts, shortDate, isInNextSevenDays, isUpcomingThisWeek, addDays, dayDiff,
 } from '../src/utils/time.js';
 
 const X = '2026-12-20T08:00:00+08:00';
@@ -53,4 +53,19 @@ test('day arithmetic', () => {
   assert.equal(addDays('2026-12-31', 1), '2027-01-01');
   assert.equal(dayDiff('2026-12-31', '2027-01-02'), 2);
   assert.equal(dayDiff('2027-01-02', '2026-12-31'), -2);
+});
+
+test('a naive date-time is agency wall time, in any browser zone', () => {
+  assert.equal(shortDate('2015-03-02T00:00:00'), shortDate('2015-03-02'));
+  const p = agencyParts('2026-12-21T08:30:00');
+  assert.equal(p.hour, 8);
+  assert.equal(p.minute, 30);
+  assert.equal(p.day, 21);
+  assert.equal(p.weekday, 1);
+  assert.equal(clock('2026-12-21T08:30:00'), '8:30 AM');
+  assert.equal(weekdayDate('2026-12-21T23:30:00'), 'Mon, Dec 21, 2026');
+  const q = agencyParts('2026-12-20T17:00:00Z');
+  assert.equal(q.day, 21);
+  assert.equal(q.hour, 1);
+  assert.equal(q.minute, 0);
 });

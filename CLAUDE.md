@@ -3391,17 +3391,12 @@ reads says "9:30 AM", never "09:30".
   `agencyNowWall`. A drag in another zone used to move a session by the zone's
   offset. Accepted: a wall time inside the browser's own DST gap shifts an hour
   on the grid.
-- **Guard and rule of thumb** (20 Dec 2026). Every date and time on screen is
-  the agency's (`utils/agencyTime.js`, `AGENCY_TIME_ZONE` pinned to
-  `settings.TIME_ZONE` by `config/tests/test_agency_time_zone.py`).
-  `clock(Date)` means an INSTANT; a calendar wall Date goes through
-  `wallClock`. The calendar holds wall Dates (`toWall` / `fromWall` /
-  `wallClock`, `getNow`); a day-only 'YYYY-MM-DD' string is a day, not an
-  instant. `npm run test:time` runs the helpers under five zones.
-  `scripts/check-local-time.mjs` (part of `npm run lint`) fails on
-  `.getHours(`, `.getMinutes(` or `toLocaleTimeString(` anywhere in `src`
-  except `agencyTime.js`; its ALLOWED list needs a reason per entry.
-- **The calendar's formats are pinned** (`CAL_FORMATS` in `Schedule.jsx`); the
+- **Guard** (20 Dec 2026). `scripts/check-local-time.mjs` (part of `npm run
+  lint`) fails on `.getHours(`, `.getMinutes(` or `toLocaleTimeString(`
+  anywhere in `src` except `agencyTime.js`; its ALLOWED list needs a reason
+  per entry. A naive 'YYYY-MM-DDTHH:MM' string is agency wall time in the
+  helpers, never the browser's.
+- **The calendar's formats are pinned** (`CAL_FORMATS` in `pages/schedule/ScheduleCalendar.jsx`); the
   localizer's defaults ask the locale.
 - **Server prose goes through `config/clock.py`**: booking refusals, the
   availability overlap, the assistant's schedule answers, Monitoring's next
@@ -3722,7 +3717,7 @@ that must be read: the end dialogs (`useNotice`) are.
 Both of these, every time:
 
 ```
-cd backend && .venv/Scripts/python.exe manage.py test --parallel 4   # 4,226 tests, ~30 s; DATABASE_URL unset
+cd backend && .venv/Scripts/python.exe manage.py test --parallel 4   # 4,229 tests, ~30 s; DATABASE_URL unset
 cd frontend && npm run lint && npm run build
 ```
 

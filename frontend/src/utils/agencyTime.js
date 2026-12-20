@@ -16,7 +16,14 @@
  * fields are the agency's wall clock, and fromWall() turns one back into the
  * naive 'YYYY-MM-DDTHH:MM:00' string the server reads in TIME_ZONE. Only
  * toWall, addWallMinutes, wallClock and fromWall (and agencyNowWall, through
- * toWall) call getHours/getDate and friends; nothing else should.
+ * toWall) read getHours/getMinutes of a Date; nothing else should, and
+ * scripts/check-local-time.mjs guards exactly that (getHours, getMinutes and
+ * toLocaleTimeString only). getDate/getDay elsewhere are fine on a Date built
+ * from a day or a wall Date, never on an instant.
+ *
+ * A NAIVE 'YYYY-MM-DDTHH:MM[:SS]' string (no Z, no offset) is agency wall
+ * time, the way the server reads it in TIME_ZONE; every helper here takes its
+ * parts from the string and never lets the browser's zone read it.
  *
  * Accepted residual: a wall time that does not exist in the BROWSER's zone (the
  * one-hour DST gap) is pushed forward an hour on the grid. Agency sessions are
@@ -27,6 +34,7 @@
 export const AGENCY_TIME_ZONE = 'Asia/Manila';
 
 const DAY_ONLY = /^(\d{4})-(\d{2})-(\d{2})$/;
+const NAIVE = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2})(?:\.\d+)?)?$/;
 const WEEKDAYS = { Sun: 0, Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6 };
 
 let partsFormat = null;
@@ -40,9 +48,17 @@ function toDate(value) {
 
 /** {year, month (1-12), day, hour (0-23), minute, weekday (0 = Sunday)} in the
  *  agency zone, or null when unreadable. A 'YYYY-MM-DD' string is a DAY, not an
- *  instant: its parts come from the string, hour 0. A Date is an instant. */
+ *  instant: its parts come from the string, hour 0. A NAIVE date-time string
+ *  (no Z, no offset) is agency WALL time, as the server reads it: parts come
+ *  from the string too. A string with Z or an offset, or a Date, is an instant
+ *  and is read in the agency zone. */
 export function agencyParts(value) {
   if (typeof value === 'string') {
+    const n = NAIVE.exec(value);
+    if (n) {
+      const [year, month, day, hour, minute] = [1, 2, 3, 4, 5].map((i) => Number(n[i]));
+      return { year, month, day, hour, minute, weekday: new Date(Date.UTC(year, month - 1, day)).getUTCDay() };
+    }
     const m = DAY_ONLY.exec(value);
     if (m) {
       const [year, month, day] = [Number(m[1]), Number(m[2]), Number(m[3])];
@@ -88,6 +104,13 @@ export function agencyToday(now = new Date()) {
   return agencyDay(now);
 }
 
+/** Minutes since an epoch on the agency's wall clock: two of these compare and
+ *  subtract correctly whether each side was a naive string or an instant. */
+export function agencyWallMinutes(value) {
+  const p = agencyParts(value);
+  return p ? Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute) / 60000 : NaN;
+}
+
 /** Calendar arithmetic on 'YYYY-MM-DD' strings, through Date.UTC (no DST). */
 export function addDays(iso, n) {
   const m = DAY_ONLY.exec(iso);
@@ -107,14 +130,20 @@ export function dayDiff(aIso, bIso) {
 
 /** toLocaleDateString with the agency zone forced in. The caller's locale and
  *  options are kept, so the wording is unchanged and only the zone is fixed. A
- *  day-only string is formatted from noon UTC so the day never shifts. Empty
+ *  day-only string is formatted from noon UTC so the day never shifts, and a
+ *  naive date-time string from its own fields (agency wall time). Empty
  *  for an unreadable value. */
 export function agencyDateText(value, options = {}, locale = undefined) {
   let date;
   let zone = AGENCY_TIME_ZONE;
   const m = typeof value === 'string' ? DAY_ONLY.exec(value) : null;
+  const n = typeof value === 'string' ? NAIVE.exec(value) : null;
   if (m) {
     date = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]), 12));
+    zone = 'UTC';
+  } else if (n) {
+    // Wall time: format the string's own fields, so no zone can move them.
+    date = new Date(Date.UTC(Number(n[1]), Number(n[2]) - 1, Number(n[3]), Number(n[4]), Number(n[5])));
     zone = 'UTC';
   } else {
     date = toDate(value);
