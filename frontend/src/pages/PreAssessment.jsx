@@ -6,7 +6,7 @@ import { useConfirm, useNotice } from '../context/ConfirmContext';
 import { useAuth } from '../context/AuthContext';
 import { caseRef } from '../utils/child';
 import { Card, Button, Badge, Input, Select, FormField, FileUpload, Alert, EmptyState, Avatar, Icon, iconBtn, hoverLift, PAGE } from '../ui';
-import { PA_STATUSES, PA_STATUS_TONES, PA_ROW_COMPLETED } from '../config/caseData';
+import { PA_STATUSES, PA_STATUS_TONES, PA_ROW_COMPLETED, PA_STATUS_IN_PROGRESS, PA_STATUS_COMPLETED } from '../config/caseData';
 import { loadAll } from '../utils/load';
 import { useChildren } from '../context/ChildrenContext';
 import { printBlankForm } from '../utils/printForm';
@@ -15,7 +15,7 @@ import PdfFrame from '../components/PdfFrame';
 import TemplateUpload from '../components/TemplateUpload';
 import { pdfObjectUrl } from '../utils/pdf';
 import { useSingleFlight } from '../utils/singleFlight';
-import { stepKeyFor, stepIndexFor, paProgressLabel, paIsOpen, PA_DONE_INDEX, PA_STEPS, stepSummary, stepRailLine, stepEntry, formatDuration, shortMoment, formatStepMoment } from '../utils/preAssessment';
+import { stepKeyFor, stepIndexFor, paProgressLabel, paIsOpen, paNotFinished, PA_DONE_INDEX, PA_STEPS, stepSummary, stepRailLine, stepEntry, formatDuration, shortMoment, formatStepMoment } from '../utils/preAssessment';
 
 const STEPS = ['Child', 'Consent', 'Interview', 'Instruments', 'Problems', 'Review'];
 
@@ -413,13 +413,17 @@ export default function PreAssessment() {
       {step === 0 && (() => {
         // Categorized picker: chip filter + pipeline-order sort (earliest
         // stage first — the children with the most work left float to the top).
+        // A child with a live re-assessment reads Completed in the pipeline but
+        // is not finished, so it is grouped and badged with In Progress.
+        const groupOf = (c) => (c.pre_assessment_status === PA_STATUS_COMPLETED && paNotFinished(c)
+          ? PA_STATUS_IN_PROGRESS : c.pre_assessment_status);
         const counts = children.reduce((acc, c) => {
-          acc[c.pre_assessment_status] = (acc[c.pre_assessment_status] || 0) + 1;
+          acc[groupOf(c)] = (acc[groupOf(c)] || 0) + 1;
           return acc;
         }, {});
         const visible = children
-          .filter((c) => statusFilter === 'all' || c.pre_assessment_status === statusFilter)
-          .sort((a, b) => PA_STATUSES.indexOf(a.pre_assessment_status) - PA_STATUSES.indexOf(b.pre_assessment_status)
+          .filter((c) => statusFilter === 'all' || groupOf(c) === statusFilter)
+          .sort((a, b) => PA_STATUSES.indexOf(groupOf(a)) - PA_STATUSES.indexOf(groupOf(b))
             || a.fullname.localeCompare(b.fullname, undefined, { sensitivity: 'base' }));
         const chips = [{ key: 'all', label: 'All', count: children.length },
           ...PA_STATUSES.map((s) => ({ key: s, label: s, count: counts[s] || 0 }))];
@@ -455,7 +459,7 @@ export default function PreAssessment() {
                           <div style={{ fontWeight: 700, fontSize: 13.5, color: 'var(--text-strong)' }}>{c.fullname}</div>
                           <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>{c.case_type || 'No case type'} · Pre-assessment: {['started', 'in_progress'].includes(c.pre_assessment_progress?.state) ? paProgressLabel(c.pre_assessment_progress) : c.pre_assessment_status}</div>
                         </div>
-                        <Badge tone={PA_STATUS_TONES[c.pre_assessment_status] || 'neutral'} size="sm" dot>{c.pre_assessment_status}</Badge>
+                        <Badge tone={PA_STATUS_TONES[groupOf(c)] || 'neutral'} size="sm" dot>{groupOf(c)}</Badge>
                         <Icon name="chevron-right" size={16} style={{ color: 'var(--text-faint)' }} />
                       </button>
                     ))}

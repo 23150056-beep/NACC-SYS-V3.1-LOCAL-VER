@@ -2452,6 +2452,11 @@ button: "Pre-Assessment" with Not started / Started · Consent / In progress ·
   (the Agency Summary's `pending_pre_assessments` counted pre-assessment ROWS until 20 Dec 2026; it now counts ACTIVE children by the same rule, agency-wide, through `Child.pre_assessment_not_finished()` and `clinical.reports.count_pre_assessments_not_finished`, which the assistant's "pending pre-assessments" statistic also reads over the asker's own children and the carry-history rule, so the census, the Summary and the chatbot cannot drift). The team list
   and the Summary's table column say "pre-assessments": they count completed
   PreAssessment rows, not sessions.
+  **The wizard's child picker follows the same rule** (20 Dec 2026): a Completed
+  child with a live re-assessment is grouped, counted and badged "In Progress"
+  (`paNotFinished`), and the Agency Summary's "Pending pre-assessments" is
+  active children not finished, today, not bound to the date range. Selecting a
+  child and which children are listed are unchanged.
 
 ## The pre-assessment tracker: times on each step
 

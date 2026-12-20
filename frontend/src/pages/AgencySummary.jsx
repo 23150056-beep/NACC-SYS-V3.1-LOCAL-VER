@@ -224,7 +224,7 @@ export default function AgencySummary() {
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 12 }}>
         <StatCard label="Completed pre-assessments" value={d.total} tone="brand" icon={<Icon name="clipboard-check" size={18} />} hint="closed in this period" />
         <StatCard label="Children seen" value={d.children} tone="success" icon={<Icon name="users" size={18} />} hint="distinct children" />
-        <StatCard label="Pending pre-assessments" value={d.pending_pre_assessments} tone="amber" icon={<Icon name="hourglass" size={18} />} hint="still open at period end" />
+        <StatCard label="Pending pre-assessments" value={d.pending_pre_assessments} tone="amber" icon={<Icon name="hourglass" size={18} />} hint="active children, not finished yet" />
       </div>
 
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: 12 }}>
