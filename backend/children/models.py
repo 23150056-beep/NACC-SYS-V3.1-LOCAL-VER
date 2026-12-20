@@ -330,7 +330,8 @@ class Child(models.Model):
         """True when the pre-assessment is not finished: not started, in
         progress, or a Completed child with a live re-assessment open (the
         census's not_started + in_progress + reassessing). The same rule as
-        pre_assessment_progress()['state'] != 'completed'; the one place the
+        pre_assessment_progress()["state"] != "completed" (pinned by
+        NotFinishedRuleTest); the one place the
         Agency Summary, the assistant and the census read. Iterates .all() so
         a prefetch keeps list views flat."""
         pas = list(self.pre_assessments.all())

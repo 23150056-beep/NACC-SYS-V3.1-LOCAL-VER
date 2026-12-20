@@ -229,3 +229,35 @@ class QueryCountTest(_Base):
         self._add_child(2)
         self._add_child(3)
         self.assertLessEqual(self._count(), one)
+
+
+class NotFinishedRuleTest(_Base):
+    """Child.pre_assessment_not_finished() is the one rule the census, the
+    Agency Summary and the assistant read; it must equal progress() != done."""
+
+    def test_agrees_with_progress_state_in_every_shape(self):
+        shapes = {
+            "none": [],
+            "open_only": [dict(minutes=1, status="in_progress")],
+            "done_only": [dict(minutes=1, status="completed", completed_at=T0)],
+            "abandoned_open_before_done": [
+                dict(minutes=1, status="in_progress"),
+                dict(minutes=2, status="completed", completed_at=T0)],
+            "live_reassessment": [
+                dict(minutes=1, status="completed", completed_at=T0),
+                dict(minutes=2, status="in_progress")],
+            "pending_after_done": [
+                dict(minutes=1, status="completed", completed_at=T0),
+                dict(minutes=2, status="pending")],
+        }
+        for name, rows in shapes.items():
+            child = Child.objects.create(
+                fullname=f"Shape {name}", case_type="Foster Care",
+                assigned_psychologist=self.psy, social_worker=self.sw)
+            for kw in rows:
+                self._pa(child=child, **kw)
+            child = Child.objects.get(pk=child.pk)
+            with self.subTest(name):
+                self.assertEqual(
+                    child.pre_assessment_not_finished(),
+                    child.pre_assessment_progress()["state"] != "completed")

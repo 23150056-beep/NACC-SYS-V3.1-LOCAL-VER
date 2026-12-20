@@ -287,6 +287,28 @@ class ScreenParityTest(StatisticsBase):
                 self.stats(user, measure="pre_assessments")["total"])
 
 
+    def test_pending_pre_assessments_follow_carry_history_like_the_dashboard(self):
+        # Zita came to Pia with the earlier psychologist's history withheld.
+        # That colleague's completed pre-assessment is hidden from Pia, so for
+        # her Zita has none and is not finished. Counting the hidden row
+        # would call her finished and answer one short of the dashboard.
+        zita = Child.objects.create(
+            fullname="Zita Ramos", assigned_psychologist=self.psy,
+            case_type="Foster Care", case_status=Child.STAGE_PRE_ASSESSMENT,
+            assignee_sees_history=False)
+        PreAssessment.objects.create(child=zita, psychologist=self.other,
+                                     status=PreAssessment.COMPLETED)
+        census = self._screen(self.psy, "/api/reports/dashboard/")["census"]["by_pre_assessment"]
+        on_dashboard = (census["not_started"] + census["in_progress"]
+                        + census["reassessing"])
+        self.assertEqual(2, on_dashboard)       # Mario and Zita
+        self.assertEqual(on_dashboard,
+                         self.stats(self.psy, measure="pre_assessments")["total"])
+        # Had the hidden row been counted, Zita would be finished.
+        Child.objects.filter(pk=zita.pk).update(assignee_sees_history=True)
+        self.assertEqual(1, self.stats(self.psy, measure="pre_assessments")["total"])
+
+
 class ScreenLinkTest(StatisticsBase):
     def test_the_summary_is_linked_only_for_those_who_can_open_it(self):
         self.assertEqual("/reports/summary", self.stats(self.admin, by="age_band")["screen"]["path"])

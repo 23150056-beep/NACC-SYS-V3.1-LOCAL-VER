@@ -2443,13 +2443,22 @@ button: "Pre-Assessment" with Not started / Started · Consent / In progress ·
   the ISA sees too) and on the psychologist's rail tile. The SW's and ISA's
   rail tile and the team list still say "Pre-assessed" and count finished ones.
   All three read `preAssessmentCounts` in `utils/preAssessment.js`, never
-  their own arithmetic. One rule since 19 Dec 2026: "not finished" is `Child.pre_assessment_progress().state !== 'completed'`
+  their own arithmetic. One rule since 19 Dec 2026: "not finished" is
+  `Child.pre_assessment_progress().state !== 'completed'`
   (`paNotFinished(child)` in `utils/preAssessment.js`, read by the Records and
   Monitoring tiles; a Records row for a re-assessing psychologist's child shows
   Monitoring's label, `paRecordWord`, not "Completed"). The Dashboard card's
   three boxes and its "N open" all come from `preAssessmentCounts`; the
   dashboard's row counts `unassessed` and `pending_pre_assessments` are gone
-  (the Agency Summary's `pending_pre_assessments` counted pre-assessment ROWS until 20 Dec 2026; it now counts ACTIVE children by the same rule, agency-wide, through `Child.pre_assessment_not_finished()` and `clinical.reports.count_pre_assessments_not_finished`, which the assistant's "pending pre-assessments" statistic also reads over the asker's own children and the carry-history rule, so the census, the Summary and the chatbot cannot drift). The team list
+  (the Agency Summary's `pending_pre_assessments` counted pre-assessment ROWS
+  until 20 Dec 2026; it now counts ACTIVE children by the same rule,
+  agency-wide, through `Child.pre_assessment_not_finished()` and
+  `clinical.reports.count_pre_assessments_not_finished`, which the assistant's
+  "pending pre-assessments" statistic also reads over the asker's own children
+  and the carry-history rule. The census's `reassessing` bucket reads
+  `pre_assessment_not_finished()` too, and `NotFinishedRuleTest` pins it equal
+  to `pre_assessment_progress()["state"] != "completed"`, so the census, the
+  Summary and the chatbot cannot drift). The team list
   and the Summary's table column say "pre-assessments": they count completed
   PreAssessment rows, not sessions.
   **The wizard's child picker follows the same rule** (20 Dec 2026): a Completed
