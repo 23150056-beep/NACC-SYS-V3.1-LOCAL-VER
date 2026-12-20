@@ -1,7 +1,9 @@
 # Owner's suggestion checklist: what exists, what is missing, what to build first
 
-20 Dec 2026. An analysis only: nothing here is built yet. Every claim was
-checked against the code (file:line in the reader notes). Local copy only
+20 Dec 2026. Written as an analysis; everything in it has since been built
+the same day - see section 8 for what was built, how it was checked and what
+is still open. Every claim was checked against the code (file:line in the
+reader notes). Local copy only
 (SQLite, `run-local.bat`); Render, Neon, R2 untouched.
 
 ## 1. The checklist, grouped
@@ -285,3 +287,87 @@ when a psychologist was asked.
 3. **E** - Add Record end dialog; preferred first session on the request.
 4. **D** - report notice + upload preview + read receipt; no-show flag and notices.
 5. **C** - reopen own case only (after 7.1 Q1 and Q4); fix reopen's notice.
+
+## 8. What was built (20 Dec 2026)
+
+All five features, in the order of 7.3, each on branch
+`claude/jolly-cerf-43fohj` of `NACC-SYS-V3.1-LOCAL-VER` (the repository that
+deploys nothing live). Each was checked the same way before its commit: the
+full backend suite, `npm run lint` (0 errors) and `npm run build`, then a
+browser run as the roles involved against a throwaway seeded database. The
+rules themselves are written up in CLAUDE.md, under the section named for each.
+
+| Feature | Commit | Tests after | CLAUDE.md section |
+|---|---|---|---|
+| A - What next after a pre-assessment | `9e4870c` | 3,858 | "What next after a pre-assessment" |
+| B - Several closing reasons, where/who/when | `7a6965b` | 3,871 | "Closing a case: two reason lists" |
+| E - Add Record end dialog, preferred first session | `3793ddf` | 3,888 | "The record form", "Assigning a psychologist is asking" |
+| D - Notices about reports and sessions | `88923a8` | 3,927 | "Notices about reports and sessions" |
+| C - Reopening a case | `015bcfc` | 3,939 | "Reopening a case" |
+| Fix - preferred time in agency time | `70d5bab` | (frontend only) | - |
+
+### 8.1 What each checklist line became
+
+| Line | Built |
+|---|---|
+| 1. Staff choose a date from the psychologist's availability | The SW picks a **preferred first session** from the asked psychologist's month calendar when sending the request (E), and again when reopening (C). It books nothing; after accepting, the psychologist books it with one press, through the normal booking rule |
+| 2. Notify psychologist, custodian, staff about the schedule | Already existed for bookings. Added: the SW's **day-before email** of tomorrow's sessions in their own records (D) |
+| 3, 13. After "Mark as completed": terminate / not yet / follow-up | A **"What next for <name>?"** panel after completing: Schedule a follow-up, Close the case, or leave it ("Not sure yet? ... the case stays open"). The choice is recorded on the pre-assessment (`outcome`), set by the server only (A) |
+| 4, 11. Reopen; recommend another session; reopen for staff | A SW reopens their own closed case (the 30 Sep intake takeover kept); the psychologist who had the case is **asked again** (a normal request, ticked by default), with an optional suggested session; an end dialog recommends booking the next session once they accept. A psychologist cannot reopen and is told who can (C) |
+| 5. Notice when a report is uploaded | Email `report_filed` and a bell line to the child's SW, case reference only (D) |
+| 6. Automatic viewing as verification | The chosen file **opens in the upload form**; Upload stays blocked until "I opened this file and it is the right report for <child>" is ticked. Same for case referrals, Word files included for SWs. Each report says **"Seen by ..."** (D) |
+| 7. Termination: where / who / when, several reasons | Reasons are **multi-select** for both roles; Where / Who / When are **required on every closure**; the SW is emailed `case_closed` when someone else closes their case (B) |
+| 8. Add record pop-up | **"Record saved - C-xxxx"** end dialog with the request sent, the preferred time and the next steps; Open the record / Add another record / Done (E) |
+| 9. No-show alert | A session left "scheduled" 30 minutes after it ends is **flagged** (never marked) and the psychologist and SW are told (bell + email, only for sessions that ended within 48 hours). A no-show marked by someone else tells the SW by bell, email and text. Care gaps: "Session not marked", "Missed two sessions in a row" (D) |
+| 10, 12. Another session for continuity; button beside "Mark as completed" | **"Complete & schedule follow-up"** beside "Mark as completed"; follow-ups book **one session or a series** (2-12, every 1 or 2 weeks), each date checked by the booking rule and a date that cannot book skipped and shown; **"Book the next session"** on a completed session card (A) |
+
+### 8.2 How the open questions in 7.1 were settled
+
+The owner said "start feature C" with these defaults stated; none was
+contradicted.
+
+1. **Another SW's closed case at intake**: kept as the one exception (it
+   becomes the reopener's; the old SW is told).
+2. **Where / who / when**: required on **every** closure, as the owner's answer
+   5 said. Making them required for referrals only is a small change if wanted.
+3. **No-show, who is told**: the psychologist and the SW. Not the ISA; the
+   custodian keeps the existing same-day "missed" text.
+4. **Reopening own case**: the previous psychologist is asked again through a
+   request; nothing but acceptance gives the child back to them.
+5. **A series**: 2 to 12 sessions, every week or every two weeks.
+
+### 8.3 Found and fixed along the way
+
+- **The reopen notice went to nobody**: it was addressed to the psychologist
+  field just after it was cleared. Now the SW is told when someone else
+  reopens their case (C).
+- **A SW could not preview a Word referral** before uploading: the check that
+  shows the file refused Staff. They may now use it for their own children,
+  with the report-content check left off (D).
+- **Preferred times read in the computer's own zone**: a computer not on
+  Philippine time showed 8:30 AM as 12:30 AM, and booking it sent the wrong
+  hour. Now read and booked as Manila time everywhere; checked in a browser on
+  UTC, Manila and Los Angeles clocks, and the booked session landed at exactly
+  the requested time (`70d5bab`).
+
+### 8.4 Still open
+
+- **Nothing runs on a schedule on the local copy.** The unmarked-session check
+  runs at most once a minute when someone opens a page; the SW's day-before
+  email and the reminders run only when `manage.py send_session_reminders` is
+  run (the GitHub Actions job reaches the hosted demo only).
+- **No email has been seen in a real inbox.** Locally every email is a log line;
+  the new kinds (`case_closed`, `report_filed`, `session_unmarked`,
+  `child_session_unmarked`, `session_no_show`, `child_no_show`,
+  `sessions_tomorrow`, `case_reopened`) need a check with a Brevo key. The
+  gmail.com sender still fails DMARC (section 5).
+- **The SW's no-show text** (`no_show_sw`) has not reached a handset: the demo
+  SW has no verified number.
+- **"Seen by" in the reader's own view** leaves the reader out, so the SW who
+  just opened a report still reads "Not opened by anyone else yet" there; the
+  psychologist's list shows them. Fine as it is unless the owner says
+  otherwise.
+- **The shared confirm dialog** uses `disabled` rather than `aria-disabled`
+  while it works (existing, not changed here).
+- **Demo data**: `seed_demo_data` creates no closures, so the archive and
+  reopen screens need a case closed by hand to try them locally.
