@@ -305,6 +305,8 @@ rules themselves are written up in CLAUDE.md, under the section named for each.
 | D - Notices about reports and sessions | `88923a8` | 3,927 | "Notices about reports and sessions" |
 | C - Reopening a case | `015bcfc` | 3,939 | "Reopening a case" |
 | Fix - preferred time in agency time | `70d5bab` | (frontend only) | - |
+| Demo data - four seeded closures | `8997392` | 3,946 | "Closing a case: two reason lists" |
+| Fix - seeded closure dates and closers | `8ce9909` | 3,949 | - |
 
 ### 8.1 What each checklist line became
 
@@ -349,6 +351,17 @@ contradicted.
   hour. Now read and booked as Manila time everywhere; checked in a browser on
   UTC, Manila and Los Angeles clocks, and the booked session landed at exactly
   the requested time (`70d5bab`).
+- **Seeded closures did not add up** (`8ce9909`). Both psychologist closures
+  went to Marivic Bulan; the referral files read the day the seeder ran, so a
+  closed case's referral was filed after it closed; and closures were
+  back-dated a fixed 10-55 days, so a case could be closed before sessions and
+  notes it held, or before its own intake. Now the second psychologist closure
+  goes to a different psychologist (Anabelle Suguitan on a fresh seed),
+  seeded referrals are dated the day after intake, and each closure falls 1-7
+  days after the child's latest session, remark, self-report, pre-assessment
+  or referral, never later than today. Reports and treatment plans do not
+  count: their dates are the seeder's run time. Tests in
+  `children/tests/test_demo_closures.py` hold all three.
 
 ### 8.4 Still open
 
@@ -370,5 +383,6 @@ contradicted.
 - **The shared confirm dialog** uses `disabled` rather than `aria-disabled`
   while it works (existing, not changed here).
 - **Demo data**: `seed_demo_data` now closes four steady-cohort cases through
-  `termination.close` (two by psychologists, two by the ISA, both social workers
-  holding one), so the archive and reopen screens can be tried straight away.
+  `termination.close` (two by two different psychologists, two by the ISA,
+  each social worker holding at least one, each dated after the child's own
+  history), so the archive and reopen screens can be tried straight away.
