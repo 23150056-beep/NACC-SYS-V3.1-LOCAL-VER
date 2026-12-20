@@ -11,6 +11,7 @@ import { useOpenFromLink } from '../utils/links';
 import ReportViewer from '../components/ReportViewer';
 import { reportTypeLabel } from '../config/caseData';
 import ReportCheckNote from '../components/ReportCheckNote';
+import ReportSeenBy from '../components/ReportSeenBy';
 import UploadDrawer from '../components/UploadDrawer';
 import { hasCheckNote } from '../utils/reportCheck';
 import { loadAll } from '../utils/load';
@@ -207,6 +208,7 @@ export default function Report() {
               >
                 <Icon name="download" size={16} />
               </button>
+              <div style={{ flexBasis: '100%', paddingLeft: 48 }}><ReportSeenBy report={f} /></div>
               {hasCheckNote(f) && (
                 <div style={{ flexBasis: '100%', paddingLeft: 48 }}>
                   <ReportCheckNote report={f} canReview={isPsych || role === 'Administrator'} onReviewed={load} />

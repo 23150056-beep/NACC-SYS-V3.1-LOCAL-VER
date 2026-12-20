@@ -162,6 +162,14 @@ function daysOfLeave(l) {
    people booking, before they try, that a day is closed. */
 const AWAY_STRIPES = 'repeating-linear-gradient(135deg, var(--amber-50), var(--amber-50) 7px, var(--amber-100) 7px, var(--amber-100) 14px)';
 
+// The server's rule (scheduling/unmarked.py): scheduled, and 30 minutes past its end.
+const UNMARKED_GRACE_MIN = 30;
+function isUnmarked(a, now = new Date()) {
+  if (!a || a.status !== 'scheduled') return false;
+  const end = new Date(a.start).getTime() + (a.duration_minutes || 60) * 60000;
+  return end + UNMARKED_GRACE_MIN * 60000 <= now.getTime();
+}
+
 const STATUS_COLOR = { scheduled: 'var(--blue-600)', completed: 'var(--success-600)', no_show: 'var(--amber-500)', cancelled: 'var(--text-faint)' };
 
 export default function Schedule() {
@@ -408,7 +416,7 @@ export default function Schedule() {
       id: a.id,
       // A social worker sees names only for children they referred; others
       // read "C-0042 · Ref. E. Pascua" (utils/child.js scheduleName).
-      title: `${scheduleName(a)} · ${PURPOSES.find((p) => p.v === a.purpose)?.label || a.purpose}`,
+      title: `${isUnmarked(a) ? 'Needs marking · ' : ''}${scheduleName(a)} · ${PURPOSES.find((p) => p.v === a.purpose)?.label || a.purpose}`,
       start,
       end: new Date(start.getTime() + (a.duration_minutes || 60) * 60000),
       resource: a,
@@ -425,6 +433,9 @@ export default function Schedule() {
          somebody needs to read. The strike-through already says cancelled,
          and the faint background is quiet enough on its own at 5.2:1. */
       textDecoration: event.resource.status === 'cancelled' ? 'line-through' : 'none',
+      // A past session nobody marked: amber outline, so it reads as unfinished.
+      ...(isUnmarked(event.resource)
+        ? { outline: '2px solid var(--amber-500)', outlineOffset: 1 } : {}),
     },
   }), []);
 
@@ -1459,6 +1470,8 @@ export default function Schedule() {
         const started = new Date(sel.start) <= new Date();
         const outcomeTitle = started ? undefined : 'This session has not happened yet.';
         const scheduled = sel.status === 'scheduled';
+        const unmarked = isUnmarked(sel);
+        const canMark = (isPsych || role === 'Administrator') && !sel.name_hidden;
         return (
           <Modal
             onClose={() => setSel(null)} width={420}
@@ -1504,6 +1517,13 @@ export default function Schedule() {
               {PURPOSES.find((p) => p.v === sel.purpose)?.label || sel.purpose} with {sel.psychologist_name || '—'}
               {sel.notes ? ` · ${sel.notes}` : ''}
             </div>
+            {unmarked && !sel.name_hidden && (
+              <div role="status" style={{ fontSize: 13, color: 'var(--amber-700, #92400e)', background: 'var(--amber-50, #fffbeb)', border: '1px solid var(--amber-500)', borderRadius: 8, padding: '8px 10px' }}>
+                {canMark
+                  ? 'This session is not marked. Was it held?'
+                  : `Not marked yet by ${sel.psychologist_name || 'the psychologist'}.`}
+              </div>
+            )}
             {/* Another social worker's child: seen, not handled - the server
                 refuses a move or a cancel from anyone but the child's own SW or
                 the ISA (scheduling/views.py). */}

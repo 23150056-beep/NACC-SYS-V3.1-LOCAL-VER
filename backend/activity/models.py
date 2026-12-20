@@ -24,6 +24,11 @@ class ActivityLog(models.Model):
     # the whole sentence: "Moved C-0042 · Ana Cruz from R. Santos to E. Pascua"
     # for a record, "Moved 9 records from R. Santos to E. Pascua" for a worker.
     TRANSFERRED = "transferred"
+    # A session nobody marked, or a no-show somebody else marked, told to the
+    # people on the case (scheduling/unmarked.py, scheduling/views.py). Entity
+    # type "Appointment"; the id is the appointment's. The label is the whole
+    # sentence, with a case reference and never a name.
+    FLAGGED = "flagged"
     ACTION_CHOICES = [
         (CREATED, "Created"), (UPDATED, "Updated"),
         (ARCHIVED, "Archived"), (LOGIN, "Login"),
@@ -33,6 +38,7 @@ class ActivityLog(models.Model):
         (REMOVED, "Removed"),
         (EXPORTED, "Exported"),
         (TRANSFERRED, "Transferred"),
+        (FLAGGED, "Flagged"),
     ]
 
     RECORD, USER, SECURITY = "record", "user", "security"

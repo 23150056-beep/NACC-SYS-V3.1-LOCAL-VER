@@ -30,6 +30,9 @@ export const ACTION_META = {
   // Records moved from one social worker to another by the ISA (backend
   // children/transfer.py): who held them, who holds them now.
   transferred: { icon: 'arrow-right-left', color: 'var(--blue-700)', bg: 'var(--blue-50)' },
+  // A session nobody marked, or a no-show (backend scheduling/unmarked.py):
+  // the label is the whole sentence.
+  flagged: { icon: 'alert-triangle', color: 'var(--amber-700)', bg: 'var(--amber-50)' },
 };
 
 // Worded so they read right to the psychologist asked, to the social worker
@@ -61,6 +64,11 @@ export function eventText(e) {
   // sentence the feeds carry for a move (the line for each record is the audit
   // trail and is left out of them, backend activity/views.py).
   if (e.action === 'transferred') return e.entity_label || 'Moved records';
+  if (e.action === 'flagged') return e.entity_label || 'A session needs attention';
+  // The social worker's line for a filed report: the label is the child.
+  if (e.entity_type === 'PsychologicalReport' && e.action === 'created') {
+    return `A psychological report was filed for ${e.entity_label || 'a child'}`;
+  }
   if (e.entity_type === 'CaseStudy') {
     return `${CASE_STUDY_TEXT[e.action] || 'Edited the case study for'} ${e.entity_label || 'a child'}`;
   }
@@ -87,6 +95,8 @@ export function eventDestination(e, role) {
   if (type === 'child') return e.entity_id ? `/report/child/${e.entity_id}` : '/children';
   // The id is the child's; the page opens on its Case study tab.
   if (type === 'casestudy') return e.entity_id ? `/report/child/${e.entity_id}?tab=casestudy` : '/children';
+  // The id is the report's, not the child's: Results & Reports lists it.
+  if (type === 'psychologicalreport') return '/reports';
   if (type === 'guardian') return '/children';
   if (type === 'appointment' || type === 'availabilityblock') return '/schedule';
   if (['instrumentcatalog', 'instrument', 'agencyformtemplate', 'questionnaire'].includes(type)) return '/instruments';

@@ -1733,6 +1733,79 @@ own records only) book follow-ups.
   or to close the case; and "Book the next session" offered after a Session or
   Follow-up is marked completed on the calendar.
 
+## Notices about reports and sessions
+
+Owner's decisions, 20 Dec 2026. Reports half (backend):
+
+- **`report_filed` email** (Staff kind, `accounts/email_notifications.py`,
+  catalogue entry before `child_sessions`): sent from
+  `PsychologicalReportViewSet.perform_create` to the child's social worker when
+  active and not the uploader. Case reference, who filed it and when only - no
+  file name, findings or child name. Button is `OPEN_NACC` with `for=`.
+  Alongside it a second `ActivityLog` line (Created, `PsychologicalReport`)
+  is addressed to the SW, because a Staff feed shows only Child, Assignment and
+  CaseStudy lines of their records plus lines addressed to them, so the
+  psychologist's own line never reached them.
+- **Read receipts**: `clinical.ReportView` (clinical 0015), one row per
+  (report, user), written by `_record_view` when a user successfully fetches
+  the report's `/download/` (not on a missing file) or `/text/`. One conditional
+  `UPDATE` with `F("views") + 1`, create only when no row; never raises. A user
+  who cannot see the report gets 404 before anything is written. The uploader's
+  opens are stored too. The report serializer's `seen_by` lists every OTHER
+  opener, first view first: `{user_id, name (entered_name), role ("SW", "ISA",
+  "Psychologist"), first_viewed_at, last_viewed_at}`; the viewset prefetches
+  `views__user__role`.
+- **Preview before filing**: `POST /report-files/check/` also returns
+  `preview_text` - the `## `-headed text of a `.docx`, cut to `PREVIEW_CHARS`
+  (20,000), empty for a PDF (the browser shows the chosen file) and for an
+  unreadable one. Nothing is stored.
+- Tests: `clinical/tests/test_report_notice_and_receipts.py`.
+
+Sessions half (backend, owner's decisions, 20 Dec 2026). **A session nobody
+marked is FLAGGED, never marked as a no-show**:
+
+- **Unmarked** is `status=scheduled` and start + `duration_minutes` + 30
+  minutes <= now (`scheduling/unmarked.py`, `GRACE`; `Appointment.unmarked_flagged_at`,
+  scheduling 0009, exposed read-only by `AppointmentSerializer`). The end is
+  worked out in Python from a start-only database filter: integer-times-duration
+  arithmetic is not portable to SQLite.
+- **`flag_unmarked_sessions()`** claims each unflagged session with a conditional
+  UPDATE (so two sweeps tell nobody twice). Ones that ENDED within 48 hours
+  (`NOTIFY_WITHIN`) tell the psychologist and the child's social worker (bell line
+  with the new `ActivityLog.FLAGGED` action - activity 0011, choices only - whose
+  label is the whole sentence, "Session on Wed 21 Oct, 12:00 PM for case C-0042 is
+  not marked - was it held?" / "... is not marked yet"; plus the emails
+  `session_unmarked` for psychologists and `child_session_unmarked` for SWs, case
+  reference and times only). Older ones are flagged in bulk and nobody is told: the
+  demo data has months of past sessions. Runs from `email_notifications.maybe_sweep`
+  (the activity feed's once-a-minute hook), from `send_session_reminders` and from
+  `manage.py flag_unmarked_sessions [--dry-run]`. The ISA and the custodian are
+  not told.
+- **Care gaps** (`clinical/care_gaps.py`): `session_unmarked` for the psychologist
+  (`compute_alerts(..., sessions=True)`, which only `alerts_for` turns on for a
+  psychologist - the ISA reads the same function without it) and for the social
+  worker; one per child, the count and the oldest day. `repeated_no_show` (SW
+  only): the child's last two past non-cancelled sessions are both no-shows.
+  Both are "kept in the list" in `test_case_brief`'s decision test, not said in a
+  case row or a next step.
+- **A no-show marked by someone else** (`_set_status`, only on a change INTO
+  no-show): the SW gets a bell line (`FLAGGED`), the email `child_no_show` and the
+  text `no_show_sw` (new catalogue entry, one a day per appointment, to their own
+  verified number; case reference and time); the psychologist gets the email
+  `session_no_show` only when somebody else (the ISA) marked it. Nobody is told
+  of their own act.
+- **Social worker's day-before email** (`send_session_reminders`, kind
+  `sessions_tomorrow`): one email to each ACTIVE social worker listing tomorrow's
+  scheduled sessions for children in their own records, sorted by time (case
+  reference, time, psychologist's name, purpose). `scheduling.SwReminder`
+  (social worker, day, unique) is claimed before the email is built, so a second
+  run sends nothing; no sessions, no email and no claim. Psychologist reminders are
+  unchanged.
+- **Catalogue**: new psychologist kinds `session_unmarked`, `session_no_show`; new
+  Staff kinds `child_session_unmarked`, `child_no_show`, `sessions_tomorrow` (one
+  key serves one role, so each has its own). Opt-outs by key, as always.
+- Tests: `scheduling/tests/test_unmarked_sessions.py`.
+
 ## Interview templates by upload
 
 The Clinical interview step (pre-assessment step 3) has **Upload a template**:

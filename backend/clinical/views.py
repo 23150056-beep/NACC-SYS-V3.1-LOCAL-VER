@@ -20,7 +20,7 @@ from clinical.models import (
     InstrumentCatalog, AgencyFormTemplate, ConsentRecord,
     ClinicalInterviewRecord, ProblemEntry, PreAssessment,
     PsychologicalReport, RemarkNote, TreatmentPlan, ResultEntry, CaseReferral,
-    OpinionnaireInvite, SelfReportFlag,
+    OpinionnaireInvite, SelfReportFlag, ReportView,
 )
 # The extensions a consent scan may be, and the exact type each is served
 # as. Keyed off the stored name rather than anything the browser guesses.
@@ -46,6 +46,9 @@ from clinical.self_report_model_check import start_model_check
 from clinical.services import ensure_text, extract_text, readable
 
 logger = logging.getLogger(__name__)
+
+# How much of a Word file the upload check hands back for the form to show.
+PREVIEW_CHARS = 20000
 
 # The one answer to "may this record move to another child?" - no, for anyone:
 # the owner's decision, 24 Sep 2026. Shared by the clinical records and the
@@ -463,11 +466,43 @@ class ProblemEntryViewSet(_ChildScopedClinicalViewSet):
     hides_history = False
 
 
+def _record_view(report, user):
+    """Note that `user` opened `report` (file or text). One row per person;
+    a repeat moves the last time and the count with one UPDATE, so two opens at
+    once both count. Never raises: a receipt must not stop somebody reading."""
+    from django.db import IntegrityError
+    from django.db.models import F
+    try:
+        now = timezone.now()
+        rows = ReportView.objects.filter(report=report, user=user)
+        if rows.update(last_viewed_at=now, views=F("views") + 1):
+            return
+        try:
+            with transaction.atomic():
+                ReportView.objects.create(report=report, user=user,
+                                          first_viewed_at=now, last_viewed_at=now)
+        except IntegrityError:
+            rows.update(last_viewed_at=now, views=F("views") + 1)
+    except Exception:                                            # noqa: BLE001
+        logger.exception("Could not record that a report was opened")
+
+
 class PsychologicalReportViewSet(_ChildScopedClinicalViewSet):
     model = PsychologicalReport
     serializer_class = PsychologicalReportSerializer
     author_field = "author"
     parser_classes = [MultiPartParser, FormParser, JSONParser]
+
+    def get_permissions(self):
+        # `check` is also the Word preview for case referrals, which a social
+        # worker uploads, so Staff may POST to it (and only it). Everything
+        # else on this viewset keeps ProgressRecordAccess.
+        if getattr(self, "action", None) == "check":
+            return [IsAuthenticated()]
+        return super().get_permissions()
+
+    def get_queryset(self):
+        return super().get_queryset().prefetch_related("views__user__role")
 
     def _findings(self, text, child):
         """clinical.report_check against the children this caller can see -
@@ -488,6 +523,21 @@ class PsychologicalReportViewSet(_ChildScopedClinicalViewSet):
         log_activity(self.request.user, ActivityLog.CREATED, ActivityLog.RECORD,
                      entity_type="PsychologicalReport", entity_label=obj.child.fullname,
                      entity_id=obj.id, recipient=obj.child.assigned_psychologist)
+        self._tell_social_worker(obj)
+
+    def _tell_social_worker(self, obj):
+        """The child's social worker is told a report was filed: a bell line
+        addressed to them (their feed shows only Child, Assignment and
+        CaseStudy lines of their records, so the psychologist's line never
+        reaches it) and the `report_filed` email. Not for their own upload."""
+        from accounts import email_notifications
+        worker = obj.child.social_worker
+        if worker is None or not worker.is_active or worker.pk == self.request.user.pk:
+            return
+        log_activity(self.request.user, ActivityLog.CREATED, ActivityLog.RECORD,
+                     entity_type="PsychologicalReport", entity_label=obj.child.fullname,
+                     entity_id=obj.id, recipient=worker)
+        email_notifications.report_filed(obj, worker, by=self.request.user)
 
     @action(detail=False, methods=["post"])
     def check(self, request):
@@ -503,14 +553,25 @@ class PsychologicalReportViewSet(_ChildScopedClinicalViewSet):
                  .filter(pk=child_id).first() if str(child_id).isdigit() else None)
         if child is None:
             return Response({"child": "Choose a child."}, status=status.HTTP_400_BAD_REQUEST)
-        self._assert_can_write(child)
+        # A social worker reaches this only to preview a Word CASE REFERRAL
+        # (the upload drawer shares this endpoint). They may not write reports,
+        # so the write check is skipped; the child is already narrowed to their
+        # own records above, and the report check never runs for them.
+        is_staff = _role(request) == Role.STAFF
+        if not is_staff:
+            self._assert_can_write(child)
         upload = request.FILES.get("file")
         if upload is None:
             return Response({"file": "Choose a file."}, status=status.HTTP_400_BAD_REQUEST)
         self.get_serializer().validate_file(upload)
         text = extract_text(upload)
+        # The same words the /text/ endpoint gives for a Word file, so the form
+        # can show the file before it is filed. A PDF is shown by the browser
+        # from the chosen file, so it carries no text here.
+        preview = text[:PREVIEW_CHARS] if text and upload.name.lower().endswith(".docx") else ""
         return Response({"readable": bool(text),
-                         "findings": self._findings(text, child) if text else []})
+                         "findings": [] if is_staff or not text else self._findings(text, child),
+                         "preview_text": preview})
 
     @action(detail=True, methods=["post"], url_path="review-check")
     def review_check(self, request, pk=None):
@@ -524,16 +585,22 @@ class PsychologicalReportViewSet(_ChildScopedClinicalViewSet):
 
     @action(detail=True, methods=["get"])
     def download(self, request, pk=None):
-        return _serve_attachment(self.get_object())
+        obj = self.get_object()
+        response = _serve_attachment(obj)
+        if response.status_code == 200:
+            _record_view(obj, request.user)
+        return response
 
     @action(detail=True, methods=["get"])
     def text(self, request, pk=None):
         """The report's words, for reading it on screen without downloading
         the file (24 Sep 2026). Same object, same scope as `download`: whoever
         may fetch the file may read its text, nobody else. A Word 97-2003 file
-        cannot be read and says so; the screen then offers the download."""
+        cannot be read and says so; the screen then offers the download.
+        Opening it is recorded, as the download is."""
         obj = self.get_object()
         body = ensure_text(obj)
+        _record_view(obj, request.user)
         return Response({"filename": obj.original_filename, "text": body,
                          "readable": bool(body.strip())})
 

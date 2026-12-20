@@ -478,7 +478,8 @@ class CaseBriefFactsTest(FactsFixture):
         source = Path(care_gaps.__file__).read_text(encoding="utf-8")
         issued = set(re.findall(r'(?:_alert|add)\(\s*\w+,\s*"([a-z_]+)"', source))
         kept_in_the_list = {"pre_assessment_overdue", "report_missing",
-                            "follow_up_overdue"}
+                            "follow_up_overdue", "session_unmarked",
+                            "repeated_no_show"}
         decided = (brief_facts._SAID_IN_CASE_ROWS | brief_facts._SAID_ELSEWHERE
                    | brief_facts._SAID_IN_NEXT_STEPS | kept_in_the_list)
         self.assertEqual(issued, decided)

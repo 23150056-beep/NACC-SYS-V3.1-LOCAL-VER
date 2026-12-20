@@ -91,8 +91,9 @@ class AppointmentSerializer(serializers.ModelSerializer):
         fields = ["id", "child", "child_name", "case_ref", "referred_by_name", "name_hidden",
                   "psychologist", "psychologist_name",
                   "start", "duration_minutes", "purpose", "status",
-                  "pre_assessment", "notes", "booked_by", "booked_by_name", "created_at"]
-        read_only_fields = ["booked_by", "status"]
+                  "pre_assessment", "notes", "booked_by", "booked_by_name", "created_at",
+                  "unmarked_flagged_at"]
+        read_only_fields = ["booked_by", "status", "unmarked_flagged_at"]
         extra_kwargs = {"psychologist": {"required": False}}
 
     def _who(self, obj):

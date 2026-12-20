@@ -1,3 +1,4 @@
+import logging
 import re
 from datetime import date, timedelta
 
@@ -29,6 +30,8 @@ from scheduling.serializers import (
 )
 from scheduling.session_mail import BOOKED, CANCELLED, MOVED, session_changed
 
+
+logger = logging.getLogger(__name__)
 
 # How far ahead a month can be asked for: a year, this month included.
 MONTHS_AHEAD = 12
@@ -571,7 +574,28 @@ class AppointmentViewSet(viewsets.ModelViewSet):
             elif (new_status == Appointment.NO_SHOW
                   and timezone.localtime(obj.start).date() == timezone.localdate()):
                 self.custodian_text = notify_custodian(obj, "missed")
+        if new_status == Appointment.NO_SHOW and was != Appointment.NO_SHOW:
+            self._tell_social_worker_of_no_show(obj, request.user)
         return Response(AppointmentSerializer(obj, context={"request": request}).data)
+
+    def _tell_social_worker_of_no_show(self, obj, by):
+        """A no-show was marked by `by` (the psychologist or the ISA): the
+        child's social worker gets a bell line, an email and a text, and the
+        psychologist an email when somebody else marked it. Case reference and
+        time only. Never raises: the status is already saved."""
+        from accounts import email_notifications, sms_notifications
+        from scheduling.unmarked import _sentence
+        try:
+            worker = obj.child.social_worker
+            if worker is not None and worker.is_active and worker.pk != by.pk:
+                log_activity(by, ActivityLog.FLAGGED, ActivityLog.RECORD,
+                             entity_type="Appointment", entity_id=obj.id,
+                             entity_label=_sentence(obj, "was marked as a no-show"),
+                             recipient=worker)
+                sms_notifications.notify_no_show(obj, by)
+            email_notifications.session_no_show(obj, by=by)
+        except Exception:                                        # noqa: BLE001
+            logger.exception("Could not tell anyone about a no-show")
 
     @action(detail=True, methods=["post"])
     def complete(self, request, pk=None):

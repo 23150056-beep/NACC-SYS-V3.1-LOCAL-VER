@@ -185,6 +185,33 @@ def notify_session_booked(appointment, by):
         return False
 
 
+def notify_no_show(appointment, by):
+    """Text the child's social worker that a session was marked as a no-show
+    (owner, 20 Dec 2026). Only an active Staff account with a verified number,
+    never the person who marked it. Case reference and time only. Once per
+    appointment (the catalogue's limit). Never raises."""
+    from scheduling.visibility import case_ref
+    try:
+        worker = appointment.child.social_worker
+        if (worker is None or not worker.is_active
+                or (by is not None and worker.pk == by.pk)
+                or getattr(getattr(worker, "role", None), "role_name", None) != "Staff"):
+            return False
+        number = _deliverable(worker)
+        if not number:
+            return False
+        return queue_sms(
+            number,
+            sms_catalogue.render("no_show_sw",
+                                 case_ref=case_ref(appointment.child_id),
+                                 when=custodian_when(appointment.start)),
+            "no_show_sw", subject=f"appointment:{appointment.pk}",
+            requested_by=by)
+    except Exception:                                            # noqa: BLE001
+        logger.exception("Could not queue the no-show text")
+        return False
+
+
 # --------------------------------------------------------------------------
 # 3. Tomorrow's sessions
 # --------------------------------------------------------------------------

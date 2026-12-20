@@ -256,6 +256,26 @@ def case_referral_upload_path(instance, filename):
     return f"case-referrals/{uuid.uuid4().hex}.{ext}"
 
 
+class ReportView(models.Model):
+    """Who has opened a psychological report, and when (read receipt).
+
+    One row per (report, user), written when that user fetches the report's
+    file or its text. The uploader's own opens are kept too and shown apart.
+    Holds no text of the report."""
+    report = models.ForeignKey(PsychologicalReport, on_delete=models.CASCADE,
+                               related_name="views")
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE,
+                             related_name="report_views")
+    first_viewed_at = models.DateTimeField()
+    last_viewed_at = models.DateTimeField()
+    views = models.PositiveIntegerField(default=1)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["report", "user"],
+                                               name="uniq_report_view_per_user")]
+        ordering = ["first_viewed_at", "pk"]
+
+
 class CaseReferral(models.Model):
     """The social worker's official case referral document for a child.
     Uploaded by staff/admin, viewable by the assigned psychologist —

@@ -49,8 +49,10 @@ ORIGIN = "https://nacc.example.test"
 NOW = datetime(2026, 10, 21, 2, 0, tzinfo=dt_timezone.utc)
 PREFERENCES = "/api/auth/me/email-notifications/"
 KEYS = ["case_request", "request_withdrawn", "my_calendar",
+        "session_unmarked", "session_no_show",
         "case_accepted", "case_declined", "records_transferred",
-        "case_taken_over", "case_closed", "child_sessions"]
+        "case_taken_over", "case_closed", "report_filed", "child_sessions",
+        "child_session_unmarked", "child_no_show", "sessions_tomorrow"]
 
 
 class MailBase(TestCase):
@@ -155,7 +157,7 @@ class CatalogueTest(SimpleTestCase):
             self.assertTrue(kind.description.strip(), kind.key)
 
     def test_the_psychologists_come_first_then_the_social_workers(self):
-        self.assertEqual([Role.PSYCHOLOGIST] * 3 + [Role.STAFF] * 6, [k.role for k in KINDS])
+        self.assertEqual([Role.PSYCHOLOGIST] * 5 + [Role.STAFF] * 10, [k.role for k in KINDS])
 
     def test_the_lookup_has_every_kind_once(self):
         self.assertEqual(KEYS, list(KIND))
@@ -169,8 +171,8 @@ class CatalogueTest(SimpleTestCase):
 
 class KindsForTest(MailBase):
     def test_each_role_sees_only_its_own_in_catalogue_order(self):
-        self.assertEqual(KEYS[:3], [k.key for k in kinds_for(self.psy)])
-        self.assertEqual(KEYS[3:], [k.key for k in kinds_for(self.sw)])
+        self.assertEqual(KEYS[:5], [k.key for k in kinds_for(self.psy)])
+        self.assertEqual(KEYS[5:], [k.key for k in kinds_for(self.sw)])
 
     def test_the_isa_and_nobody_get_none(self):
         self.assertEqual([], kinds_for(self.admin))
@@ -1788,18 +1790,18 @@ class PreferencesApiTest(MailBase):
         self.assertEqual(200, res.status_code)
         self.assertEqual("psy@t.ph", res.data["address"])
         self.assertIs(False, res.data["sending"])
-        self.assertEqual(KEYS[:3], [k["key"] for k in res.data["kinds"]])
+        self.assertEqual(KEYS[:5], [k["key"] for k in res.data["kinds"]])
         first = res.data["kinds"][0]
         self.assertEqual({"key", "label", "description", "enabled"}, set(first))
         self.assertEqual(KIND["case_request"].label, first["label"])
         self.assertEqual(KIND["case_request"].description, first["description"])
-        self.assertEqual([True] * 3, [k["enabled"] for k in res.data["kinds"]])
+        self.assertEqual([True] * 5, [k["enabled"] for k in res.data["kinds"]])
 
     @override_settings(BREVO_API_KEY="test-key")
     def test_a_social_worker_sees_their_five_and_whether_a_service_is_set_up(self):
         res = self._as(self.sw).get(PREFERENCES)
         self.assertIs(True, res.data["sending"])
-        self.assertEqual(KEYS[3:], [k["key"] for k in res.data["kinds"]])
+        self.assertEqual(KEYS[5:], [k["key"] for k in res.data["kinds"]])
 
     def test_an_administrator_gets_none(self):
         res = self._as(self.admin).get(PREFERENCES)
@@ -1812,14 +1814,16 @@ class PreferencesApiTest(MailBase):
         EmailOptOut.objects.create(user=self.psy, kind="a_key_retired_long_ago")
         res = self._as(self.psy).get(PREFERENCES)
         self.assertEqual({"case_request": True, "request_withdrawn": True,
-                          "my_calendar": False}, self._kinds(res))
+                          "my_calendar": False, "session_unmarked": True,
+                          "session_no_show": True}, self._kinds(res))
 
     def test_put_persists_and_round_trips(self):
         client = self._as(self.psy)
         res = client.put(PREFERENCES, {"enabled": {"case_request": False}}, format="json")
         self.assertEqual(200, res.status_code, res.data)
         self.assertEqual({"case_request": False, "request_withdrawn": True,
-                          "my_calendar": True}, self._kinds(res))
+                          "my_calendar": True, "session_unmarked": True,
+                          "session_no_show": True}, self._kinds(res))
         self.assertEqual(["case_request"], list(
             EmailOptOut.objects.filter(user=self.psy).values_list("kind", flat=True)))
         self.assertEqual(self._kinds(res), self._kinds(client.get(PREFERENCES)))
@@ -1827,7 +1831,8 @@ class PreferencesApiTest(MailBase):
         res = client.put(PREFERENCES, {"enabled": {"case_request": True,
                                                    "my_calendar": False}}, format="json")
         self.assertEqual({"case_request": True, "request_withdrawn": True,
-                          "my_calendar": False}, self._kinds(res))
+                          "my_calendar": False, "session_unmarked": True,
+                          "session_no_show": True}, self._kinds(res))
         self.assertEqual(["my_calendar"], list(
             EmailOptOut.objects.filter(user=self.psy).values_list("kind", flat=True)))
 
