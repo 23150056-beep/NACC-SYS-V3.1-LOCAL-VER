@@ -25,6 +25,10 @@ from children.tests.payloads import planted_text
 MON_8AM = datetime(2026, 12, 14, 0, 0, tzinfo=dt_timezone.utc)
 MON_759 = datetime(2026, 12, 13, 23, 59, tzinfo=dt_timezone.utc)
 TUE_NOON = datetime(2026, 12, 15, 4, 0, tzinfo=dt_timezone.utc)
+# Wed 9:30 AM Manila: the clock every test here starts on, so none depends on
+# the weekday it happens to run (the weekly digest is silent on Sundays and
+# before Monday 8:00 AM).
+WED_930 = datetime(2026, 12, 16, 1, 30, tzinfo=dt_timezone.utc)
 SAT_NOON = datetime(2026, 12, 19, 4, 0, tzinfo=dt_timezone.utc)
 SUN_NOON = datetime(2026, 12, 20, 4, 0, tzinfo=dt_timezone.utc)
 NEXT_MON_9AM = datetime(2026, 12, 21, 1, 0, tzinfo=dt_timezone.utc)
@@ -35,6 +39,10 @@ REASON = "Quillon caseload is already full until March"
 class OfficerMailBase(MailBase):
     def setUp(self):
         super().setUp()
+        self.at(WED_930)
+        # The feed sweep is throttled through the cache, which outlives a test.
+        from django.core.cache import cache
+        cache.clear()
         role = Role.objects.get_or_create(role_name=Role.OFFICER)[0]
         self.officer = User.objects.create_user(
             email="officer@t.ph", username="officer", password="pass12345",
