@@ -14,6 +14,7 @@ import PdfFrame from '../components/PdfFrame';
 import TemplateUpload from '../components/TemplateUpload';
 import { pdfObjectUrl } from '../utils/pdf';
 import { useSingleFlight } from '../utils/singleFlight';
+import { useTerminateCase } from '../components/TerminateCase';
 import { stepKeyFor, stepIndexFor, paProgressLabel } from '../utils/preAssessment';
 
 const STEPS = ['Child', 'Consent', 'Interview', 'Instruments', 'Problems', 'Complete'];
@@ -259,7 +260,19 @@ export default function PreAssessment() {
     });
   };
 
-  const complete = async () => {
+  const followUpLink = (childId, paId) => `/schedule?book=1&child=${childId}&purpose=follow_up&pre_assessment=${paId}`;
+
+  const terminator = useTerminateCase({
+    onDone: async () => {
+      setChild((c) => (c ? { ...c, status: 'inactive' } : c));
+      try {
+        const { data } = await api.get(`/pre-assessments/${paRef.current.id}/`);
+        setPa(data);
+      } catch { /* the card still says the case is closed */ }
+    },
+  });
+
+  const complete = async (then = null) => {
     setError('');
     if (!(await confirm({
       description: `This completes ${child.fullname}'s pre-assessment. Its answers are then part of the record.`,
@@ -272,6 +285,7 @@ export default function PreAssessment() {
       setPa(data);
       toast.success('Pre-assessment completed');
       advanceTo(5);
+      if (then === 'follow_up') navigate(followUpLink(child.id, data.id));
     } catch (err) {
       setError(JSON.stringify(err.response?.data || 'Could not complete.'));
     }
@@ -495,7 +509,8 @@ export default function PreAssessment() {
           </FormField>
           <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10, marginTop: 14 }}>
             <Button variant="secondary" onClick={() => onceFinish(saveAndQuit)} disabled={finishing} iconLeft={<Icon name="save" size={16} />}>Not yet — save and quit for now</Button>
-            <Button variant="primary" onClick={() => onceFinish(complete)} disabled={finishing} iconLeft={<Icon name="check-circle-2" size={16} />}>Mark as completed</Button>
+            <Button variant="secondary" onClick={() => onceFinish(() => complete('follow_up'))} disabled={finishing} iconLeft={<Icon name="calendar-plus" size={16} />}>Complete &amp; schedule follow-up</Button>
+            <Button variant="primary" onClick={() => onceFinish(() => complete())} disabled={finishing} iconLeft={<Icon name="check-circle-2" size={16} />}>Mark as completed</Button>
           </div>
         </Card>
       )}
@@ -509,6 +524,22 @@ export default function PreAssessment() {
               {child?.fullname}&apos;s page now shows Pre-Assessment: Completed
               {(pa?.instrument_titles || []).length > 0 ? `, with ${pa.instrument_titles.join(', ')} as the instruments used` : ''}.
             </p>
+            {pa?.outcome_label && pa.outcome && (
+              <p style={{ margin: '0 0 16px' }}>
+                <Badge tone={pa.outcome === 'closed' ? 'neutral' : 'success'} size="md">{pa.outcome_label}</Badge>
+                {pa.outcome_by_name ? <span style={{ fontSize: 12.5, color: 'var(--text-muted)', marginLeft: 8 }}>by {pa.outcome_by_name}</span> : null}
+              </p>
+            )}
+            {pa?.outcome !== 'closed' && child?.status !== 'inactive' && (
+              <div role="group" aria-label={`What next for ${(child?.fullname || '').split(' ')[0]}`} style={{ border: '1px solid var(--border)', borderRadius: 'var(--radius-lg)', padding: '14px 16px', margin: '0 auto 20px', maxWidth: 520, textAlign: 'left' }}>
+                <div style={{ fontWeight: 800, fontSize: 14.5, color: 'var(--text-strong)', marginBottom: 10 }}>What next for {(child?.fullname || '').split(' ')[0]}?</div>
+                <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+                  <Button variant="primary" onClick={() => navigate(followUpLink(child.id, pa.id))} iconLeft={<Icon name="calendar-plus" size={16} />}>Schedule a follow-up</Button>
+                  <Button variant="secondary" onClick={() => terminator.start(child)} iconLeft={<Icon name="archive" size={16} />}>Close the case</Button>
+                </div>
+                <p style={{ fontSize: 12.5, color: 'var(--text-muted)', margin: '10px 0 0' }}>Not sure yet? You can leave it - the case stays open.</p>
+              </div>
+            )}
             <div style={{ display: 'flex', justifyContent: 'center', gap: 10 }}>
               <Button variant="secondary" onClick={reset}>Start another</Button>
               <Button variant="primary" onClick={() => navigate(`/report/child/${child.id}`)}>Open child report</Button>
@@ -517,6 +548,7 @@ export default function PreAssessment() {
         </Card>
       )}
 
+      {terminator.modal}
       {instForm && (
         <InstrumentFormDrawer form={instForm} setForm={setInstForm} error={instError} saving={savingInstrument} onSave={saveInstrument} onClose={() => setInstForm(null)} />
       )}

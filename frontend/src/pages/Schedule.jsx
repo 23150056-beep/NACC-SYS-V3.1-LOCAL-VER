@@ -6,7 +6,7 @@ import 'react-big-calendar/lib/css/react-big-calendar.css';
 import api from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
-import { useConfirm } from '../context/ConfirmContext';
+import { useConfirm, useNotice } from '../context/ConfirmContext';
 import { loadAll } from '../utils/load';
 import { clock, clockRange, exactDate } from '../utils/time';
 import { DURATIONS, scheduleName, shortName } from '../utils/child';
@@ -168,6 +168,7 @@ export default function Schedule() {
   const { user } = useAuth();
   const toast = useToast();
   const confirm = useConfirm();
+  const notice = useNotice();
   /* The server queues the custodian's text after answering, so "limit" in the
      answer is the only way to learn it was held back (a limit on texts: the
      detail is the server's sentence saying which): the SW is told to phone
@@ -189,6 +190,8 @@ export default function Schedule() {
   const [children, setChildren] = useState([]);
   const [psychologists, setPsychologists] = useState([]);
   const [booking, setBooking] = useState(null);
+  // The dates a repeating booking would take, as the server checked them.
+  const [series, setSeries] = useState(null);
   const [blockForm, setBlockForm] = useState(null);
   const [sel, setSel] = useState(null);
   const [error, setError] = useState('');
@@ -364,19 +367,38 @@ export default function Schedule() {
     /* eslint-disable-next-line */
   }, []);
 
-  const openBooking = (childId = '') => {
+  const openBooking = (childId = '', preset = {}) => {
     setError('');
+    setSeries(null);
     // No default day or time: the month is shown and somebody picks. A prefilled 09:00 was the reason everybody booked
     // 09:00 and the second one was refused.
     setBooking({
       child: childId ? String(childId) : '', psychologist: '',
       date: '', time: '', purpose: 'session', duration: 60, notes: '',
+      repeat: '0', count: 4,
+      ...preset,
     });
   };
   // `?book=1&child=12` — opening the drawer from a child's record should not
   // then ask which child. Both parameters are cleared afterwards so a refresh
   // does not reopen it.
-  useOpenFromLink('book', '1', (params) => openBooking(params?.get('child')), !!booking, ['child']);
+  // `purpose` and `pre_assessment` come from the pre-assessment's "schedule a
+  // follow-up", so the booking is tied to the assessment it follows.
+  useOpenFromLink('book', '1', (params) => {
+    const purpose = params?.get('purpose');
+    const paId = params?.get('pre_assessment');
+    openBooking(params?.get('child'), {
+      ...(PURPOSES.some((p) => p.v === purpose) ? { purpose } : {}),
+      ...(paId && /^\d+$/.test(paId) ? { pre_assessment: paId } : {}),
+    });
+  }, !!booking, ['child', 'purpose', 'pre_assessment']);
+
+  // Anything the dates were checked for changing makes the check stale.
+  const seriesKey = booking
+    ? [booking.child, booking.psychologist, booking.date, booking.time, booking.duration, booking.purpose, booking.repeat, booking.count].join('|')
+    : '';
+  useEffect(() => { setSeries(null); }, [seriesKey]);
+  const repeating = !!booking && !booking.id && booking.repeat && booking.repeat !== '0';
 
   const events = useMemo(() => appointments
     .filter((a) => !calPsy || String(a.psychologist) === String(calPsy))
@@ -462,6 +484,8 @@ export default function Schedule() {
       duration_minutes: booking.duration || 60,
       purpose: booking.purpose, notes: booking.notes || '',
     };
+    if (booking.pre_assessment && !booking.id) payload.pre_assessment = Number(booking.pre_assessment);
+    if (repeating) return bookSeries(payload);
     const who = booking.id ? booking.label
       : children.find((c) => String(c.id) === String(booking.child))?.fullname;
     if (!(await confirm({
@@ -491,6 +515,72 @@ export default function Schedule() {
       // Whatever was just refused must stop being offered.
       if ([400, 409].includes(err.response?.status)) month.refresh();
     }
+  };
+
+  /* A repeating booking: first the dates are checked one by one (dry run, the
+     same rule a single booking meets), then, once the person has read the list,
+     the ones that can be booked are. */
+  const bookSeries = async (payload) => {
+    const body = { ...payload, every_weeks: Number(booking.repeat), count: Number(booking.count) };
+    if (!series) {
+      try {
+        const { data } = await api.post('/appointments/series/', { ...body, dry_run: true });
+        setSeries(data.sessions || []);
+      } catch (err) {
+        setError(seriesRefusal(err.response?.data));
+        if ([400, 409].includes(err.response?.status)) month.refresh();
+      }
+      return;
+    }
+    const ok = series.filter((x) => x.ok);
+    const who = children.find((c) => String(c.id) === String(booking.child))?.fullname;
+    if (!(await confirm({
+      description: `This books ${ok.length} session${ok.length === 1 ? '' : 's'} for ${who || 'the child'}.`
+        + (ok.length < series.length ? ' The dates that cannot be booked are left out.' : ''),
+      confirmLabel: `Yes, book ${ok.length}`,
+      details: [['Child', who], ['Repeats', booking.repeat === '1' ? 'Every week' : 'Every 2 weeks'],
+        ['First', exactDate(ok[0]?.start)], ['Purpose', PURPOSES.find((p) => p.v === booking.purpose)?.label]],
+    }))) return;
+    try {
+      const { data } = await api.post('/appointments/series/', { ...body, dry_run: false });
+      tellIfNoText(data);
+      const booked = data.booked || [];
+      const skipped = data.skipped || [];
+      setBooking(null); setSel(null); setSeries(null); load();
+      await notice({
+        title: booked.length === 1 ? 'Session booked' : 'Sessions booked',
+        icon: 'calendar',
+        description: `${booked.length} session${booked.length === 1 ? '' : 's'} booked for ${who || 'the child'}`
+          + (skipped.length ? `; ${skipped.length} date${skipped.length === 1 ? ' was' : 's were'} left out.` : '.'),
+        details: [
+          ...booked.map((a, i) => [i === 0 ? 'Booked' : '', exactDate(a.start)]),
+          ...skipped.map((x, i) => [i === 0 ? 'Left out' : '', `${exactDate(x.start)} - ${(x.errors || []).join(' ')}`]),
+        ],
+      });
+    } catch (err) {
+      setError(seriesRefusal(err.response?.data));
+      if ([400, 409].includes(err.response?.status)) { month.refresh(); setSeries(null); }
+    }
+  };
+  const seriesRefusal = (data) => {
+    const dates = (data?.sessions || []).flatMap((x) => (x.errors || []).map((e) => `${exactDate(x.start)}: ${e}`));
+    return [firstError(data), ...dates].filter(Boolean).join(' ');
+  };
+
+  /* Continuity: the next session after one that has just been held. */
+  const openNextSession = (appt) => {
+    setError('');
+    setSel(null);
+    const next = new Date(appt.start);
+    next.setDate(next.getDate() + 7);
+    const pad = (n) => String(n).padStart(2, '0');
+    openBooking(String(appt.child), {
+      psychologist: String(appt.psychologist),
+      purpose: 'follow_up',
+      duration: appt.duration_minutes || 60,
+      date: `${next.getFullYear()}-${pad(next.getMonth() + 1)}-${pad(next.getDate())}`,
+      ...(appt.pre_assessment ? { pre_assessment: String(appt.pre_assessment) } : {}),
+    });
   };
 
   /* Reopen the booking drawer over an existing appointment. The day is kept
@@ -936,7 +1026,7 @@ export default function Schedule() {
               setBooking({
                 child: '', psychologist: '',
                 date: format(slot.start, 'yyyy-MM-dd'), time: '',
-                purpose: 'session', duration: 60, notes: '',
+                purpose: 'session', duration: 60, notes: '', repeat: '0', count: 4,
               });
             }}
             style={{ fontFamily: 'var(--font-sans)', fontSize: 13, height: '100%' }}
@@ -1125,7 +1215,8 @@ export default function Schedule() {
             // Says what is still missing rather than sitting there grey.
             <Button
               type="submit" variant="primary" fullWidth
-              disabled={saving || !booking.child || !booking.date || !booking.time || !dayInfo || (!isPsych && !booking.psychologist)}
+              disabled={saving || !booking.child || !booking.date || !booking.time || !dayInfo || (!isPsych && !booking.psychologist)
+                || (!!series && !series.some((x) => x.ok))}
               title={!booking.child ? 'Choose a child'
                 : (!isPsych && !booking.psychologist) ? 'Choose a psychologist'
                   : !booking.date ? 'Choose a day'
@@ -1133,7 +1224,9 @@ export default function Schedule() {
                       : !booking.time ? 'Choose a time' : booking.id ? 'Move it' : 'Book it'}
               iconLeft={<Icon name="calendar" size={16} />}
             >
-              {booking.time ? `${booking.id ? 'Move to' : 'Book'} ${clock(booking.time)}` : (booking.id ? 'Move' : 'Book')}
+              {repeating
+                ? (series ? `Book ${series.filter((x) => x.ok).length} session${series.filter((x) => x.ok).length === 1 ? '' : 's'}` : `Check ${booking.count} dates`)
+                : booking.time ? `${booking.id ? 'Move to' : 'Book'} ${clock(booking.time)}` : (booking.id ? 'Move' : 'Book')}
             </Button>
           )}
         >
@@ -1244,6 +1337,43 @@ export default function Schedule() {
               </Alert>
             )}
           </FormField>
+          {!booking.id && (
+            <>
+              <div style={{ display: 'grid', gridTemplateColumns: repeating ? '1fr 1fr' : '1fr', gap: 12 }}>
+                <FormField label="Repeat">
+                  <Select value={booking.repeat || '0'} onChange={(e) => setBooking({ ...booking, repeat: e.target.value })}>
+                    <option value="0">Does not repeat</option>
+                    <option value="1">Every week</option>
+                    <option value="2">Every 2 weeks</option>
+                  </Select>
+                </FormField>
+                {repeating && (
+                  <FormField label="Number of sessions">
+                    <Select value={booking.count} onChange={(e) => setBooking({ ...booking, count: Number(e.target.value) })}>
+                      {Array.from({ length: 11 }, (_, i) => i + 2).map((n) => <option key={n} value={n}>{n}</option>)}
+                    </Select>
+                  </FormField>
+                )}
+              </div>
+              {repeating && !series && (
+                <p style={{ fontSize: 12.5, color: 'var(--text-muted)', margin: 0 }}>
+                  Pick the first day and time above. Each date is then checked before anything is booked.
+                </p>
+              )}
+              {repeating && series && (
+                <div role="list" aria-label="The dates, as checked" style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                  {series.map((x) => (
+                    <div key={x.start} role="listitem" style={{ display: 'flex', gap: 10, justifyContent: 'space-between', alignItems: 'baseline', padding: '8px 10px', borderRadius: 'var(--radius-md)', border: '1px solid var(--border)', background: x.ok ? 'var(--surface)' : 'var(--amber-50)' }}>
+                      <span style={{ fontWeight: 700, fontSize: 13, color: 'var(--text-strong)' }}>{format(new Date(x.start), 'EEE, MMM d')} · {clock(x.start)}</span>
+                      <span style={{ fontSize: 12.5, textAlign: 'right', color: x.ok ? 'var(--success-600)' : 'var(--text-body)' }}>
+                        {x.ok ? 'Can be booked' : (x.errors || []).join(' ')}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </>
+          )}
           <FormField label="Notes">
             <Input value={booking.notes} onChange={(e) => setBooking({ ...booking, notes: e.target.value })} />
           </FormField>
@@ -1334,7 +1464,12 @@ export default function Schedule() {
             onClose={() => setSel(null)} width={420}
             title={sel.child_name || `Case ${sel.case_ref}`}
             subtitle={`${exactDate(sel.start)} · ${sel.duration_minutes} min`}
-            footer={scheduled && !sel.name_hidden ? (
+            footer={!scheduled && !sel.name_hidden && sel.status === 'completed'
+              && ['session', 'follow_up'].includes(sel.purpose) && canBook ? (
+                <Button variant="primary" onClick={() => openNextSession(sel)} iconLeft={<Icon name="calendar-plus" size={15} />}>
+                  Book the next session
+                </Button>
+              ) : scheduled && !sel.name_hidden ? (
               <>
                 {(isPsych || role === 'Administrator') && (
                   <Button variant="primary" disabled={!started} title={outcomeTitle}

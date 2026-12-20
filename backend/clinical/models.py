@@ -190,6 +190,24 @@ class PreAssessment(models.Model):
     current_step = models.CharField(
         max_length=20, choices=STEP_CHOICES, default=STEP_CONSENT, db_default=STEP_CONSENT)
     completed_at = models.DateTimeField(null=True, blank=True)
+    # What came after it was completed - set by the server only
+    # (clinical/outcome.py), never written by a client. Additive, with a
+    # db_default, so a release still serving during a deploy can still insert.
+    OUTCOME_NONE = ""
+    OUTCOME_FOLLOW_UP = "follow_up"
+    OUTCOME_CLOSED = "closed"
+    OUTCOME_CHOICES = [
+        (OUTCOME_NONE, "Not recorded"),
+        (OUTCOME_FOLLOW_UP, "Follow-up scheduled"),
+        (OUTCOME_CLOSED, "Case closed"),
+    ]
+    outcome = models.CharField(
+        max_length=20, choices=OUTCOME_CHOICES, default=OUTCOME_NONE,
+        db_default=OUTCOME_NONE, blank=True)
+    outcome_at = models.DateTimeField(null=True, blank=True)
+    outcome_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
+        related_name="+")
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 

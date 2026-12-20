@@ -1,8 +1,10 @@
 import re
-from datetime import date
+from datetime import date, timedelta
 
 from django.contrib.auth import get_user_model
+from django.db import transaction
 from django.utils import timezone
+from django.utils.dateparse import parse_datetime
 from rest_framework import viewsets, status
 from rest_framework.decorators import action
 from rest_framework.exceptions import PermissionDenied, ValidationError
@@ -16,6 +18,8 @@ from accounts.scoping import role_of as _role, scope_to_visible
 from activity.models import ActivityLog
 from activity.services import log_activity
 from children.models import Child
+from clinical import outcome
+from clinical.models import PreAssessment
 from scheduling import booking
 from scheduling.models import (
     AvailabilityBlock, Appointment, CustodianReminder, Unavailability,
@@ -467,6 +471,8 @@ class AppointmentViewSet(viewsets.ModelViewSet):
         log_activity(self.request.user, ActivityLog.CREATED, ActivityLog.RECORD,
                      entity_type="Appointment", entity_label=obj.child.fullname,
                      entity_id=obj.id, recipient=obj.psychologist)
+        if obj.purpose == Appointment.FOLLOW_UP:
+            outcome.record_follow_up(obj.pre_assessment, self.request.user)
         # The custodian brings the child, so they hear it is booked - when
         # they agreed to texts and the number was confirmed
         # (children/custodian.py). Queued for after the save commits.
@@ -578,3 +584,140 @@ class AppointmentViewSet(viewsets.ModelViewSet):
     @action(detail=True, methods=["post"])
     def cancel(self, request, pk=None):
         return self._set_status(request, pk, Appointment.CANCELLED)
+
+
+    @action(detail=False, methods=["post"], url_path="series")
+    def series(self, request):
+        """Book one session or a run of them, every 1 or 2 weeks, 2 to 12 in
+        all - the follow-ups after a pre-assessment, or after a session.
+
+        Each date is a booking in its own right: it goes through
+        `booking.errors_for` exactly as a single POST would, one after the
+        other inside one transaction, so a date is checked against the ones
+        already placed earlier in the same series. `dry_run` does all of that
+        and rolls it back, answering what each date would get. Committing books
+        every date that passes and reports the ones that did not - a series is
+        not all-or-nothing, because one leave day should not cost the other
+        five sessions. The custodian is texted once, about the first session
+        booked: the day-before reminders cover the rest, and a text per
+        session would meet the per-number daily limit.
+        """
+        data = request.data if hasattr(request.data, "get") else {}
+        errors = {}
+
+        child = None
+        child_id = data.get("child")
+        if str(child_id or "").isdigit():
+            child = Child.objects.filter(pk=int(child_id)).first()
+        if child is None:
+            errors["child"] = "Which child?"
+
+        role = _role(request)
+        psychologist = None
+        if role == Role.PSYCHOLOGIST:
+            psychologist = request.user
+        else:
+            psy_id = data.get("psychologist")
+            if str(psy_id or "").isdigit():
+                psychologist = get_user_model().objects.filter(
+                    pk=int(psy_id), role__role_name=Role.PSYCHOLOGIST).first()
+            if psychologist is None:
+                errors["psychologist"] = "Select the psychologist."
+
+        start = None
+        raw_start = data.get("start")
+        if isinstance(raw_start, str):
+            try:
+                start = parse_datetime(raw_start)
+            except ValueError:
+                start = None
+        if start is None:
+            errors["start"] = "The first session needs a date and time."
+        elif timezone.is_naive(start):
+            start = timezone.make_aware(start)
+
+        def whole(name, default=None):
+            value = data.get(name, default)
+            if isinstance(value, bool):
+                return None
+            try:
+                return int(value)
+            except (TypeError, ValueError):
+                return None
+
+        every_weeks = whole("every_weeks")
+        if every_weeks not in (1, 2):
+            errors["every_weeks"] = "Sessions repeat every 1 or 2 weeks."
+        count = whole("count")
+        if count is None or not 2 <= count <= 12:
+            errors["count"] = "A series is 2 to 12 sessions."
+        duration = whole("duration_minutes", 60)
+        if duration is None or not 15 <= duration <= 480:
+            errors["duration_minutes"] = "A session runs 15 to 480 minutes."
+        purpose = data.get("purpose") or Appointment.FOLLOW_UP
+        if purpose not in (Appointment.SESSION, Appointment.FOLLOW_UP):
+            errors["purpose"] = "A series is made of sessions or follow-ups."
+        notes = data.get("notes") or ""
+        if not isinstance(notes, str) or len(notes) > 255:
+            errors["notes"] = "Notes can be up to 255 characters."
+        dry_run = data.get("dry_run") in (True, "true", "True", "1", 1)
+
+        if errors:
+            return Response(errors, status=400)
+
+        self._require_own_child(child, "book")
+
+        pre_assessment = None
+        pa_id = data.get("pre_assessment")
+        if pa_id not in (None, ""):
+            if str(pa_id).isdigit():
+                pre_assessment = PreAssessment.objects.filter(pk=int(pa_id)).first()
+            if pre_assessment is None or pre_assessment.child_id != child.pk:
+                return Response(
+                    {"pre_assessment": "That pre-assessment is for a different child."},
+                    status=400)
+
+        # Wall-clock time kept across the dates: built from the local time.
+        local_first = timezone.localtime(start).replace(tzinfo=None)
+        own = role == Role.PSYCHOLOGIST
+        now = timezone.now()
+        results, booked = [], []
+        with transaction.atomic():
+            for k in range(count):
+                when = timezone.make_aware(local_first + timedelta(weeks=k * every_weeks))
+                if when < now:
+                    found = {"start": "Cannot book an appointment in the past."}
+                else:
+                    found = booking.errors_for(psychologist, child, when, duration,
+                                               own_calendar=own)
+                row = {"start": when.isoformat(), "ok": not found,
+                       "errors": [str(m) for m in found.values()]}
+                results.append(row)
+                if not found:
+                    booked.append(Appointment.objects.create(
+                        child=child, psychologist=psychologist, start=when,
+                        duration_minutes=duration, purpose=purpose, notes=notes,
+                        pre_assessment=pre_assessment, booked_by=request.user))
+            if dry_run:
+                transaction.set_rollback(True)
+            elif booked and purpose == Appointment.FOLLOW_UP:
+                outcome.record_follow_up(pre_assessment, request.user)
+
+        if dry_run:
+            return Response({"sessions": results})
+        if not booked:
+            return Response({"detail": "None of these dates can be booked.",
+                             "sessions": results}, status=400)
+
+        for obj in booked:
+            log_activity(request.user, ActivityLog.CREATED, ActivityLog.RECORD,
+                         entity_type="Appointment", entity_label=obj.child.fullname,
+                         entity_id=obj.id, recipient=obj.psychologist)
+            session_changed(obj, BOOKED, by=request.user)
+        self.custodian_text = notify_custodian(booked[0], "booked")
+        context = {"request": request}
+        return Response({
+            "booked": AppointmentSerializer(booked, many=True, context=context).data,
+            "skipped": [{"start": r["start"], "errors": r["errors"]}
+                        for r in results if not r["ok"]],
+        }, status=201)

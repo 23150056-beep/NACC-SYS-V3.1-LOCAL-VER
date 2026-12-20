@@ -280,6 +280,9 @@ class ChildViewSet(viewsets.ModelViewSet):
         self._log(child, ActivityLog.ARCHIVED)
         # A closed case has nobody left to ask.
         assignment.withdraw_pending(child, by=request.user)
+        # The pre-assessment it followed reads "closed" (clinical/outcome.py).
+        from clinical import outcome
+        outcome.record_closed(child, request.user)
         return Response({
             "status": "inactive",
             "termination": {

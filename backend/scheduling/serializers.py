@@ -125,6 +125,16 @@ class AppointmentSerializer(serializers.ModelSerializer):
     def get_name_hidden(self, obj):
         return self._who(obj)["name_hidden"]
 
+    def validate(self, attrs):
+        # A session linked to a pre-assessment is linked to the same child's.
+        pa = attrs.get("pre_assessment")
+        if pa is not None:
+            child = attrs.get("child") or (self.instance.child if self.instance else None)
+            if child is not None and pa.child_id != child.pk:
+                raise serializers.ValidationError(
+                    {"pre_assessment": "That pre-assessment is for a different child."})
+        return attrs
+
     def validate_start(self, value):
         # Checked when MOVING one too, not only when creating it - otherwise a
         # reschedule can drop an appointment into last week. An unchanged start

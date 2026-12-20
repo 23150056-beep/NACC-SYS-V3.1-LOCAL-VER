@@ -1644,6 +1644,50 @@ button: "Pre-Assessment" with Not started / Started · Consent / In progress ·
   per role (not yet traced to its question). Within noise, so it stands. The
   "3/87" figure under "The chatbot" is from 30 Aug, on an older question set.
 
+## What next after a pre-assessment
+
+Owner's decisions, 20 Dec 2026. "Mark as completed" stays NON-terminal: the
+case stays open. Afterwards the psychologist may, and may also skip, schedule a
+follow-up (one session or a series) or use a shortcut to close the case.
+Skipping leaves it open. Both the psychologist and the social worker (Staff,
+own records only) book follow-ups.
+
+- **The decision is recorded on the PreAssessment** (clinical 0014, additive,
+  `db_default`): `outcome` ("" not recorded, `follow_up`, `closed`),
+  `outcome_at`, `outcome_by`. The serializer exposes `outcome`,
+  `outcome_label`, `outcome_at` and `outcome_by_name` read-only; **a client
+  never writes them.** Only the server sets them (`clinical/outcome.py`, one
+  conditional UPDATE each): a follow-up Appointment created with a
+  `pre_assessment` sets `follow_up` when that pre-assessment is COMPLETED and
+  has no outcome yet (never over `closed`; an in-progress one is untouched; a
+  series sets it once; a dry run sets nothing), and a successful terminate sets
+  `closed` on the child's newest COMPLETED pre-assessment, overwriting
+  `follow_up`. Reopening a case changes no old pre-assessment.
+- **A session's `pre_assessment` must be the same child's** on create, update
+  and series: 400 "That pre-assessment is for a different child."
+- **`POST /api/appointments/series/`** books `count` (2-12) sessions every
+  `every_weeks` (1 or 2) weeks from `start`, in `TIME_ZONE` wall-clock time.
+  Same access as a single booking (`_require_own_child`, so a SW's other
+  workers' children are 403; a psychologist always books themselves, with the
+  `own_calendar` waiver). **Each date goes through `booking.errors_for` one
+  after the other inside one transaction**, so a date is judged against the
+  ones already placed earlier in the series - the rule is not written a second
+  time. `dry_run` answers `{sessions: [{start, ok, errors}]}` and rolls
+  everything back. Committing books every date that passes and answers 201
+  `{booked, skipped: [{start, errors}], custodian_text}`; a skipped date (leave,
+  a clash, past, no referral) does not stop the others, and none bookable is
+  400 "None of these dates can be booked." with the `sessions`. **The
+  custodian is texted ONCE**, about the first booked session (the day-before
+  reminders cover the rest, and the per-number daily SMS limit would be hit);
+  `session_changed(BOOKED)` is called per session so each gets its invite.
+  `scheduling/tests/test_series.py`, `clinical/tests/test_pre_assessment_outcome.py`.
+- **The screens**: a "Complete & schedule follow-up" button beside "Mark as
+  completed" on the last pre-assessment step; after completing, an optional
+  panel (skip allowed) to book one session or a series, using
+  `/availability/month/` and `/slots` and the series dry run for the preview,
+  or to close the case; and "Book the next session" offered after a Session or
+  Follow-up is marked completed on the calendar.
+
 ## Interview templates by upload
 
 The Clinical interview step (pre-assessment step 3) has **Upload a template**:

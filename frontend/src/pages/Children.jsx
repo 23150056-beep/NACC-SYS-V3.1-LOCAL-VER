@@ -15,13 +15,13 @@ import { loadAll } from '../utils/load';
 import { firstError } from '../utils/errors';
 import ChildForm from './children/ChildForm';
 import { EMPTY, NOT_AN_ANSWER, formFromRecord, newIntakeToken } from './children/recordForm';
-import ChildDrawer, { TerminateModal } from './children/ChildDrawer';
+import ChildDrawer from './children/ChildDrawer';
+import { useTerminateCase } from '../components/TerminateCase';
 import CaseloadCard from './children/CaseloadCard';
 import RemoveDuplicateDialog from './children/RemoveDuplicateDialog';
 import { ASSIGNMENT_ANSWER_MS, PA_HINT, fmtDay, fmtTime, localDate, needsAttention } from './children/shared';
 import './children/records.css';
 import { ageFrom, ageGroup, caseRef } from '../utils/child';
-import { shortDate } from '../utils/time';
 import AssignmentRequests from '../components/AssignmentRequests';
 
 // Live "who else has this record open" chip — polls the presence heartbeat endpoint.
@@ -178,7 +178,6 @@ export default function Children() {
   const [reasonFilter, setReasonFilter] = useState(''); // Archived tab only (admin/staff)
   const [sel, setSel] = useState(null); // detail drawer record
   const [form, setForm] = useState(null); // add/edit drawer
-  const [terminating, setTerminating] = useState(null); // terminate modal record
   const [removing, setRemoving] = useState(null); // remove-duplicate dialog record (the ISA)
   // The child awaiting a reopen confirmation. This was a native browser
   // confirm, and the same 180-character string was written out at both call
@@ -233,6 +232,7 @@ export default function Children() {
     ], 'Could not load the records. Check your connection and refresh.');
   }, [canManage, isAdmin, toast]);
   useEffect(() => { load(); }, [load]);
+  const terminator = useTerminateCase({ onDone: () => { setSel(null); load(); refreshActivity(); } });
 
   const setQ = (v) => setSearchParams(v ? { q: v } : {}, { replace: true });
 
@@ -781,34 +781,6 @@ export default function Children() {
     });
   };
 
-  const terminate = async (c, reason, note) => {
-    try {
-      await api.post(`/children/${c.id}/terminate/`, { reason_category: reason, note });
-    } catch (err) {
-      const d = err.response?.data;
-      toast.error(d?.note || d?.reason_category || d?.detail || 'Could not terminate the case.');
-      return false;
-    }
-    setTerminating(null);
-    setSel(null);
-    load();
-    refreshActivity();
-    // The end dialog (owner, 30 Sep 2026): what was closed, and with what
-    // reason, read back once it is done - a toast was gone before anyone read it.
-    // Not awaited: the case is closed, so the modal is told it succeeded now
-    // rather than when somebody dismisses this.
-    notice({
-      title: 'Case terminated',
-      icon: 'archive',
-      description: `${c.fullname}'s case is now inactive and moved to the archive. Every record is kept, `
-        + 'and a social worker or the ISA can reopen it if the child returns.',
-      details: [['Child', `${c.fullname} (${caseRef(c.id)})`], ['Reason', reason],
-        ['Closing summary', note.length > 160 ? `${note.slice(0, 157)}…` : note],
-        ['Closed on', shortDate(new Date())]],
-    });
-    return true;
-  };
-
   /* The duplicate is gone: close the drawer behind the dialog, reload, and say
    * what happened and what comes next. `kept` is the record it repeated. */
   const duplicateRemoved = async (c, result, kept) => {
@@ -1047,9 +1019,9 @@ export default function Children() {
 
       {canManage && psychologists.length > 0 && <CaseloadCard psychologists={psychologists} />}
 
-      {sel && <ChildDrawer child={sel} upcoming={apptsByChild[sel.id] || []} canEdit={canEditRecord(sel)} canTerminate={canTerminate(sel)} canReopen={canManage} canRemoveDuplicate={isAdmin} others={others} onEdit={() => { openEdit(sel); setSel(null); }} onTerminate={() => setTerminating(sel)} onReopen={() => setReopening(sel)} onRemoveDuplicate={() => setRemoving(sel)} onClose={() => setSel(null)} />}
+      {sel && <ChildDrawer child={sel} upcoming={apptsByChild[sel.id] || []} canEdit={canEditRecord(sel)} canTerminate={canTerminate(sel)} canReopen={canManage} canRemoveDuplicate={isAdmin} others={others} onEdit={() => { openEdit(sel); setSel(null); }} onTerminate={() => terminator.start(sel)} onReopen={() => setReopening(sel)} onRemoveDuplicate={() => setRemoving(sel)} onClose={() => setSel(null)} />}
       {form && <ChildForm form={form} setForm={setForm} draftKey={draftKey} psychologists={psychologists} socialWorkers={isAdmin ? socialWorkers : null} blocks={blocks} error={error} isPsych={isPsych} canReopen={canManage} others={others} fieldErrors={fieldErrors} refusedWith={refusedWith} saving={saving} onSubmit={save} onWithdraw={withdrawRequest} onClose={() => setForm(null)} onReopen={onDupReopen} onOpenExisting={onDupOpenExisting} />}
-      {terminating && <TerminateModal child={terminating} onConfirm={terminate} onClose={() => setTerminating(null)} />}
+      {terminator.modal}
       {removing && <RemoveDuplicateDialog child={removing} onClose={() => setRemoving(null)} onRemoved={(result, kept) => duplicateRemoved(removing, result, kept)} />}
       {reopening && (
         <ConfirmDialog
