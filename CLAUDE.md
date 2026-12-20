@@ -1733,6 +1733,33 @@ own records only) book follow-ups.
   or to close the case; and "Book the next session" offered after a Session or
   Follow-up is marked completed on the calendar.
 
+## Reopening a case
+
+Owner's decisions, 20 Dec 2026 (`ChildViewSet.reopen`, `POST /api/children/<id>/reopen/`).
+Terminating leaves `assigned_psychologist` on the record, so on a closed case it
+is the psychologist who had it. Reopening still clears it (nothing but
+acceptance writes it) but now ASKS that psychologist again.
+
+- **Who may reopen is unchanged**: the record's SW, the ISA anything, the 30 Sep
+  intake takeover by typed name stays, psychologists get 403.
+- **Body (all optional)**: `ask_psychologist` (default true), `preferred_start`,
+  `preferred_duration`. The two preferred_* fields use the SAME functions as the
+  child payload (`check_preferred_start` / `check_preferred_duration` in
+  `children/serializers.py`) and a bad one is 400 `{field: sentence}` before
+  anything changes. They are ignored when nobody is asked.
+- **Asked** = `assignment.request_assignment(child, previous, by=...)` when
+  `ask_psychologist` and the previous holder is an ACTIVE psychologist: the
+  usual `case_request` email, bell line and text. The answer carries
+  `psychologist_asked` ({id, name} or null) and `not_asked_reason` ("",
+  `declined_by_user`, `none`, `inactive`).
+- **The bell line** goes to the previous SW on a takeover; otherwise to the
+  record's active SW when somebody else (the ISA) reopened it; otherwise nobody.
+  It never goes to the psychologist (they have the request). The email
+  `case_reopened` (Staff, case reference, who, when, no name) goes to that SW
+  in the second case; a takeover keeps `case_taken_over`.
+- **`previous_psychologist`** ({id, name}) is on the child serializer for a
+  closed record, to Staff and the ISA only, so the dialog can name them.
+
 ## Notices about reports and sessions
 
 Owner's decisions, 20 Dec 2026. Reports half (backend):

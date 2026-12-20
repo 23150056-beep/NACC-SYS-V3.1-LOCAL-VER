@@ -106,6 +106,9 @@ KINDS = (
          "When a psychologist or the ISA closes a case in your records. The "
          "email gives the case reference, who closed it and the date; the "
          "reasons and the closing summary are on the record."),
+    Kind("case_reopened", Role.STAFF, "Someone reopens my case",
+         "When the ISA reopens a closed case in your records. The email gives "
+         "the case reference, who reopened it and when."),
     Kind("report_filed", Role.STAFF, "A report is filed for my child",
          "When a psychologist files a psychological report for a child in your "
          "records. The email gives the case reference and who filed it; you "
@@ -1173,6 +1176,21 @@ def case_closed(child, target, *, by, on):
     notify("case_closed", target, subject=subject, heading=subject,
            paragraphs=[f"{who} closed case {ref}, a case in your records, on {day}. "
                        "The reasons and the closing summary are on the record."],
+           button=OPEN_NACC, by=by)
+
+
+@_never_raises
+def case_reopened(child, worker, *, by, at):
+    """`by` reopened `child`, a closed case in `worker`'s records and staying
+    there (children/views.py reopen; a takeover has case_taken_over).
+    Case reference, who and when only."""
+    if worker is None or worker.pk == by.pk:
+        return
+    ref, who = _ref(child), entered_name(by, "A colleague")
+    subject = f"Case {ref} was reopened by {who}"
+    notify("case_reopened", worker, subject=subject, heading=subject,
+           paragraphs=[f"{who} reopened case {ref}, a closed case in your records, "
+                       f"on {when(at)}. It is back in your Records."],
            button=OPEN_NACC, by=by)
 
 

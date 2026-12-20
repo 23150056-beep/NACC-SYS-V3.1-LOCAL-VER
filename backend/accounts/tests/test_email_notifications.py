@@ -51,7 +51,7 @@ PREFERENCES = "/api/auth/me/email-notifications/"
 KEYS = ["case_request", "request_withdrawn", "my_calendar",
         "session_unmarked", "session_no_show",
         "case_accepted", "case_declined", "records_transferred",
-        "case_taken_over", "case_closed", "report_filed", "child_sessions",
+        "case_taken_over", "case_closed", "case_reopened", "report_filed", "child_sessions",
         "child_session_unmarked", "child_no_show", "sessions_tomorrow"]
 
 
@@ -157,7 +157,7 @@ class CatalogueTest(SimpleTestCase):
             self.assertTrue(kind.description.strip(), kind.key)
 
     def test_the_psychologists_come_first_then_the_social_workers(self):
-        self.assertEqual([Role.PSYCHOLOGIST] * 5 + [Role.STAFF] * 10, [k.role for k in KINDS])
+        self.assertEqual([Role.PSYCHOLOGIST] * 5 + [Role.STAFF] * 11, [k.role for k in KINDS])
 
     def test_the_lookup_has_every_kind_once(self):
         self.assertEqual(KEYS, list(KIND))
@@ -1557,13 +1557,15 @@ class TriggersTest(MailBase):
                 {"first_name": "Ben", "last_name": "Lim"}, format="json").status_code)
         self.assertEqual([], sent)
 
-    def test_the_isa_reopening_takes_nothing_over_and_mails_nobody(self):
+    def test_the_isa_reopening_takes_nothing_over_and_tells_the_holder_only(self):
+        # Changed 20 Dec 2026: the record's social worker now gets case_reopened.
         closed = self._closed(self.other_sw)
         with self.outbox() as sent:
             res = self._as(self.admin).post(f"/api/children/{closed.pk}/reopen/", {},
                                             format="json")
         self.assertEqual(200, res.status_code, res.data)
-        self.assertEqual([], sent)
+        self.assertEqual([("case_reopened", self.other_sw.email)],
+                         [(k, p["to"][0]["email"]) for k, p in sent])
 
     def test_removing_a_duplicate_tells_the_psychologist_whose_question_went(self):
         original, duplicate = self._held(self.sw), self._held(self.sw)

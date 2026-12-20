@@ -85,3 +85,10 @@ export const formFromRecord = (c) => {
     _record: c,
   };
 };
+
+export function previousPsychologistOf(c) {
+  if (c.previous_psychologist) return { id: c.previous_psychologist.id, name: c.previous_psychologist.name || '' };
+  if (c.psychologist_name) return { id: c.psychologist ?? null, name: c.psychologist_name };
+  if (c.fromForm) return { id: null, name: '' };
+  return null;
+}

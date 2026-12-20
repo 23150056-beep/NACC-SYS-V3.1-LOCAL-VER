@@ -14,11 +14,12 @@ import { ALL_CLOSURE_REASONS, unaskedAnswers } from '../config/caseData';
 import { loadAll } from '../utils/load';
 import { firstError } from '../utils/errors';
 import ChildForm from './children/ChildForm';
-import { EMPTY, NOT_AN_ANSWER, formFromRecord, newIntakeToken } from './children/recordForm';
+import { EMPTY, NOT_AN_ANSWER, formFromRecord, newIntakeToken, previousPsychologistOf } from './children/recordForm';
 import ChildDrawer from './children/ChildDrawer';
 import { useTerminateCase } from '../components/TerminateCase';
 import CaseloadCard from './children/CaseloadCard';
 import RemoveDuplicateDialog from './children/RemoveDuplicateDialog';
+import ReopenAsk from './children/ReopenAsk';
 import { ASSIGNMENT_ANSWER_MS, PA_HINT, fmtDay, fmtTime, localDate, needsAttention } from './children/shared';
 import './children/records.css';
 import { ageFrom, ageGroup, caseRef, termReasons } from '../utils/child';
@@ -187,6 +188,9 @@ export default function Children() {
   // sentence, each free to drift away from the other.
   const [reopening, setReopening] = useState(null);
   const [reopenBusy, setReopenBusy] = useState(false);
+  const [reopenAsk, setReopenAsk] = useState({ ask: true, start: '', duration: 60 });
+  const [reopenError, setReopenError] = useState('');
+  useEffect(() => { setReopenAsk({ ask: true, start: '', duration: 60 }); setReopenError(''); }, [reopening]);
   const [error, setError] = useState('');
   const [fieldErrors, setFieldErrors] = useState(null);
   // The form as it was refused: a message stays only while its answer does.
@@ -914,14 +918,21 @@ export default function Children() {
 
   const reopen = async () => {
     const c = reopening;
+    const who = previousPsychologistOf(c);
     setReopenBusy(true);
+    setReopenError('');
     try {
       // A case taken over at intake is found again by the name typed there;
       // the server will not hand over another worker's case by id alone.
-      await api.post(`/children/${c.id}/reopen/`, c.typed || {});
-      toast.success(c.takeover
-        ? `${c.fullname}'s case is active again and now in your records — previous records retained`
-        : `${c.fullname}'s case is active again — previous records retained`);
+      const body = { ...(c.typed || {}) };
+      if (who) {
+        body.ask_psychologist = reopenAsk.ask;
+        if (reopenAsk.ask && reopenAsk.start) {
+          body.preferred_start = reopenAsk.start;
+          body.preferred_duration = reopenAsk.duration || 60;
+        }
+      }
+      const { data } = await api.post(`/children/${c.id}/reopen/`, body);
       setReopening(null);
       setSel(null);
       // Reopened from the Add Record duplicate warning: the old record is the
@@ -932,8 +943,43 @@ export default function Children() {
       }
       load();
       refreshActivity();
+      const asked = data?.psychologist_asked || null;
+      const reason = data?.not_asked_reason || '';
+      const whose = c.takeover || !isAdmin
+        ? 'your Records'
+        : (c.social_worker_name ? `${c.social_worker_name}'s Records` : "its social worker's Records");
+      const para = { margin: '10px 0 0', fontSize: 14, lineHeight: 1.6, color: 'var(--text-body)' };
+      const preferred = asked && reopenAsk.start ? dayAndTime(reopenAsk.start) : '';
+      const notAsked = {
+        declined_by_user: 'No psychologist was asked - pick one from Edit record.',
+        none: 'No psychologist was asked - the case had none. Pick one from Edit record.',
+        inactive: 'No psychologist was asked - the one who had the case no longer has an active account. Pick one from Edit record.',
+      }[reason] || 'No psychologist was asked - pick one from Edit record.';
+      const choice = await notice({
+        title: `Case reopened - ${(data?.case_ref || caseRef(c.id))}`,
+        description: `It is back in ${whose} and in Pre-Assessment.`,
+        content: (
+          <>
+            <p style={para}>
+              {asked
+                ? `${asked.name} has been asked to take the case again.${preferred ? ` Suggested first session: ${preferred}.` : ''}`
+                : notAsked}
+            </p>
+            <p style={para}>
+              Recommended next: book the next session{asked ? ` once ${asked.name} accepts` : ' once a psychologist holds the case'}.
+            </p>
+          </>
+        ),
+        actions: [{ value: 'open', label: 'Open the record' }],
+        confirmLabel: 'Done',
+      });
+      if (choice === 'open') {
+        try { const { data: rec } = await api.get(`/children/${c.id}/`); setSel(rec); } catch { /* the list is already reloaded */ }
+      }
     } catch (err) {
-      toast.error(err.response?.data?.detail || 'Could not reopen the case.');
+      const d = err.response?.data;
+      const msg = (d && typeof d === 'object' && (d.detail || firstError(d))) || 'Could not reopen the case.';
+      setReopenError(String(msg));
     } finally { setReopenBusy(false); }
   };
 
@@ -1153,9 +1199,11 @@ export default function Children() {
             </Alert>
           )}
           <Alert tone="warning" icon={<Icon name="user-x" size={18} />}>
-            The psychologist assignment is cleared. Assign one fresh afterwards,
-            or the case sits in nobody’s caseload.
+            Nobody holds the case until a psychologist accepts it. Leave the
+            box below ticked to ask them now, or pick one later from Edit record.
           </Alert>
+          <ReopenAsk who={previousPsychologistOf(reopening)} value={reopenAsk} onChange={setReopenAsk} disabled={reopenBusy} />
+          {reopenError && <Alert tone="danger" icon={<Icon name="alert-triangle" size={18} />} style={{ marginTop: 10 }}>{reopenError}</Alert>}
         </ConfirmDialog>
       )}
     </div>

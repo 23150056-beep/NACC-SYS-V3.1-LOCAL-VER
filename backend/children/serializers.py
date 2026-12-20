@@ -3,7 +3,7 @@ from datetime import timedelta
 from rest_framework import serializers
 from django.contrib.auth import get_user_model
 from django.utils import timezone
-from accounts.display import display_name
+from accounts.display import display_name, entered_name
 from accounts.names import refuse_unreadable
 from accounts.models import Role
 from accounts.phone import as_typed as phone_as_typed
@@ -14,12 +14,35 @@ User = get_user_model()
 
 
 
+def check_preferred_start(value):
+    """The one rule for a wished-for first session, shared by the child
+    payload and the reopen action. Raises a serializer ValidationError."""
+    if value is None:
+        return value
+    now = timezone.now()
+    if value <= now:
+        raise serializers.ValidationError(
+            "The preferred first session has to be in the future.")
+    if value > now + timedelta(days=365):
+        raise serializers.ValidationError(
+            "The preferred first session has to be within the next 365 days.")
+    return value
+
+
+def check_preferred_duration(value):
+    if value is not None and not 15 <= value <= 480:
+        raise serializers.ValidationError(
+            "The session length has to be between 15 and 480 minutes.")
+    return value
+
+
 class ChildSerializer(serializers.ModelSerializer):
     # Frontend uses `psychologist`; map it to the assigned_psychologist FK.
     psychologist = serializers.PrimaryKeyRelatedField(
         source="assigned_psychologist", queryset=User.objects.all(),
         required=False, allow_null=True,
     )
+    previous_psychologist = serializers.SerializerMethodField()
     psychologist_name = serializers.CharField(
         source="assigned_psychologist.fullname", read_only=True, default=None,
     )
@@ -98,7 +121,7 @@ class ChildSerializer(serializers.ModelSerializer):
             "photo", "referral_source", "referral_reason",
             "education_level", "current_placement", "health_condition", "special_needs", "alias",
             "medical_notes", "recommendation",
-            "psychologist", "psychologist_name", "social_worker", "social_worker_name",
+            "psychologist", "psychologist_name", "previous_psychologist", "social_worker", "social_worker_name",
             "termination", "terminations",
             "pre_assessment_status", "pre_assessment_progress", "instruments_used", "has_case_referral",
             "pending_assignment", "declined_assignment",
@@ -107,6 +130,16 @@ class ChildSerializer(serializers.ModelSerializer):
         # The tracker moves only through the terminate / reopen actions.
         # fullname is derived (Child.save() composes it from the name parts).
         read_only_fields = ["case_status", "updated_at", "fullname", "custodian_sms_consent_at"]
+
+    def get_previous_psychologist(self, obj):
+        """A closed record's psychologist, for the reopen dialog to name.
+        Staff and the ISA only; a psychologist never sees it."""
+        if obj.status != Child.INACTIVE or obj.assigned_psychologist_id is None:
+            return None
+        if not self._sees_requests():
+            return None
+        p = obj.assigned_psychologist
+        return {"id": p.pk, "name": entered_name(p, "The psychologist")}
 
     def get_social_worker_name(self, obj):
         return display_name(obj.social_worker) or None
@@ -127,22 +160,10 @@ class ChildSerializer(serializers.ModelSerializer):
         return self._name("last_name", value)
 
     def validate_preferred_start(self, value):
-        if value is None:
-            return value
-        now = timezone.now()
-        if value <= now:
-            raise serializers.ValidationError(
-                "The preferred first session has to be in the future.")
-        if value > now + timedelta(days=365):
-            raise serializers.ValidationError(
-                "The preferred first session has to be within the next 365 days.")
-        return value
+        return check_preferred_start(value)
 
     def validate_preferred_duration(self, value):
-        if value is not None and not 15 <= value <= 480:
-            raise serializers.ValidationError(
-                "The session length has to be between 15 and 480 minutes.")
-        return value
+        return check_preferred_duration(value)
 
     def validate_intake_token(self, value):
         try:

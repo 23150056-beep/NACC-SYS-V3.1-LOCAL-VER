@@ -54,7 +54,9 @@ class ReopenTests(APITestCase):
         self.assertEqual(self.child.case_status, Child.STAGE_PRE_ASSESSMENT)
         self.assertIsNone(self.child.assigned_psychologist)
         self.assertEqual(self.child.terminations.count(), 1)  # history kept
-        self.assertEqual(before + 1, ActivityLog.objects.count())
+        # The reopen line, plus the request that asks the psychologist again
+        # (changed 20 Dec 2026).
+        self.assertEqual(before + 2, ActivityLog.objects.count())
 
     def test_a_psychologist_still_cannot_reopen(self):
         self.client.force_authenticate(self.psych)

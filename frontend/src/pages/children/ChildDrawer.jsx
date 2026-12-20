@@ -251,6 +251,7 @@ export default function ChildDrawer({ child, upcoming = [], canEdit, canTerminat
   const declined = !asking && child.declined_assignment;
   const askFromEdit = canEdit ? ' Use Edit to ask one.' : '';
 
+  const psychViewingClosed = user?.role_name === 'Psychologist' && child.status === 'inactive';
   const footer = (canEdit || canTerminate || showReopen || canRemoveDuplicate) ? (
     <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 10 }}>
       {showReopen && (
@@ -297,6 +298,11 @@ export default function ChildDrawer({ child, upcoming = [], canEdit, canTerminat
             <Icon name="users" size={14} style={{ color: 'var(--blue-600)' }} />
             {others.map((o, i) => <Badge key={i} tone="brand" size="sm" dot>{o.name} ({roleLabel(o.role)}) is here</Badge>)}
           </div>
+        )}
+        {psychViewingClosed && (
+          <p role="note" className="racco-cd-small" style={{ margin: 0 }}>
+            Only the child&apos;s social worker or the ISA can reopen this case. If it needs to be reopened, tell {child.social_worker_name || 'the social worker'}.
+          </p>
         )}
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
