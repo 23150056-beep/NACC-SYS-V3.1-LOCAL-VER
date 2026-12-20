@@ -8,7 +8,7 @@ import { useConfirm, useNotice } from '../context/ConfirmContext';
 import { Alert, Badge, Button, FormField, Icon, IconChip, Input, Modal, Select, TimeInput } from '../ui';
 import { DURATIONS, PURPOSE_LABEL, initialsOf } from '../utils/child';
 import { firstError } from '../utils/errors';
-import { clock, clockRange, timeAgo } from '../utils/time';
+import { clock, clockRange, dayAndTime, timeAgo } from '../utils/time';
 
 /* "Waiting for your answer" - the children a psychologist has been asked to
  * take (owner's request, 28 Sep 2026).
@@ -217,6 +217,12 @@ export default function AssignmentRequests({ onChanged }) {
                     <span style={{ fontWeight: 700, color: 'var(--text-body)' }}>Reason for referral: </span>{r.referral_reason}
                   </div>
                 )}
+                {r.preferred_start && (
+                  <div style={{ fontSize: 12.5, color: 'var(--text-body)', marginTop: 4 }}>
+                    <span style={{ fontWeight: 700 }}>Preferred first session: </span>
+                    {dayAndTime(r.preferred_start)} ({DURATIONS.find((d) => d.v === (r.preferred_duration || 60))?.label || `${r.preferred_duration || 60} min`})
+                  </div>
+                )}
                 <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 7 }}>
                   <Badge tone={r.has_case_referral ? 'success' : 'amber'} size="sm" dot>
                     {r.has_case_referral ? 'Case referral on file' : 'No case referral yet'}
@@ -304,10 +310,20 @@ function DeclineDialog({ request, onDecline, onClose }) {
 function ScheduleFirstSession({ request, psychologistId, onDone }) {
   const confirm = useConfirm();
   const canBook = !!request.has_case_referral;
-  const [mode, setMode] = useState(canBook ? 'availability' : 'later');
+  // The time the social worker asked for, read as the local day and time the
+  // booking body takes. Once it has passed it is only shown, never offered.
+  const askedAt = request.preferred_start ? new Date(request.preferred_start) : null;
+  const asked = askedAt && !Number.isNaN(askedAt.getTime()) ? {
+    date: localIsoDay(askedAt),
+    time: `${String(askedAt.getHours()).padStart(2, '0')}:${String(askedAt.getMinutes()).padStart(2, '0')}`,
+    duration: request.preferred_duration || 60,
+    passed: askedAt.getTime() <= Date.now(),
+  } : null;
+  const askedBy = request.requested_by_name || 'the social worker';
+  const [mode, setMode] = useState(canBook ? (asked && !asked.passed ? 'preferred' : 'availability') : 'later');
   const [date, setDate] = useState(localIsoDay());
   const [time, setTime] = useState('');
-  const [duration, setDuration] = useState(60);
+  const [duration, setDuration] = useState(asked && !asked.passed ? asked.duration : 60);
   const [purpose, setPurpose] = useState(request.pre_assessment_status === 'Completed' ? 'session' : 'pre_assessment');
   const [openings, setOpenings] = useState(null);
   const [openingsNote, setOpeningsNote] = useState('');
@@ -327,7 +343,8 @@ function ScheduleFirstSession({ request, psychologistId, onDone }) {
     if (mode === 'availability' && canBook) loadOpenings();
   }, [mode, canBook, loadOpenings]);
 
-  const when = mode === 'now' ? (date && time ? { date, time } : null)
+  const when = mode === 'preferred' && asked && !asked.passed ? { date: asked.date, time: asked.time }
+    : mode === 'now' ? (date && time ? { date, time } : null)
     : mode === 'availability' && picked ? { date: picked.date, time: picked.start } : null;
 
   const book = async () => {
@@ -403,24 +420,38 @@ function ScheduleFirstSession({ request, psychologistId, onDone }) {
         </Alert>
       )}
       <div role="radiogroup" aria-label="When to book the first session" style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+        {asked && !asked.passed && option('preferred', 'calendar-check', `Book the time ${askedBy} asked for`, dayAndTime(askedAt), !canBook)}
         {option('now', 'clock', 'Schedule now', 'Pick any date and time yourself.', !canBook)}
         {option('availability', 'calendar-range', 'From my availability', 'The next open times from your posted hours.', !canBook)}
         {option('later', 'calendar-x', 'Later', 'Book it from the Calendar when you are ready.')}
       </div>
 
+      {asked?.passed && (
+        <p style={{ fontSize: 12.5, color: 'var(--text-muted)', margin: '10px 0 0', lineHeight: 1.5 }}>
+          {askedBy} asked for <s>{dayAndTime(askedAt)}</s>. That time has passed - pick another.
+        </p>
+      )}
+
       {mode !== 'later' && (
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, marginTop: 14 }}>
+        <div style={{ display: 'grid', gridTemplateColumns: mode === 'preferred' ? '1fr' : '1fr 1fr', gap: 10, marginTop: 14 }}>
           <FormField label="Purpose">
             <Select value={purpose} onChange={(e) => setPurpose(e.target.value)}>
               {Object.entries(PURPOSE_LABEL).map(([v, label]) => <option key={v} value={v}>{label}</option>)}
             </Select>
           </FormField>
-          <FormField label="Length">
+          {mode !== 'preferred' && <FormField label="Length">
             <Select value={duration} onChange={(e) => setDuration(Number(e.target.value))}>
               {DURATIONS.map((d) => <option key={d.v} value={d.v}>{d.label}</option>)}
             </Select>
-          </FormField>
+          </FormField>}
         </div>
+      )}
+
+      {mode === 'preferred' && (
+        <p style={{ fontSize: 12, color: 'var(--text-muted)', margin: '8px 0 0', lineHeight: 1.5 }}>
+          This books {dayAndTime(askedAt)} for {DURATIONS.find((d) => d.v === duration)?.label || `${duration} min`}. If it can no
+          longer be booked you are told why, and the other choices stay open.
+        </p>
       )}
 
       {mode === 'now' && (

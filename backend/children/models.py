@@ -421,6 +421,11 @@ class AssignmentRequest(models.Model):
     # accepted request means that email is still owed. Whoever sets it first
     # sends, by one conditional UPDATE (`claim_answer_mail`).
     answer_mailed_at = models.DateTimeField(null=True, blank=True)
+    # A wish, not a booking (20 Dec 2026): the first session the asker would
+    # like, picked from this psychologist's availability. Nothing is booked
+    # from it; the psychologist books it (or another time) after accepting.
+    preferred_start = models.DateTimeField(null=True, blank=True)
+    preferred_duration = models.PositiveSmallIntegerField(null=True, blank=True)
 
     class Meta:
         db_table = "tbl_assignment_request"

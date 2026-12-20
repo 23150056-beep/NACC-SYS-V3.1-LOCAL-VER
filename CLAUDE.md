@@ -1149,6 +1149,17 @@ middle name, a date found, and every question that applies made mandatory.
   custodian, their confirmed number and consent, and the date to one slip of
   the dropdown, and made clearing the Case Type to re-pair the Category cost
   what clearing the Category did not.
+- **Every new record ends with one end dialog** (owner, 20 Dec 2026,
+  `Children.jsx save()`, create only; edits keep theirs): "Record saved - <case
+  ref>", the child's name and that it is in the SW's Records (for the ISA with no
+  SW: assign one from the record), then the request sent (with the preferred
+  first session if given), the custodian consent text, a warning when the
+  referral file failed to upload, and "Next steps": for a Staff user the `text`
+  of each `next_steps` entry from `GET /api/assistant/brief/child/<id>/facts/`
+  (only the record's own SW gets that key); for the ISA, or if the facts call
+  fails or takes over ~3 s, a list built on screen from what the save knows
+  (no referral filed, no psychologist asked, no social worker). Actions: Open
+  the record, Add another record, Done. It replaces the "Record added" toast.
 - **Category first means the pairing filters both ways**: a category narrows
   the case types and a case type narrows the categories. The server refuses a
   pair the lists do not offer, but only when one of the two is being set.
@@ -1565,6 +1576,22 @@ Rules in `children/assignment.py`; design in
 - **Every step ends with an end dialog** (`useNotice()` in
   `context/ConfirmContext.jsx`, the confirm dialog without the way back) —
   the owner's "add end dialogue always". Confirm first, notice after.
+- **A preferred first session may ride on the request** (owner, 20 Dec 2026).
+  `AssignmentRequest.preferred_start` / `preferred_duration` (children 0036,
+  nullable). The child create and update payloads take optional
+  `preferred_start` (ISO; naive means `TIME_ZONE`) and `preferred_duration`
+  (15-480, 60 when a start is given), write-only, taken out by the view and
+  stored only on the request THAT save creates. Ignored when no request is made
+  (no psychologist, the holder); the one exception is asking the same pending
+  psychologist again, which updates (or, with null, clears) the wish. 400 under
+  the field: "The preferred first session has to be in the future.", within 365
+  days, length 15-480. **It books nothing and is not run through `errors_for`**
+  (the child may have no referral yet; it is a wish). The psychologist sees it on
+  the request (`/assignment-requests/` and the child's `pending_assignment`
+  carry both fields) and, after accepting, books it with an ordinary
+  `POST /appointments/`, so the referral gate, overlaps, leave and the "accepted
+  and first session are ONE email" rule all apply unchanged. The `case_request`
+  email adds "Preferred first session: <time>." (no child name).
 - Email and SMS now say a case is *waiting for an answer*; still no name.
   Terminating a case withdraws its open request. Existing assignments were
   not migrated: children already assigned stay assigned.

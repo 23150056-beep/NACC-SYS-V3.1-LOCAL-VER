@@ -67,6 +67,17 @@ export function exactDate(iso) {
   return `${shortDate(iso)}, ${clock(iso)}`;
 }
 
+/** "Wednesday, Dec 23 at 9:00 AM" - a moment in words, on the 12-hour clock.
+ *  A string with no zone ("2026-12-23T09:00:00") is read as local wall-clock
+ *  time, as the booking drawer does. */
+export function dayAndTime(value) {
+  if (!value) return '';
+  const d = value instanceof Date ? value : new Date(value);
+  if (Number.isNaN(d.getTime())) return '';
+  const day = d.toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric' });
+  return `${day} at ${clock(d)}`;
+}
+
 /** "12 Aug 2026" — the day, without the time. */
 export function shortDate(iso) {
   if (!iso) return '';

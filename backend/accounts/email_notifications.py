@@ -747,7 +747,7 @@ _ASKER_ROLE = {Role.STAFF: "a social worker", Role.ADMINISTRATOR: "the ISA"}
 
 
 @_never_raises
-def case_request(child, psychologist, *, by):
+def case_request(child, psychologist, *, by, preferred_start=None):
     """A psychologist is asked to take a case (children/assignment.py
     request_assignment). The same subject and question the assignment email
     always had, with the reference every screen uses and the fuller layout of
@@ -767,12 +767,15 @@ def case_request(child, psychologist, *, by):
     asker = f"{who}, {role}," if role else who
     name = entered_name(psychologist)
     subject = "A case is waiting for your answer"
+    paragraphs = [f"{asker} asked you to take case {ref}. It joins your "
+                  "records only once you accept it."]
+    if preferred_start is not None:
+        paragraphs.append(f"Preferred first session: {when(preferred_start)}.")
     notify("case_request", psychologist, subject=subject, heading=subject,
            preview=f"Case {ref} is waiting for you to accept or decline.",
            chip="Action needed",
            greeting=f"Hello {name}," if name else None,
-           paragraphs=[f"{asker} asked you to take case {ref}. It joins your "
-                       "records only once you accept it."],
+           paragraphs=paragraphs,
            facts=[("Case", ref), ("Asked by", who), ("Asked on", when(timezone.now()))],
            steps=["Open NACC SYS and sign in.",
                   f'Find {ref} under "Waiting for your answer" at the top of your '

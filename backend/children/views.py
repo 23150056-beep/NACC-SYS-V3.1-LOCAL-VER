@@ -110,6 +110,8 @@ class ChildViewSet(viewsets.ModelViewSet):
         # assignment.py): the record is saved with nobody, and the child joins
         # their records when they accept.
         asked = serializer.validated_data.pop("assigned_psychologist", None)
+        pref_start = serializer.validated_data.pop("preferred_start", None)
+        pref_len = serializer.validated_data.pop("preferred_duration", None)
         # One record per child, whoever adds it. A new record for a child who
         # already has one is refused here and told where the first is; only
         # when the name parts and the birth date are all given - the
@@ -127,7 +129,9 @@ class ChildViewSet(viewsets.ModelViewSet):
         self._log(obj, ActivityLog.CREATED)
         self._tell_custodian(custodian.agreement_snapshot(None), obj)
         if asked is not None:
-            assignment.request_assignment(obj, asked, by=self.request.user)
+            assignment.request_assignment(
+                obj, asked, by=self.request.user,
+                preferred_start=pref_start, preferred_duration=pref_len)
 
     def perform_update(self, serializer):
         """`psychologist` in an edit says who the child SHOULD be with, and
@@ -152,6 +156,9 @@ class ChildViewSet(viewsets.ModelViewSet):
         # untick it, pick the holder back, and the holder lost the history.
         # Absent means unchanged (request_assignment), not "carry it".
         carry = data.pop("assignee_sees_history", None)
+        said_pref = "preferred_start" in data
+        pref_start = data.pop("preferred_start", None)
+        pref_len = data.pop("preferred_duration", None)
         if (role_of(self.request) not in (Role.ADMINISTRATOR, Role.STAFF)
                 or "assigned_psychologist" not in data):
             obj = serializer.save()
@@ -171,7 +178,10 @@ class ChildViewSet(viewsets.ModelViewSet):
             assignment.withdraw_pending(obj, by=self.request.user)
         else:
             assignment.request_assignment(obj, wanted, by=self.request.user,
-                                          carry_history=carry)
+                                          carry_history=carry,
+                                          preferred_start=(pref_start if said_pref
+                                                           else assignment.UNSET),
+                                          preferred_duration=pref_len)
 
     def get_queryset(self):
         # Inactive (terminated) cases stay reachable by id - the profile view

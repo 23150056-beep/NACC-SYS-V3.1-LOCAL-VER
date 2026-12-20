@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
-import { ConfirmDialog, Icon } from '../ui';
+import { Button, ConfirmDialog, Icon } from '../ui';
 import { useAuth } from './AuthContext';
 
 /* "Are you sure you want to proceed?" before anything is saved, sent or
@@ -89,6 +89,19 @@ export function ConfirmProvider({ children }) {
                 </div>
               ))}
             </dl>
+          )}
+          {/* Optional, for an end dialog that needs more than a sentence:
+              `content` is any node (a list, a warning), and `actions` are
+              extra buttons - [{ value, label }] - that close the dialog and
+              resolve with their `value`. Closing any other way still
+              resolves as before, so nothing that ignores these changes. */}
+          {request.content}
+          {request.actions?.length > 0 && (
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 14 }}>
+              {request.actions.map((a) => (
+                <Button key={a.value} type="button" variant="secondary" size="sm" onClick={() => settle(a.value)}>{a.label}</Button>
+              ))}
+            </div>
           )}
         </ConfirmDialog>
       )}

@@ -22,6 +22,8 @@ import RemoveDuplicateDialog from './children/RemoveDuplicateDialog';
 import { ASSIGNMENT_ANSWER_MS, PA_HINT, fmtDay, fmtTime, localDate, needsAttention } from './children/shared';
 import './children/records.css';
 import { ageFrom, ageGroup, caseRef, termReasons } from '../utils/child';
+import { dayAndTime } from '../utils/time';
+import { getBriefFacts } from '../api/assistant';
 import AssignmentRequests from '../components/AssignmentRequests';
 
 // Live "who else has this record open" chip — polls the presence heartbeat endpoint.
@@ -492,6 +494,78 @@ export default function Children() {
     setForm(formFromRecord(c));
   };
 
+  /* The end dialog of every NEW record (owner, 20 Dec 2026): what was saved,
+   * what was asked of a psychologist, and what is still missing, with the
+   * three ways on. It replaces the plain "Record added" toast and folds in the
+   * branches that used to be separate - "Request sent", the custodian's
+   * confirmation text and a referral that did not upload.
+   *
+   * "Next steps" lists only what is still missing. A social worker's come from
+   * the server (brief_facts.next_steps, the same rules as the Dashboard); the
+   * ISA gets none there, and a failed or slow answer (> 3 s) falls back to the
+   * same short list worked out from what this save knows. */
+  const endNewRecord = async ({ saved, name, asking, assignee, referralFile, referralFailed, referralReason, preferred }) => {
+    const ref = caseRef(saved.id);
+    const fallback = () => {
+      const steps = [];
+      if (!referralFile || referralFailed) steps.push('Upload the case referral - no session can be booked without it.');
+      if (!asking) steps.push('Ask a psychologist to take the case.');
+      if (!saved.social_worker) steps.push('Assign a social worker.');
+      return steps;
+    };
+    let steps = null;
+    if (!isAdmin) {
+      try {
+        const facts = await Promise.race([
+          getBriefFacts(saved.id),
+          new Promise((_, reject) => { setTimeout(() => reject(new Error('slow')), 3000); }),
+        ]);
+        if (Array.isArray(facts?.next_steps)) steps = facts.next_steps.map((x) => x.text).filter(Boolean);
+      } catch { /* the on-screen list below */ }
+    }
+    if (steps === null) steps = fallback();
+    const noSw = !saved.social_worker && isAdmin;
+    const swName = saved.social_worker_name
+      || socialWorkers.find((w) => String(w.id) === String(saved.social_worker))?.name || '';
+    const line = noSw
+      ? `${name}'s record is saved. It has no social worker yet - assign one from the record.`
+      : isAdmin
+        ? `${name}'s record is saved and ${swName ? `is now in ${swName}'s Records` : 'is with its social worker'}.`
+        : `${name}'s record is saved and is now in your Records.`;
+    const para = { margin: '10px 0 0', fontSize: 14, lineHeight: 1.6, color: 'var(--text-body)' };
+    const choice = await notice({
+      title: `Record saved - ${ref}`,
+      description: line,
+      content: (
+        <>
+          {asking && (
+            <p style={para}>
+              Request sent to {assignee}. The child joins their records once they accept; their answer comes to your notifications.
+              {preferred ? ` You asked for the first session on ${dayAndTime(preferred)}.` : ''}
+            </p>
+          )}
+          {saved.custodian_consent_text && <p style={para}>A confirmation text was sent to the custodian.</p>}
+          {referralFailed && (
+            <Alert tone="warning" icon={<Icon name="alert-triangle" size={18} />} style={{ marginTop: 10 }}>
+              The case referral file did not upload ({referralReason}). Open the record and upload it - no session can be booked without it.
+            </Alert>
+          )}
+          {steps.length > 0 && (
+            <div style={{ marginTop: 12 }}>
+              <div style={{ fontWeight: 800, fontSize: 13, color: 'var(--text-strong)' }}>Next steps:</div>
+              <ol style={{ margin: '4px 0 0', paddingLeft: 20, listStyleType: 'decimal', fontSize: 13.5, lineHeight: 1.55, color: 'var(--text-body)' }}>
+                {steps.map((t) => <li key={t}>{t}</li>)}
+              </ol>
+            </div>
+          )}
+        </>
+      ),
+      actions: [{ value: 'open', label: 'Open the record' }, { value: 'another', label: 'Add another record' }],
+    });
+    if (choice === 'open') setSel(saved);
+    else if (choice === 'another') openCreate();
+  };
+
   /* /children?openCreate=1 opens the intake form straight away — it is what the
    * dashboard's "Add Record" action links to. The parameter is cleared once
    * used so a refresh, or a back-navigation, does not reopen the form over
@@ -577,16 +651,19 @@ export default function Children() {
     const askLine = asking
       ? ` ${assignee} is asked to take the case, and ${name} joins their records once they accept.`
       : withdrawing ? ` The request to ${wasAsked} is withdrawn, and ${name} stays with ${holderName}.` : '';
+    const preferred = asking && form.preferred_start ? dayAndTime(form.preferred_start) : '';
     const ok = await confirm({
       description: form.id
         ? `This saves your changes to ${name}'s record.${askLine}`
         : `This adds ${name} to Records. The child's name cannot be changed once the record is saved, so check the spelling.${askLine}`,
       confirmLabel: form.id ? 'Yes, save changes' : 'Yes, add the record',
       details: form.id
-        ? [['Asks to take the case', asking ? assignee : null], ['Withdraws the request to', withdrawing ? wasAsked : null],
+        ? [['Asks to take the case', asking ? assignee : null], ['Preferred first session', preferred],
+           ['Withdraws the request to', withdrawing ? wasAsked : null],
            ['Stays with', withdrawing ? holderName : null], ['Psychologist', clearing ? 'Unassigned' : null]]
         : [['Category', form.case_category], ['Case type', form.case_type],
            ['Date of birth or given date of birth', form.birth_date], ['Psychologist', asking ? `${assignee} (asked to accept)` : 'Unassigned'],
+           ['Preferred first session', preferred],
            ['Case referral', form.referralFile?.name]],
     });
     if (!ok) return false;
@@ -617,6 +694,20 @@ export default function Children() {
     // The history choice goes with a request, so only where there is one to
     // make or to keep: never with the holder, and never with nobody.
     if (!pick || pick === holder) delete payload.assignee_sees_history;
+    // The preferred first session rides with a request too. Asking the same
+    // pending psychologist again may change it, so it goes for any pick that
+    // is not the holder; the server ignores it where no request is made.
+    if (pick && pick !== holder && payload.preferred_start) {
+      payload.preferred_duration = Number(payload.preferred_duration) || 60;
+    } else if (form.id && pick && pick !== holder && !payload.preferred_start
+        && form._record?.pending_assignment?.preferred_start
+        && String(form._record.pending_assignment.psychologist) === String(pick)) {
+      // Cleared on an edit that keeps asking the same psychologist: say so.
+      payload.preferred_start = null;
+      delete payload.preferred_duration;
+    } else {
+      delete payload.preferred_start; delete payload.preferred_duration;
+    }
     // Only when the form holds one: a record loaded before this field existed
     // must not send "none" and quietly take the record off its social worker.
     if (payload.social_worker === '') payload.social_worker = null;
@@ -645,6 +736,7 @@ export default function Children() {
          and no idea why — which is exactly the dead end this field was added
          to remove. */
       let referralFailed = false;
+      let referralReason = '';
       if (referralFile && saved?.id) {
         const fd = new FormData();
         fd.append('child', saved.id);
@@ -652,16 +744,31 @@ export default function Children() {
         fd.append('description', 'Case referral');
         try {
           await api.post('/case-referrals/', fd);
-        } catch {
+        } catch (upErr) {
           referralFailed = true;
+          referralReason = firstError(upErr.response?.data, 'the upload failed');
         }
+      }
+
+      if (!form.id) {
+        // A new record always ends with one end dialog (owner, 20 Dec 2026):
+        // what was saved, what was asked, what is still missing.
+        const was = form;
+        setForm(null);
+        load();
+        refreshActivity();
+        await endNewRecord({
+          saved, name, asking, assignee, referralFile, referralFailed, referralReason,
+          preferred: was.preferred_start || '',
+        });
+        return true;
       }
 
       if (referralFailed) {
         toast.error('Record saved, but the case referral did not upload. '
           + 'Open the record and try again — sessions cannot be booked without it.');
       } else if (!asking && !clearing && !withdrawing) {
-        toast.success(form.id ? 'Record updated' : 'Record added');
+        toast.success('Record updated');
       }
       const was = form;
       setForm(null);

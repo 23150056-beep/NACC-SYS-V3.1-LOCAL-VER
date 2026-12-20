@@ -14,6 +14,9 @@ export const EMPTY = {
   date_of_admission: '', date_of_placement_to_custodian: '', type_of_adoption: '',
   referral_source: '', referral_reason: '', education_level: '', current_placement: '', medical_notes: '',
   recommendation: '',
+  // A wish for the first session, sent only with a request to a psychologist.
+  // 'YYYY-MM-DDTHH:MM:00' in local wall-clock time, or ''.
+  preferred_start: '', preferred_duration: 60,
 };
 
 /* One token for one submission of Add Record (backend children/duplicates.py).
@@ -39,7 +42,7 @@ export function newIntakeToken() {
 /* What a form holds that is not something the person typed. A draft is worth
  * keeping, and offering back, only when an answer was; the token and the
  * history tick are there from the moment the form opens. */
-export const NOT_AN_ANSWER = ['assignee_sees_history', 'intake_token'];
+export const NOT_AN_ANSWER = ['assignee_sees_history', 'intake_token', 'preferred_duration'];
 
 /* Who, and which number, texting consent was given for. Consent belongs to
  * that pair (pages/children/CustodianFields.jsx): change either and it is
@@ -52,10 +55,21 @@ export const consentKey = (name, number) => `${String(name || '').trim()}|${numb
  * it untouched changes nothing. `_origPsychologist` stays the holder - the
  * carry-history choice is about moving the child away from them. `_record` is
  * the record as it was opened, which the edit rules below compare against. */
+const pad2 = (n) => String(n).padStart(2, '0');
+// A stored moment as the local wall-clock string the form holds.
+const localStart = (iso) => {
+  if (!iso) return '';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}T${pad2(d.getHours())}:${pad2(d.getMinutes())}:00`;
+};
+
 export const formFromRecord = (c) => {
   const pending = c.pending_assignment;
   return {
     ...EMPTY, ...c,
+    preferred_start: localStart(pending?.preferred_start),
+    preferred_duration: pending?.preferred_duration || 60,
     psychologist: String(pending?.psychologist || c.psychologist || ''),
     _origPsychologist: c.psychologist || '',
     _basePsychologist: String(pending?.psychologist || c.psychologist || ''),

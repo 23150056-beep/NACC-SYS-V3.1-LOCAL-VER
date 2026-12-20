@@ -11,7 +11,7 @@ import {
 } from '../../ui';
 import { ADMISSION, CASE_TYPE_FIELDS, PLACEMENT, SPECIAL_NEEDS, dateFieldFor } from '../../config/caseData';
 import { PURPOSE_LABEL, fmtDay, fmtTime, localDate } from './shared';
-import { clock, clockRange } from '../../utils/time';
+import { clock, clockRange, dayAndTime } from '../../utils/time';
 import { firstError } from '../../utils/errors';
 import { termReasons } from '../../utils/child';
 import { shortDate } from '../../utils/time';
@@ -224,7 +224,9 @@ export default function ChildDrawer({ child, upcoming = [], canEdit, canTerminat
       // Asked, not yet accepted (backend children/assignment.py) - and the last
       // answer when it was no. Both come only to the ISA and social workers.
       ...(child.pending_assignment
-        ? [['Waiting on', `${child.pending_assignment.psychologist_name} to accept`]] : []),
+        ? [['Waiting on', `${child.pending_assignment.psychologist_name} to accept`],
+           ...(child.pending_assignment.preferred_start
+             ? [['You asked for', dayAndTime(child.pending_assignment.preferred_start)]] : [])] : []),
       ...(!child.pending_assignment && child.declined_assignment
         ? [['Declined by', `${child.declined_assignment.psychologist_name}: “${child.declined_assignment.reason}”`]] : []),
       ['Social Worker', child.social_worker_name || 'No social worker yet', null, child.social_worker],
@@ -494,7 +496,8 @@ export default function ChildDrawer({ child, upcoming = [], canEdit, canTerminat
                     <p className="racco-cd-small" style={{ margin: 0 }}><strong>Upload the case referral first.</strong> No session can be booked until it is on file.</p>
                   )}
                   {!hasPsychologist && asking && (
-                    <p className="racco-cd-small" style={{ margin: 0 }}>Waiting on {asking.psychologist_name} to accept. Times show here once they do.</p>
+                    <p className="racco-cd-small" style={{ margin: 0 }}>Waiting on {asking.psychologist_name} to accept. Times show here once they do.
+                      {asking.preferred_start ? ` You asked for ${dayAndTime(asking.preferred_start)}.` : ''}</p>
                   )}
                   {!hasPsychologist && declined && (
                     <p className="racco-cd-small" style={{ margin: 0 }}>{declined.psychologist_name} declined, so no psychologist holds this child.{askFromEdit}</p>
