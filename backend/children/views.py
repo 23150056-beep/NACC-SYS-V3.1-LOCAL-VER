@@ -275,27 +275,10 @@ class ChildViewSet(viewsets.ModelViewSet):
                             status=status.HTTP_400_BAD_REQUEST)
         # The ISA's list, or the psychologist's - and a psychologist's reason
         # only when the record bears it out (children/termination.py).
-        cleaned, errors = termination.check_closure(role_of(request), child, request.data)
+        record, errors = termination.close(
+            child, by=request.user, role=role_of(request), data=request.data)
         if errors:
             return Response(errors, status=status.HTTP_400_BAD_REQUEST)
-        record = TerminationRecord.objects.create(
-            child=child, terminated_by=request.user,
-            reason_category=cleaned["reasons"][0], reasons=cleaned["reasons"],
-            referral_where=cleaned["referral_where"], referral_who=cleaned["referral_who"],
-            referral_when=cleaned["referral_when"], note=cleaned["note"])
-        child.status = Child.INACTIVE
-        child.case_status = Child.STAGE_TERMINATED
-        child.save(update_fields=["status", "case_status", "updated_at"])
-        self._log(child, ActivityLog.ARCHIVED)
-        # A closed case has nobody left to ask.
-        assignment.withdraw_pending(child, by=request.user)
-        # The pre-assessment it followed reads "closed" (clinical/outcome.py).
-        from clinical import outcome
-        outcome.record_closed(child, request.user)
-        # The record's social worker is told when someone else closes it.
-        sw = child.social_worker
-        if sw is not None and sw.pk != request.user.pk and sw.status == sw.ACTIVE:
-            email_notifications.case_closed(child, sw, by=request.user, on=record.date)
         return Response({
             "status": "inactive",
             "termination": {

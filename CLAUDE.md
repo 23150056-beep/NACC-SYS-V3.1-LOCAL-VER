@@ -1636,8 +1636,14 @@ record bears it out:
   is emailed `case_closed` when someone else closes it** (active account only;
   case reference, who closed it and the date - never reasons, summary, where,
   who or any name); the bell's Archived line already reaches them as a Child line
-  of their own record. Demo data: `seed_demo_data` creates no closures;
-  `import_demo_data` fills reasons and where/who/when for fixture closures that
+  of their own record. Demo data: `seed_demo_data` closes four
+  steady-cohort children last, through `termination.close` - the same function the
+  terminate endpoint calls, so a seeded closure passed `check_closure` - two by their
+  psychologist (an open reason: Sessions completed where open) and two by the ISA
+  (Reunified with family, or Adoption finalized for an Adoption), spread over both
+  social workers, back-dated 10-55 days, no emails, upcoming sessions cancelled; a
+  slot with no qualifying child is skipped with a printed line
+  (`children/tests/test_demo_closures.py`). `import_demo_data` fills reasons and where/who/when for fixture closures that
   lack them (`children/demo_closures.py`, fictional offices only).
 - **Terminating ends with an end dialog** (`useNotice`, owner 30 Sep 2026):
   "Case terminated", reading back the child and case number, the reason, the

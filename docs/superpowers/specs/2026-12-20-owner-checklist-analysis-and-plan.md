@@ -369,5 +369,6 @@ contradicted.
   otherwise.
 - **The shared confirm dialog** uses `disabled` rather than `aria-disabled`
   while it works (existing, not changed here).
-- **Demo data**: `seed_demo_data` creates no closures, so the archive and
-  reopen screens need a case closed by hand to try them locally.
+- **Demo data**: `seed_demo_data` now closes four steady-cohort cases through
+  `termination.close` (two by psychologists, two by the ISA, both social workers
+  holding one), so the archive and reopen screens can be tried straight away.

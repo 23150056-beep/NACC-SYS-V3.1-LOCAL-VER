@@ -151,3 +151,45 @@ def check_closure(role, child, data):
         errors["referral_when"] = "That date is more than a year away - check it."
     cleaned["referral_when"] = parsed
     return cleaned, errors
+
+
+def close(child, *, by, role, data, notify=True):
+    """Close a case: the one path the terminate endpoint AND the demo seeder
+    use, so a closure can only exist if it passed `check_closure`.
+
+    Returns (record, errors). On errors nothing was changed. Creates the
+    TerminationRecord, makes the child inactive and terminated, writes the
+    Archived activity line (addressed to the assigned psychologist), withdraws
+    an open assignment request, marks the pre-assessment outcome closed and,
+    when `notify`, emails the record's social worker if somebody else closed it.
+    """
+    from accounts import email_notifications
+    from activity.models import ActivityLog
+    from activity.services import log_activity
+    from children import assignment
+    from clinical import outcome
+
+    cleaned, errors = check_closure(role, child, data)
+    if errors:
+        return None, errors
+    record = TerminationRecord.objects.create(
+        child=child, terminated_by=by,
+        reason_category=cleaned["reasons"][0], reasons=cleaned["reasons"],
+        referral_where=cleaned["referral_where"], referral_who=cleaned["referral_who"],
+        referral_when=cleaned["referral_when"], note=cleaned["note"])
+    child.status = Child.INACTIVE
+    child.case_status = Child.STAGE_TERMINATED
+    child.save(update_fields=["status", "case_status", "updated_at"])
+    log_activity(
+        by, ActivityLog.ARCHIVED, ActivityLog.RECORD,
+        entity_type="Child", entity_label=getattr(child, "fullname", ""),
+        entity_id=child.id, recipient=child.assigned_psychologist)
+    # A closed case has nobody left to ask.
+    assignment.withdraw_pending(child, by=by)
+    # The pre-assessment it followed reads "closed" (clinical/outcome.py).
+    outcome.record_closed(child, by)
+    # The record's social worker is told when someone else closes it.
+    sw = child.social_worker
+    if notify and sw is not None and sw.pk != by.pk and sw.status == sw.ACTIVE:
+        email_notifications.case_closed(child, sw, by=by, on=record.date)
+    return record, {}
