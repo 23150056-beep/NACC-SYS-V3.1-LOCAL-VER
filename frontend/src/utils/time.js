@@ -12,6 +12,10 @@
  * stops being easier to read than the date itself.
  */
 
+import { agencyParts, agencyDay, agencyDateText, addDays } from './agencyTime.js';
+
+export * from './agencyTime.js';
+
 const DATE = { day: 'numeric', month: 'short', year: 'numeric' };
 
 /** "2:05 PM" — every time on screen is on the 12-hour clock.
@@ -20,7 +24,10 @@ const DATE = { day: 'numeric', month: 'short', year: 'numeric' };
  * clock, so a browser set to a 24-hour region (en-GB, most of Europe) printed
  * 14:05 however the rest of the app wrote it, and even `hour12: true` there
  * comes back as "2:05 pm". Takes what the API sends — "14:05" or "14:05:00"
- * from a time field, an ISO timestamp from a datetime — or a Date.
+ * from a time field, an ISO timestamp from a datetime — or a Date. A Date is
+ * an INSTANT, read in the agency's zone; a calendar's wall-clock Date (local
+ * fields already are the agency's) must use wallClock() instead, or it would
+ * be shifted twice.
  */
 export function clock(value) {
   if (value == null || value === '') return '';
@@ -31,10 +38,10 @@ export function clock(value) {
     h = Number(hhmm[1]);
     m = Number(hhmm[2]);
   } else {
-    const d = value instanceof Date ? value : new Date(value);
-    if (Number.isNaN(d.getTime())) return '';
-    h = d.getHours();
-    m = d.getMinutes();
+    const p = agencyParts(value);
+    if (!p) return '';
+    h = p.hour;
+    m = p.minute;
   }
   return `${h % 12 || 12}:${String(m).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`;
 }
@@ -70,22 +77,16 @@ export function exactDate(iso) {
 /** "12 Aug 2026" — the day, without the time. */
 export function shortDate(iso) {
   if (!iso) return '';
-  // A date with no time ("2027-03-14") is a day, not a moment. new Date() reads
-  // it as UTC midnight, which is the evening before in any zone west of UTC, so
-  // it is built as a local day instead.
-  const day = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(iso));
-  const d = day ? new Date(Number(day[1]), Number(day[2]) - 1, Number(day[3])) : new Date(iso);
-  return d.toLocaleDateString(undefined, DATE);
+  // A day-only string is a day, not a moment; agencyDateText keeps it on its
+  // own day. A moment is shown on its agency day, whatever the browser's zone.
+  return agencyDateText(iso, DATE);
 }
 
 /** "Mon, Nov 9, 2026" — a fixed en-US day with its weekday, whatever the
  *  browser's region. Empty for a missing or unreadable value. */
 export function weekdayDate(iso) {
   if (!iso) return '';
-  const day = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(iso));
-  const d = day ? new Date(Number(day[1]), Number(day[2]) - 1, Number(day[3])) : new Date(iso);
-  if (Number.isNaN(d.getTime())) return '';
-  return d.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' });
+  return agencyDateText(iso, { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' }, 'en-US');
 }
 
 /** "Mon, Nov 9, 2026, 3:05 PM" — the weekday date plus the 12-hour time. */
@@ -105,7 +106,7 @@ export function timeAgo(iso) {
   if (secs < 86400) return `${Math.round(secs / 3600)} hr ago`;
   if (secs < 604800) return `${Math.round(secs / 86400)} d ago`;
   // Past a week, "9 d ago" makes the reader do arithmetic. Give them the date.
-  return new Date(iso).toLocaleDateString(undefined, DATE);
+  return shortDate(iso);
 }
 
 /* Typing a time into a box of the 12-hour clock ("03:00", AM/PM beside it).
@@ -159,19 +160,20 @@ export function timeValue(text, period) {
 }
 
 /* The one "within the next 7 days" rule (Records and Monitoring read it): the
- * agency day is today through today + 6. A session also has to still be ahead,
- * which the caller checks against its own start. `day` is a Date. */
+ * agency day is today through today + 6, as 'YYYY-MM-DD' strings. A session
+ * also has to still be ahead, which the caller checks against its own start.
+ * `day` is a 'YYYY-MM-DD' (preferred) or a Date instant. */
 export function weekAheadDays(now = new Date()) {
-  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-  return { today, last: new Date(today.getFullYear(), today.getMonth(), today.getDate() + 6) };
+  const today = agencyDay(now);
+  return { today, last: addDays(today, 6) };
 }
 export function isInNextSevenDays(day, now = new Date()) {
   const { today, last } = weekAheadDays(now);
-  const d = new Date(day.getFullYear(), day.getMonth(), day.getDate());
-  return d >= today && d <= last;
+  const d = agencyDay(day);
+  return d !== '' && d >= today && d <= last;
 }
 /* A scheduled session that is within the next 7 days and not yet over. */
 export function isUpcomingThisWeek(start, now = new Date()) {
   const d = new Date(start);
-  return !Number.isNaN(d.getTime()) && d >= now && isInNextSevenDays(d, now);
+  return !Number.isNaN(d.getTime()) && d >= now && isInNextSevenDays(agencyDay(start), now);
 }

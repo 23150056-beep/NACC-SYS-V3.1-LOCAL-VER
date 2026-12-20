@@ -3375,6 +3375,15 @@ reads says "9:30 AM", never "09:30".
   `:focus-visible` control to `position: relative; z-index: 1`, which paints
   a focused select over an arrow drawn beside it - the shared `Select`'s own
   arrow vanishes the same way.
+- **Screens use the agency's zone, not the browser's** (20 Dec 2026).
+  `frontend/src/utils/agencyTime.js` (re-exported by `utils/time.js`) holds
+  `AGENCY_TIME_ZONE`, pinned to `settings.TIME_ZONE` by
+  `config/tests/test_agency_time_zone.py`, and the helpers: `agencyParts`,
+  `agencyDay`, `agencyToday`, `addDays`, `dayDiff`, `agencyDateText`, and the
+  wall-clock bridge for react-big-calendar (`toWall`, `addWallMinutes`,
+  `wallClock`, `fromWall`). `clock(Date)` reads an instant in the agency zone;
+  a calendar wall Date uses `wallClock`. `npm run test:time` runs
+  `scripts/agency-time.test.mjs` under five `TZ` values.
 - **The calendar's formats are pinned** (`CAL_FORMATS` in `Schedule.jsx`); the
   localizer's defaults ask the locale.
 - **Server prose goes through `config/clock.py`**: booking refusals, the
