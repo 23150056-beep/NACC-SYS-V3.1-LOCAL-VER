@@ -16,6 +16,27 @@ AGE_BANDS = [
 UNSPECIFIED_AGE = "Unspecified age"
 
 
+def count_pre_assessments_not_finished(children, request=None):
+    """Active children in `children` whose pre-assessment is not finished
+    (Child.pre_assessment_not_finished: not started, in progress, or
+    re-assessing). The Agency Summary, the assistant and the Dashboard census
+    all count this way. With `request`, pre-assessments are read through the
+    carry-history rule exactly as the census does; without it every row is
+    read. One query for the children and one for their pre-assessments."""
+    from django.db.models import Prefetch
+
+    from accounts.scoping import hide_earlier_history
+    from children.models import Child
+    from clinical.models import PreAssessment
+
+    pas = PreAssessment.objects.all()
+    if request is not None:
+        pas = hide_earlier_history(pas, request, "psychologist")
+    rows = children.filter(status=Child.ACTIVE).prefetch_related(
+        Prefetch("pre_assessments", queryset=pas))
+    return sum(1 for c in rows if c.pre_assessment_not_finished())
+
+
 def age_on(birth_date, today):
     """Whole years on `today`, or None when there is no birth date."""
     if not birth_date:

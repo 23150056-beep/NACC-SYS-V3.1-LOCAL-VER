@@ -103,8 +103,31 @@ class ScopeTest(StatisticsBase):
         self.assertEqual(2, self.stats(self.admin, measure="closures")["total"])
 
     def test_pending_pre_assessments_are_scoped_like_the_dashboard(self):
+        # Children whose pre-assessment is not finished: Pia's Mario; for the
+        # ISA also Tomas (in progress) and Una (never started).
         self.assertEqual(1, self.stats(self.psy, measure="pre_assessments")["total"])
-        self.assertEqual(2, self.stats(self.admin, measure="pre_assessments")["total"])
+        self.assertEqual(3, self.stats(self.admin, measure="pre_assessments")["total"])
+
+    def test_pending_pre_assessments_count_children_by_the_rule(self):
+        # A closed child's open row does not count.
+        PreAssessment.objects.create(child=self.m3, psychologist=self.psy,
+                                     status=PreAssessment.IN_PROGRESS)
+        self.assertEqual(1, self.stats(self.psy, measure="pre_assessments")["total"])
+        # An abandoned open row older than Maria's completed one does not
+        # make her unfinished.
+        old = PreAssessment.objects.create(child=self.m1, psychologist=self.psy,
+                                           status=PreAssessment.IN_PROGRESS)
+        PreAssessment.objects.filter(pk=old.pk).update(
+            created_at=timezone.now() - timedelta(days=30))
+        self.assertEqual(1, self.stats(self.psy, measure="pre_assessments")["total"])
+        # A live re-assessment, started after the completion, does.
+        PreAssessment.objects.create(child=self.m1, psychologist=self.psy,
+                                     status=PreAssessment.IN_PROGRESS)
+        self.assertEqual(2, self.stats(self.psy, measure="pre_assessments")["total"])
+        # Two open rows on one child are still one child.
+        PreAssessment.objects.create(child=self.m2, psychologist=self.psy,
+                                     status=PreAssessment.IN_PROGRESS)
+        self.assertEqual(2, self.stats(self.psy, measure="pre_assessments")["total"])
 
 
 class DefaultsTest(StatisticsBase):
@@ -248,11 +271,20 @@ class ScreenParityTest(StatisticsBase):
                          self.counts(self.stats(self.admin, measure="closures", by="reason")))
 
     def test_pending_pre_assessments_match_the_agency_summary(self):
-        # The Dashboard no longer carries a row count of its own (it counts
-        # children, through the census); the Summary's figure is the one left.
         summary = self._screen(self.admin, "/api/reports/summary/")
         self.assertEqual(summary["pending_pre_assessments"],
                          self.stats(self.admin, measure="pre_assessments")["total"])
+
+    def test_pending_pre_assessments_match_each_callers_dashboard(self):
+        # A live re-assessment is in `reassessing`, on top of the three
+        # buckets, and counts as not finished.
+        PreAssessment.objects.create(child=self.m1, psychologist=self.psy,
+                                     status=PreAssessment.IN_PROGRESS)
+        for user in (self.admin, self.psy):
+            census = self._screen(user, "/api/reports/dashboard/")["census"]["by_pre_assessment"]
+            self.assertEqual(
+                census["not_started"] + census["in_progress"] + census["reassessing"],
+                self.stats(user, measure="pre_assessments")["total"])
 
 
 class ScreenLinkTest(StatisticsBase):
@@ -284,7 +316,7 @@ class WordingTest(StatisticsBase):
     def test_singular_and_plural(self):
         self.assertEqual("1 pending pre-assessment",
                          self.stats(self.psy, measure="pre_assessments")["title"])
-        self.assertEqual("2 pending pre-assessments",
+        self.assertEqual("3 pending pre-assessments",
                          self.stats(self.admin, measure="pre_assessments")["title"])
 
     def test_the_title_is_the_total_then_the_subject(self):

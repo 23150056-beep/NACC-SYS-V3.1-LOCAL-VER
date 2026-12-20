@@ -2449,7 +2449,7 @@ button: "Pre-Assessment" with Not started / Started · Consent / In progress ·
   Monitoring's label, `paRecordWord`, not "Completed"). The Dashboard card's
   three boxes and its "N open" all come from `preAssessmentCounts`; the
   dashboard's row counts `unassessed` and `pending_pre_assessments` are gone
-  (the Agency Summary keeps its own `pending_pre_assessments`). The team list
+  (the Agency Summary's `pending_pre_assessments` counted pre-assessment ROWS until 20 Dec 2026; it now counts ACTIVE children by the same rule, agency-wide, through `Child.pre_assessment_not_finished()` and `clinical.reports.count_pre_assessments_not_finished`, which the assistant's "pending pre-assessments" statistic also reads over the asker's own children and the carry-history rule, so the census, the Summary and the chatbot cannot drift). The team list
   and the Summary's table column say "pre-assessments": they count completed
   PreAssessment rows, not sessions.
 

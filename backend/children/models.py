@@ -326,6 +326,18 @@ class Child(models.Model):
             return False
         return not any(c.status == "signed" for c in self.consents.all())
 
+    def pre_assessment_not_finished(self):
+        """True when the pre-assessment is not finished: not started, in
+        progress, or a Completed child with a live re-assessment open (the
+        census's not_started + in_progress + reassessing). The same rule as
+        pre_assessment_progress()['state'] != 'completed'; the one place the
+        Agency Summary, the assistant and the census read. Iterates .all() so
+        a prefetch keeps list views flat."""
+        pas = list(self.pre_assessments.all())
+        if any(p.status == "completed" for p in pas):
+            return bool(live_open_pre_assessments(pas))
+        return True
+
     def pre_assessment_progress(self):
         """Where the psychologist is in the pre-assessment, for the child's
         page, Monitoring and the wizard's list. Same keys in every state.

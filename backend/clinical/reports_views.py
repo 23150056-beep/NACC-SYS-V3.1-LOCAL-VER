@@ -359,8 +359,10 @@ class SummaryReportView(generics.GenericAPIView):
         for t in term_qs:
             by_reason[t.reason_category] = by_reason.get(t.reason_category, 0) + 1
         data["terminations_by_reason"] = by_reason
-        data["pending_pre_assessments"] = (PreAssessment.objects
-                                           .exclude(status=PreAssessment.COMPLETED).count())
+        # Children whose pre-assessment is not finished, agency-wide (the
+        # Summary is counts with no names), by the census's own rule.
+        data["pending_pre_assessments"] = reports.count_pre_assessments_not_finished(
+            Child.objects.all())
         # Per-psychologist active caseload (children assigned).
         caseload = {}
         for c in (Child.objects.filter(status=Child.ACTIVE)

@@ -921,8 +921,11 @@ def _resolve_statistics(request, args):
         notes.insert(0, _duration_note(dur, dated=start is not None))
         median = (dur["median_days"], "median time in pre-assessment")
     else:                                          # pending pre-assessments — Dashboard
-        total = scope_to_visible(
-            PreAssessment.objects.exclude(status=PreAssessment.COMPLETED), request).count()
+        # Children, by the census's rule: not started, in progress or
+        # re-assessing, over the asker's own active children.
+        from clinical.reports import count_pre_assessments_not_finished
+        total = count_pre_assessments_not_finished(
+            scope_to_visible(Child.objects.all(), request, path=None), request)
 
     if period:
         span = " " + period.replace("_", " ")

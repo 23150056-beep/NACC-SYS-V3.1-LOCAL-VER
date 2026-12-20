@@ -126,8 +126,28 @@ class SummaryTest(ReportsBase):
         self.assertEqual(resp.status_code, 200)
         self.assertEqual(resp.data["total"], 1)  # completed only
         self.assertEqual(resp.data["children"], 1)
+        # Ana's open row was started after her completed one: a live
+        # re-assessment, so her pre-assessment is not finished.
         self.assertEqual(resp.data["pending_pre_assessments"], 1)
         self.assertEqual(resp.data["terminations_by_reason"], {"Reunified with family": 1})
+
+    def test_summary_pending_counts_children_by_the_census_rule(self):
+        self._auth("a@racco1.gov.ph")
+
+        def pending():
+            return self.client.get("/api/reports/summary/").data["pending_pre_assessments"]
+        self.assertEqual(pending(), 0)                      # Ana is completed
+        PreAssessment.objects.create(child=self.child, psychologist=self.psy,
+                                     status="in_progress")  # live re-assessment
+        self.assertEqual(pending(), 1)
+        ben = Child.objects.create(fullname="Ben", assigned_psychologist=self.psy)
+        self.assertEqual(pending(), 2)                      # never started
+        PreAssessment.objects.create(child=ben, psychologist=self.psy,
+                                     status="in_progress")
+        self.assertEqual(pending(), 2)                      # still one child
+        ben.status = Child.INACTIVE
+        ben.save()
+        self.assertEqual(pending(), 1)                      # closed: out
 
     def test_summary_forbidden_for_psychologist(self):
         self._auth("p@racco1.gov.ph")
