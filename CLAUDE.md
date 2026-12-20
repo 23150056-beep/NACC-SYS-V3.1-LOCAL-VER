@@ -3696,7 +3696,7 @@ that must be read: the end dialogs (`useNotice`) are.
 Both of these, every time:
 
 ```
-cd backend && .venv/Scripts/python.exe manage.py test --parallel 4   # 3,879 tests, ~30 s; DATABASE_URL unset
+cd backend && .venv/Scripts/python.exe manage.py test --parallel 4   # 4,226 tests, ~30 s; DATABASE_URL unset
 cd frontend && npm run lint && npm run build
 ```
 
