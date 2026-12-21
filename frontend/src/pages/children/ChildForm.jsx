@@ -16,7 +16,7 @@ import { writtenAddress } from '../../utils/child';
 import { PolishBar, usePolish } from '../../components/PolishWriting';
 import CaseReferralList from '../../components/CaseReferralList';
 import TypedReferralFields from '../../components/TypedReferralFields';
-import { TYPED_KEYS, typedAny, typedFromForm, typedProblems } from '../../config/referral';
+import { TYPED_KEYS, UNREADABLE_TEXT, typedAny, typedFromForm, typedProblems } from '../../config/referral';
 import CustodianFields from './CustodianFields';
 import PsychologistPicker from './PsychologistPicker';
 import PreferredSession from './PreferredSession';
@@ -456,7 +456,7 @@ export default function ChildForm({ form, setForm, draftKey, psychologists, soci
    * same list that holds it for every other answer. */
   const typedNow = typedFromForm(form);
   const typedIssues = typedProblems(typedNow, { todayIso, birthDate: form.birth_date });
-  const referralNeeded = [typedIssues.name && 'refer_name', typedIssues.role && 'refer_role'].filter(Boolean);
+  const referralNeeded = [typedIssues.name && typedIssues.name !== UNREADABLE_TEXT && 'refer_name', typedIssues.role && 'refer_role'].filter(Boolean);
   const needed = [...missingFields.filter(refusedIfBlank), ...referralNeeded];
   const oldBlanks = missingFields.filter((f) => !refusedIfBlank(f));
 
@@ -508,6 +508,8 @@ export default function ChildForm({ form, setForm, draftKey, psychologists, soci
   }
 
   if (typedIssues.on) problems.refer_on = typedIssues.on;
+  if (typedIssues.name === UNREADABLE_TEXT) problems.refer_name = typedIssues.name;
+  if (typedIssues.office) problems.refer_office = typedIssues.office;
 
   // The server's refusal, while the answers it refused are still the ones here.
   const serverMessage = (name) => {

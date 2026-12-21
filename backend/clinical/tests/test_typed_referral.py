@@ -150,6 +150,13 @@ class CreateTest(TypedBase):
                                              format="json")
         self.assertEqual(200, res.status_code, res.data)
 
+    def test_resending_the_same_details_with_stray_spaces_passes(self):
+        pk = self.typed().data["id"]
+        res = self.as_user(self.staff).patch(f"{URL}{pk}/", {"referrer_name": "  Maria Santos ",
+                                                            "referrer_office": " MSWDO Agoo  "},
+                                             format="json")
+        self.assertEqual(200, res.status_code, res.data)
+
     def test_no_name_in_the_activity_line(self):
         from activity.models import ActivityLog
         self.typed()

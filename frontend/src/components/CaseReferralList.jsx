@@ -13,12 +13,13 @@ import { shortDate } from '../utils/time';
  *   referrals     rows from /case-referrals/ (kind "file" | "typed")
  *   onOpen(row)   open or download a file row; omit to show no file button
  *   onReplace(row) the current row's Replace; omit where the viewer cannot
+ *   renderActions(row) buttons beside a row's Replace (Report.jsx's Download)
  *   renderExtra(row) anything under a row (the child page's summary controls)
  */
 const CARD = { display: 'flex', alignItems: 'center', gap: '8px 12px', flexWrap: 'wrap', padding: '10px 13px',
   borderRadius: 'var(--radius-lg)', border: '1px solid var(--border)', background: 'var(--ink-50)' };
 
-function Card({ row, current, onOpen, onReplace, replaceBusy, renderExtra }) {
+function Card({ row, current, onOpen, onReplace, replaceBusy, renderExtra, renderActions }) {
   const typed = row.kind === 'typed';
   const details = referrerLine(row);
   const referred = row.referred_on ? `Referred ${shortDate(row.referred_on)}` : '';
@@ -54,6 +55,7 @@ function Card({ row, current, onOpen, onReplace, replaceBusy, renderExtra }) {
         <div className="racco-cd-small" style={{ fontSize: 12, color: 'var(--text-muted)' }}>{entered}</div>
         {renderExtra?.(row)}
       </div>
+      {renderActions?.(row)}
       {current && onReplace && (
         <Button variant="ghost" size="sm" aria-disabled={replaceBusy || undefined}
                 onClick={() => { if (!replaceBusy) onReplace(row); }}
@@ -65,20 +67,20 @@ function Card({ row, current, onOpen, onReplace, replaceBusy, renderExtra }) {
   );
 }
 
-export default function CaseReferralList({ referrals = [], onOpen, onReplace, replaceBusy = false, renderExtra, compact = false }) {
+export default function CaseReferralList({ referrals = [], onOpen, onReplace, replaceBusy = false, renderExtra, renderActions, compact = false }) {
   const [open, setOpen] = useState(false);
   if (!referrals.length) return null;
   const [current, ...earlier] = referrals;
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: compact ? 6 : 8, minWidth: 0 }}>
-      <Card row={current} current onOpen={onOpen} onReplace={onReplace} replaceBusy={replaceBusy} renderExtra={renderExtra} />
+      <Card row={current} current onOpen={onOpen} onReplace={onReplace} replaceBusy={replaceBusy} renderExtra={renderExtra} renderActions={renderActions} />
       {earlier.length > 0 && (
         <details open={open} onToggle={(e) => setOpen(e.currentTarget.open)}>
           <summary style={{ cursor: 'pointer', fontSize: 13, fontWeight: 700, color: 'var(--text-link)', padding: '2px 0' }}>
             Earlier referrals ({earlier.length})
           </summary>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginTop: 6 }}>
-            {earlier.map((r) => <Card key={r.id} row={r} onOpen={onOpen} renderExtra={renderExtra} />)}
+            {earlier.map((r) => <Card key={r.id} row={r} onOpen={onOpen} renderExtra={renderExtra} renderActions={renderActions} />)}
           </div>
         </details>
       )}

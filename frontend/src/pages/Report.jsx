@@ -315,6 +315,8 @@ export default function Report() {
                   </div>
                   <div style={{ marginLeft: phone ? 0 : 54 }}>
                     <CaseReferralList referrals={g.rows} onOpen={downloadCaseReferral}
+                      renderActions={(f) => (f.kind === 'file'
+                        ? fileButton('download', 'Download', `Download ${f.original_filename || 'case referral'}`, () => downloadCaseReferral(f)) : null)}
                       onReplace={isStaffOrAdmin ? (row) => setUpload({ kind: 'case_referral', child: String(row.child), replacing: row }) : undefined}
                       renderExtra={(f) => (f.ai_summary ? (
                         <div style={{ marginTop: 8, padding: '10px 12px', borderRadius: 'var(--radius-sm)', background: 'var(--blue-50)', border: '1px solid var(--blue-100)' }}>

@@ -160,7 +160,7 @@ export default function UploadDrawer({ kind, child = null, childOptions = [], in
     // Named, because a filed record stays with the child it was filed for:
     // filing it under the wrong child cannot be undone by an edit.
     const ok = await confirm({
-      description: `This files the ${referral ? 'case referral' : 'report'} on ${childName}'s record. `
+      description: `This files the ${referral ? 'case referral' : 'report'} on ${childName}'s record.`
         + `${referral ? replaceNote : ''} Once filed it stays with that child — a file put on the wrong child is filed again on the right one.`,
       confirmLabel: referral ? (replacing ? 'Yes, replace the referral' : 'Yes, upload the referral') : 'Yes, file the report',
       details: [['Child', childName], ['File', fileObj.name],

@@ -374,8 +374,10 @@ class CaseReferralSerializer(_DraftSummaryForWritersOnly, serializers.ModelSeria
                 raise serializers.ValidationError(
                     {"file": "A filed referral's file cannot be replaced. Upload the new version as a new referral."})
             for field in self.TYPED:
-                if field in attrs and attrs[field] != getattr(self.instance, field) \
-                        and (attrs[field] or getattr(self.instance, field)):
+                if field not in attrs:
+                    continue
+                sent = attrs[field].strip() if isinstance(attrs[field], str) else attrs[field]
+                if sent != getattr(self.instance, field) and (sent or getattr(self.instance, field)):
                     raise serializers.ValidationError(
                         {field: "A filed referral's details cannot be edited. File a new referral instead."})
             return attrs
