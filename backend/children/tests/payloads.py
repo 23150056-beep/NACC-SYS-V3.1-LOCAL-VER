@@ -52,3 +52,9 @@ def planted_text():
         token = f"zq{index:02d}{field.name.replace('_', '')}"
         planted[field.name] = token[:field.max_length] if field.max_length else token
     return planted
+
+
+# Where / who / when, required on every closure since 20 Dec 2026.
+CLOSING = {"referral_where": "Sample City Social Welfare Office",
+           "referral_who": "Case Officer, Sample Office",
+           "referral_when": "2026-12-18"}

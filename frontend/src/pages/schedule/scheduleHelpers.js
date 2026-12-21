@@ -251,3 +251,13 @@ export function inWords(minutes) {
   const m = minutes % 60;
   return `in ${h} hr${m ? ` ${m} min` : ''}`;
 }
+
+
+/* The server's rule (scheduling/unmarked.py): still "scheduled" 30 minutes after
+ * its end. A flag on the calendar; nothing is marked for anyone. */
+export const UNMARKED_GRACE_MIN = 30;
+export function isUnmarked(a, now = new Date()) {
+  if (!a || a.status !== 'scheduled') return false;
+  const end = new Date(a.start).getTime() + (a.duration_minutes || 60) * 60000;
+  return end + UNMARKED_GRACE_MIN * 60000 <= now.getTime();
+}

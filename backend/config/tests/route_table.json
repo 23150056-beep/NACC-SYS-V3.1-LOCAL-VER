@@ -1319,6 +1319,16 @@
   "sw_other": "refused",
   "sw_own": "refused"
  },
+ "POST api/appointments/series/": {
+  "anonymous": "refused",
+  "isa": "invalid",
+  "norole": "refused",
+  "officer": "invalid",
+  "probe": "invalid",
+  "psy": "invalid",
+  "sw_other": "invalid",
+  "sw_own": "invalid"
+ },
  "POST api/assignment-requests/<pk>/accept/": {
   "anonymous": "refused",
   "isa": "refused",
@@ -1883,11 +1893,11 @@
   "anonymous": "refused",
   "isa": "invalid",
   "norole": "refused",
-  "officer": "refused",
-  "probe": "refused",
+  "officer": "invalid",
+  "probe": "invalid",
   "psy": "invalid",
-  "sw_other": "refused",
-  "sw_own": "refused"
+  "sw_other": "invalid",
+  "sw_own": "invalid"
  },
  "POST api/result-entries/": {
   "anonymous": "refused",

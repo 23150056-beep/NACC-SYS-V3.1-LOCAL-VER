@@ -154,6 +154,15 @@ ENTRIES = {e.key: e for e in [
         NORMAL, STAFF,
         samples={"case_ref": "C-99999", "when": _WHEN},
         rules=[Rule(1, 86400, BY_NUMBER_SUBJECT)]),
+    # A session marked as a no-show by somebody other than the social worker
+    # (owner, 20 Dec 2026). Case reference and time only; one per appointment.
+    Entry(
+        "no_show_sw",
+        "NACC RACCO I: Case {case_ref} missed the session on {when}. Please "
+        "follow up with the family.",
+        NORMAL, STAFF,
+        samples={"case_ref": "C-99999", "when": "Wed 30 Sep, 12:30 PM"},
+        rules=[Rule(1, 86400, BY_NUMBER_SUBJECT)]),
     Entry(
         "session_reminder",
         "NACC SYS: you have {count} {sessions} scheduled {when}. "

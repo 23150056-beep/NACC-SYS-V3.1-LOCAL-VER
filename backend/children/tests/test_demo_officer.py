@@ -67,7 +67,11 @@ class TheSeederMakesAnOfficerTest(OwnMediaRoot, TestCase):
                                                "password": "demo1234"}, format="json")
         self.assertEqual(200, res.status_code, res.data)
         client.credentials(HTTP_AUTHORIZATION="Bearer " + res.data["access"])
-        self.assertEqual(Child.objects.count(), len(client.get("/api/children/").data))
+        # The list is the open cases; the seeder now closes four (20 Dec 2026).
+        self.assertEqual(Child.objects.filter(status=Child.ACTIVE).count(),
+                         len(client.get("/api/children/").data))
+        self.assertEqual(Child.objects.count(),
+                         len(client.get("/api/children/?include_archived=true").data))
 
 
 class TheDealingIsToStaffAloneTest(TestCase):

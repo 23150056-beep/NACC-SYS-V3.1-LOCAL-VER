@@ -10,6 +10,7 @@ import './schedule/panel.css';
 import { prefetchBriefs } from '../api/assistant';
 import { useAssistant } from '../context/AssistantContext';
 import { useOpenFromLink } from '../utils/links';
+import { PURPOSES } from './schedule/scheduleHelpers';
 import { firstError } from '../utils/errors';
 import { useSingleFlight } from '../utils/singleFlight';
 import { EVERY_ROLE, HOLDS_RECORDS, KEEPS_RECORDS, MANAGES_AVAILABILITY } from '../config/roles';
@@ -202,13 +203,38 @@ export default function Schedule() {
     return startBooking({
       child: childId ? String(childId) : '', psychologist: '',
       date: '', time: '', purpose: 'session', duration: SESSION_MINUTES, notes: '',
+      every: '0', count: 4,
       ...preset,
     });
   };
   // `?book=1&child=12` — opening the drawer from a child's record should not
   // then ask which child. Both parameters are cleared afterwards so a refresh
   // does not reopen it.
-  useOpenFromLink('book', '1', (params) => openBooking(params?.get('child')), !!booking, ['child']);
+  // `purpose` and `pre_assessment` come from the pre-assessment's "schedule a
+  // follow-up", so the booking is tied to the assessment it follows.
+  useOpenFromLink('book', '1', (params) => {
+    const purpose = params?.get('purpose');
+    const paId = params?.get('pre_assessment');
+    openBooking(params?.get('child'), {
+      ...(PURPOSES.some((p) => p.v === purpose) ? { purpose } : {}),
+      ...(paId && /^\d+$/.test(paId) ? { pre_assessment: paId } : {}),
+    });
+  }, !!booking, ['child', 'purpose', 'pre_assessment']);
+
+  /* Continuity: the next session after one that has just been held, a week on,
+     for the same child and psychologist and tied to the same pre-assessment. */
+  const openNextSession = (appt) => {
+    setSel(null);
+    const next = new Date(toWall(appt.start).getTime() + 7 * 24 * 3600 * 1000);
+    const pad = (n) => String(n).padStart(2, '0');
+    return openBooking(String(appt.child), {
+      psychologist: String(appt.psychologist),
+      purpose: 'follow_up',
+      duration: appt.duration_minutes || SESSION_MINUTES,
+      date: `${next.getFullYear()}-${pad(next.getMonth() + 1)}-${pad(next.getDate())}`,
+      ...(appt.pre_assessment ? { pre_assessment: String(appt.pre_assessment) } : {}),
+    });
+  };
 
   /* `?appointment=<id>` opens that one appointment's card. The parameter is
      taken into state and removed from the address at once (as useOpenFromLink
@@ -451,7 +477,7 @@ export default function Schedule() {
       />
       <AppointmentCard
         sel={sel} setSel={setSel} user={user} role={role} canBook={canBook}
-        askOutcome={outcome.ask} openReschedule={openReschedule}
+        askOutcome={outcome.ask} openReschedule={openReschedule} openNextSession={openNextSession}
       />
       {outcome.dialog}
     </div>

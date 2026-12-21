@@ -81,6 +81,11 @@ class Appointment(models.Model):
     # update, never save(): they are bookkeeping, not an edit of the booking.
     custodian_told_start = models.DateTimeField(null=True, blank=True)
     custodian_told_at = models.DateTimeField(null=True, blank=True)
+    # When the sweep (scheduling/unmarked.py) flagged this session as past its
+    # end with nobody having said whether it was held. Written by a queryset
+    # update only, as the claim that stops a second notice; a session marked
+    # afterwards keeps it, because it is a record of the flag and not a state.
+    unmarked_flagged_at = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -163,6 +168,30 @@ class SessionReminder(models.Model):
         constraints = [
             models.UniqueConstraint(fields=["psychologist", "day"],
                                     name="one_session_reminder_per_day"),
+        ]
+
+
+class SwReminder(models.Model):
+    """The record that a social worker was emailed tomorrow's sessions for
+    their own children (kind `sessions_tomorrow`). One row per social worker
+    per day, claimed before the email is built, so a second run the same day
+    sends nothing. Unlike SessionReminder there is no lease: an email is queued
+    on a thread and nothing here learns whether Brevo took it, so a claim is
+    final."""
+
+    social_worker = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE,
+        related_name="sw_reminders")
+    day = models.DateField()
+    session_count = models.PositiveSmallIntegerField(default=0)
+    claimed_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = "tbl_sw_reminder"
+        ordering = ["-day", "social_worker_id"]
+        constraints = [
+            models.UniqueConstraint(fields=["social_worker", "day"],
+                                    name="one_sw_reminder_per_day"),
         ]
 
 

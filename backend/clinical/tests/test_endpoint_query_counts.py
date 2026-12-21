@@ -300,7 +300,9 @@ class CaseworkDeskQueryCountTest(_World):
 class NeedsBookingQueryCountTest(_World):
     """GET /api/schedule/needs-booking/: the Calendar's list reads the care-gap
     rule once, so the count does not grow with the children."""
-    EXACT = {"s@x.ph": 10, "o@x.ph": 10, "a@x.ph": 8}
+    # Two more for a social worker (and the officer) since the unmarked-session
+    # and repeated no-show gaps joined their rules, 20 Dec 2026; still constant.
+    EXACT = {"s@x.ph": 12, "o@x.ph": 12, "a@x.ph": 8}
 
     def setUp(self):
         super().setUp()

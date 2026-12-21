@@ -59,6 +59,7 @@ class AssignmentRequestSerializer(serializers.ModelSerializer):
             "psychologist", "psychologist_name", "requested_by_name",
             "previous_psychologist_name", "carry_history", "reason",
             "created_at", "decided_at", "decided_by_name",
+            "preferred_start", "preferred_duration",
         ]
         read_only_fields = fields
 

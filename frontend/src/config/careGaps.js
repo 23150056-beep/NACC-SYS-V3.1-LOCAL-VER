@@ -17,6 +17,10 @@ export const GAP_META = {
   follow_up_overdue: { chip: 'Overdue', action: 'Book', to: (id) => `/schedule?book=1&child=${id}`, tone: 'danger' },
   no_upcoming_appointment: { chip: 'Unbooked', action: 'Book', to: (id) => `/schedule?book=1&child=${id}`, tone: 'info' },
   self_report_concern: { chip: 'Unread words', action: 'Read', to: null, tone: 'danger' },
+  // A psychologist's and a social worker's: sessions past their end that nobody marked.
+  session_unmarked: { chip: 'Session not marked', action: 'Mark', to: '/schedule', tone: 'warning' },
+  // A social worker's: the last two sessions were both no-shows.
+  repeated_no_show: { chip: 'Missed two sessions in a row', action: 'Open', to: null, tone: 'danger' },
   // A social worker's (backend/clinical/care_gaps.py compute_staff_alerts)
   no_case_referral: { chip: 'No referral', action: 'Upload', to: (id) => `/reports?upload=1&child=${id}`, tone: 'danger' },
   no_psychologist: { chip: 'Unassigned', action: 'Assign', to: (id) => `/children?q=${caseRef(id)}`, tone: 'warning' },

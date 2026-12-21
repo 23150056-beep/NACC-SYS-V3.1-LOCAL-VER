@@ -1,8 +1,10 @@
+from datetime import timedelta
+
 from rest_framework import serializers
 from django.contrib.auth import get_user_model
 from django.utils import timezone
 from accounts import verification
-from accounts.display import display_name
+from accounts.display import display_name, entered_name
 from accounts.names import refuse_unreadable
 from accounts import capabilities
 from accounts.capabilities import may_hold_records
@@ -17,6 +19,28 @@ User = get_user_model()
 
 
 
+def check_preferred_start(value):
+    """The one rule for a wished-for first session, shared by the child
+    payload and the reopen action. Raises a serializer ValidationError."""
+    if value is None:
+        return value
+    now = timezone.now()
+    if value <= now:
+        raise serializers.ValidationError(
+            "The preferred first session has to be in the future.")
+    if value > now + timedelta(days=365):
+        raise serializers.ValidationError(
+            "The preferred first session has to be within the next 365 days.")
+    return value
+
+
+def check_preferred_duration(value):
+    if value is not None and not 15 <= value <= 480:
+        raise serializers.ValidationError(
+            "The session length has to be between 15 and 480 minutes.")
+    return value
+
+
 class ChildSerializer(EditKeepsStatus, serializers.ModelSerializer):
     # case_status mirrors the status, so an edit leaves both alone.
     lifecycle = CHILD_LIFECYCLE
@@ -27,6 +51,7 @@ class ChildSerializer(EditKeepsStatus, serializers.ModelSerializer):
         source="assigned_psychologist", queryset=User.objects.all(),
         required=False, allow_null=True,
     )
+    previous_psychologist = serializers.SerializerMethodField()
     psychologist_name = serializers.CharField(
         source="assigned_psychologist.fullname", read_only=True, default=None,
     )
@@ -61,6 +86,14 @@ class ChildSerializer(EditKeepsStatus, serializers.ModelSerializer):
     intake_token = serializers.CharField(
         write_only=True, required=False, allow_null=True, allow_blank=True,
         max_length=64)
+
+    # The first session the asker would like with the psychologist being asked
+    # (children/assignment.py). Write-only, never stored on the child: the view
+    # takes them out and hands them to the request this save makes.
+    preferred_start = serializers.DateTimeField(
+        write_only=True, required=False, allow_null=True)
+    preferred_duration = serializers.IntegerField(
+        write_only=True, required=False, allow_null=True)
 
     termination = serializers.SerializerMethodField()
     terminations = serializers.SerializerMethodField()
@@ -100,15 +133,25 @@ class ChildSerializer(EditKeepsStatus, serializers.ModelSerializer):
             "photo", "referral_source", "referral_reason",
             "education_level", "current_placement", "health_condition", "special_needs", "alias",
             "medical_notes", "recommendation",
-            "psychologist", "psychologist_name", "social_worker", "social_worker_name",
+            "psychologist", "psychologist_name", "previous_psychologist", "social_worker", "social_worker_name",
             "termination", "terminations",
             "pre_assessment_status", "pre_assessment_progress", "needs_consent", "instruments_used", "has_case_referral",
             "pending_assignment", "declined_assignment",
-            "intake_token", "updated_at",
+            "intake_token", "preferred_start", "preferred_duration", "updated_at",
         ]
         # The tracker moves only through the terminate / reopen actions.
         # fullname is derived (Child.save() composes it from the name parts).
         read_only_fields = ["case_status", "updated_at", "fullname", "custodian_sms_consent_at"]
+
+    def get_previous_psychologist(self, obj):
+        """A closed record's psychologist, for the reopen dialog to name.
+        Staff and the ISA only; a psychologist never sees it."""
+        if obj.status != Child.INACTIVE or obj.assigned_psychologist_id is None:
+            return None
+        if not self._sees_requests():
+            return None
+        p = obj.assigned_psychologist
+        return {"id": p.pk, "name": entered_name(p, "The psychologist")}
 
     def get_social_worker_name(self, obj):
         return display_name(obj.social_worker) or None
@@ -127,6 +170,12 @@ class ChildSerializer(EditKeepsStatus, serializers.ModelSerializer):
 
     def validate_last_name(self, value):
         return self._name("last_name", value)
+
+    def validate_preferred_start(self, value):
+        return check_preferred_start(value)
+
+    def validate_preferred_duration(self, value):
+        return check_preferred_duration(value)
 
     def validate_intake_token(self, value):
         try:
@@ -220,6 +269,8 @@ class ChildSerializer(EditKeepsStatus, serializers.ModelSerializer):
                 "psychologist_name": display_name(req.psychologist) or None,
                 "requested_by_name": display_name(req.requested_by) or None,
                 "carry_history": req.carry_history,
+                "preferred_start": req.preferred_start,
+                "preferred_duration": req.preferred_duration,
                 "created_at": req.created_at}
 
     def get_declined_assignment(self, obj):
@@ -283,6 +334,10 @@ class ChildSerializer(EditKeepsStatus, serializers.ModelSerializer):
         return {
             "date": t.date,
             "reason_category": t.reason_category,
+            "reasons": t.all_reasons,
+            "referral_where": t.referral_where,
+            "referral_who": t.referral_who,
+            "referral_when": t.referral_when,
             "note": t.note,
             "terminated_by": display_name(by) or None,
         }
@@ -293,6 +348,8 @@ class ChildSerializer(EditKeepsStatus, serializers.ModelSerializer):
             by = t.terminated_by
             out.append({
                 "date": t.date, "reason_category": t.reason_category, "note": t.note,
+                "reasons": t.all_reasons, "referral_where": t.referral_where,
+                "referral_who": t.referral_who, "referral_when": t.referral_when,
                 "terminated_by": display_name(by) or None,
             })
         return out

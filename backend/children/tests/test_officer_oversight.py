@@ -17,7 +17,7 @@ from rest_framework.test import APIClient
 from accounts import capabilities, email_notifications
 from accounts.models import Role
 from children.models import Child, TerminationRecord
-from children.tests.payloads import complete
+from children.tests.payloads import CLOSING, complete
 
 User = get_user_model()
 BORN = date(2015, 3, 2)
@@ -215,7 +215,8 @@ class TransferTest(OversightCase):
 class ClosingACaseTest(OversightCase):
     def terminate(self, user, child, reason, note="Closed."):
         return self.as_(user).post(f"/api/children/{child.id}/terminate/",
-                                   {"reason_category": reason, "note": note}, format="json")
+                                   {**CLOSING, "reason_category": reason, "note": note},
+                                   format="json")
 
     def test_every_reason_offered_to_the_officer_is_accepted(self):
         ana = self.child(worker=self.editha, assigned_psychologist=self.psy)
@@ -239,7 +240,7 @@ class ClosingACaseTest(OversightCase):
                 continue
             res = self.terminate(self.officer, ana, reason)
             self.assertEqual(400, res.status_code, reason)
-            self.assertEqual("Select a termination reason.", res.data["reason_category"])
+            self.assertEqual("Select a termination reason.", res.data["reasons"])
         ana.refresh_from_db()
         self.assertEqual(Child.ACTIVE, ana.status)
 

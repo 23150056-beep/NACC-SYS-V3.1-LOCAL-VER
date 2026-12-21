@@ -10,7 +10,7 @@ import { Icon } from '../../ui';
 import { clock, wallClock, toWall, addWallMinutes, agencyDay, agencyNowWall } from '../../utils/time';
 import { SESSION_MINUTES, scheduleName, shortName } from '../../utils/child';
 import {
-  AWAY_STRIPES, PURPOSES, STATUS_COLOR, STATUS_LABEL, daysOfLeave, filterAppointments, isoOf, psychologistColor, canDragReschedule,
+  AWAY_STRIPES, PURPOSES, STATUS_COLOR, STATUS_LABEL, daysOfLeave, filterAppointments, isUnmarked, isoOf, psychologistColor, canDragReschedule,
 } from './scheduleHelpers';
 
 /* Wall-Date convention: every Date this calendar holds or is handed back is a
@@ -140,7 +140,7 @@ export default function ScheduleCalendar({
       id: a.id,
       // A social worker sees names only for children they referred; others
       // read "C-0042 · Ref. E. Pascua" (utils/child.js scheduleName).
-      title: `${scheduleName(a)} · ${PURPOSES.find((p) => p.v === a.purpose)?.label || a.purpose}`,
+      title: `${isUnmarked(a) ? 'Needs marking · ' : ''}${scheduleName(a)} · ${PURPOSES.find((p) => p.v === a.purpose)?.label || a.purpose}`,
       start,
       end: addWallMinutes(start, a.duration_minutes || SESSION_MINUTES),
       resource: a,
@@ -240,6 +240,8 @@ export default function ScheduleCalendar({
          somebody needs to read. The strike-through already says cancelled,
          and the faint background is quiet enough on its own at 5.2:1. */
       textDecoration: event.resource.status === 'cancelled' ? 'line-through' : 'none',
+      // A past session nobody marked: amber outline, so it reads as unfinished.
+      ...(isUnmarked(event.resource) ? { outline: '2px solid var(--amber-500)', outlineOffset: 1 } : {}),
     },
   }), [manyPsychologists, calView]);
 

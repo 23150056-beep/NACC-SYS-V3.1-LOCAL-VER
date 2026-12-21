@@ -169,11 +169,13 @@ class ScopeAndEndpointTest(OwnMediaRoot, TestCase):
                                             res.data["findings"]))
 
     def test_only_those_who_may_file_it_may_check_it(self):
-        # Staff never file reports; Oscar cannot see Maria at all.
+        # Staff may preview a Word referral but only for their own records
+        # (this one holds none, so Maria is "Choose a child."); Oscar cannot
+        # see Maria at all. Neither is told anything about her.
         res = self.client_for(self.staff).post("/api/report-files/check/",
                                                {"child": self.maria.pk, "file": self.upload()},
                                                format="multipart")
-        self.assertEqual(403, res.status_code)
+        self.assertEqual(400, res.status_code)
         res = self.client_for(self.oscar).post("/api/report-files/check/",
                                                {"child": self.maria.pk, "file": self.upload()},
                                                format="multipart")

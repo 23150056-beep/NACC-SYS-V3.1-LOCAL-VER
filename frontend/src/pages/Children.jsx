@@ -16,16 +16,18 @@ import { loadAll } from '../utils/load';
 import { useChildren } from '../context/ChildrenContext';
 import { firstError } from '../utils/errors';
 import ChildForm from './children/ChildForm';
-import { EMPTY, NOT_AN_ANSWER, formFromRecord, newIntakeToken } from './children/recordForm';
-import ChildDrawer, { TerminateModal } from './children/ChildDrawer';
+import { EMPTY, NOT_AN_ANSWER, formFromRecord, newIntakeToken, previousPsychologistOf } from './children/recordForm';
+import ChildDrawer from './children/ChildDrawer';
+import { useTerminateCase } from '../components/TerminateCase';
 import CaseloadCard from './children/CaseloadCard';
 import RemoveDuplicateDialog from './children/RemoveDuplicateDialog';
-import { addDays, agencyToday, isUpcomingThisWeek } from '../utils/time';
+import ReopenAsk from './children/ReopenAsk';
+import { addDays, agencyToday, dayAndTime, isUpcomingThisWeek } from '../utils/time';
 import { ASSIGNMENT_ANSWER_MS, PA_HINT, fmtDay, fmtTime, needsAttention } from './children/shared';
 import './children/records.css';
-import { ageFrom, ageGroup, caseRef } from '../utils/child';
-import { shortDate } from '../utils/time';
+import { ageFrom, ageGroup, caseRef, termReasons } from '../utils/child';
 import { paNotFinished, paRecordWord } from '../utils/preAssessment';
+import { getBriefFacts } from '../api/assistant';
 import AssignmentRequests from '../components/AssignmentRequests';
 import RecordsSummary, { inTile, tilesFor } from './children/RecordsSummary';
 
@@ -208,7 +210,6 @@ export default function Children() {
   const [reasonFilter, setReasonFilter] = useState(''); // Archived tab only (admin/staff)
   const [sel, setSel] = useState(null); // detail drawer record
   const [form, setForm] = useState(null); // add/edit drawer
-  const [terminating, setTerminating] = useState(null); // terminate modal record
   const [removing, setRemoving] = useState(null); // remove-duplicate dialog record (the ISA)
   // The child awaiting a reopen confirmation. This was a native browser
   // confirm, and the same 180-character string was written out at both call
@@ -216,6 +217,9 @@ export default function Children() {
   // sentence, each free to drift away from the other.
   const [reopening, setReopening] = useState(null);
   const [reopenBusy, setReopenBusy] = useState(false);
+  const [reopenAsk, setReopenAsk] = useState({ ask: true, start: '', duration: 60 });
+  const [reopenError, setReopenError] = useState('');
+  useEffect(() => { setReopenAsk({ ask: true, start: '', duration: 60 }); setReopenError(''); }, [reopening]);
   const [error, setError] = useState('');
   const [fieldErrors, setFieldErrors] = useState(null);
   // The form as it was refused: a message stays only while its answer does.
@@ -267,6 +271,7 @@ export default function Children() {
   }, [canManage, isAdmin, toast, refreshChildren, revalidateChildren]);
   const load = useCallback(() => loadWith(true), [loadWith]);
   useEffect(() => { loadWith(false); }, [loadWith]);
+  const terminator = useTerminateCase({ onDone: () => { setSel(null); load(); refreshActivity(); } });
 
   // A tile filter lives in the address as ?view=, so a link reproduces the view.
   const tiles = tilesFor({ isPsych, isAdmin });
@@ -313,7 +318,7 @@ export default function Children() {
     .filter((c) => fold(c.fullname).includes(wanted) || c.ref.toLowerCase().includes(wanted))
     .filter((c) => status === 'all' || c.status === status)
     .filter((c) => !tileKey || inTile(tileKey, c, apptsByChild))
-    .filter((c) => !showArchiveColumns || !reasonFilter || c.termination?.reason_category === reasonFilter)
+    .filter((c) => !showArchiveColumns || !reasonFilter || termReasons(c.termination).includes(reasonFilter))
     .filter((c) => !isAdmin || !swFilter
       || (swFilter === 'none' ? !c.social_worker : String(c.social_worker) === swFilter))
     .sort((a, b) => sortMode === 'newest'
@@ -438,7 +443,7 @@ export default function Children() {
         <div className="racco-rec-card-chips">
           {showArchiveColumns ? (
             <>
-              {c.termination?.reason_category && <Chip>{c.termination.reason_category}</Chip>}
+              {termReasons(c.termination).map((x) => <Chip key={x}>{x}</Chip>)}
               {c.termination?.date && <Chip tone="faint">Terminated {c.termination.date}{c.termination.terminated_by ? ` by ${c.termination.terminated_by}` : ''}</Chip>}
             </>
           ) : (
@@ -455,6 +460,9 @@ export default function Children() {
           )}
         </div>
         {showArchiveColumns && c.termination?.note && <p className="racco-rec-card-note">{c.termination.note}</p>}
+        {showArchiveColumns && c.termination?.referral_where && (
+          <p className="racco-rec-card-note">Next: {c.termination.referral_where} · {c.termination.referral_who}{c.termination.referral_when ? ` · ${c.termination.referral_when}` : ''}</p>
+        )}
         {showArchiveColumns && (
           <div className="racco-rec-card-actions">
             <button type="button" className="racco-rec-tap" title="View full record" aria-label={`View ${c.fullname}'s record`} onClick={(e) => { e.stopPropagation(); navigate(`/report/child/${c.id}`); }} style={iconBtn('var(--blue-600)', 44)}><Icon name="eye" size={17} /></button>
@@ -518,11 +526,12 @@ export default function Children() {
    * already looking at. */
   const exportCsv = () => {
     const head = showArchiveColumns
-      ? ['Case ref', 'Child', 'Age', 'Case type', 'Terminated on', 'Reason', 'Terminated by', 'Note']
+      ? ['Case ref', 'Child', 'Age', 'Case type', 'Terminated on', 'Reasons', 'Terminated by', 'Note', 'Where next', 'Received by', 'Referral date']
       : ['Case ref', 'Child', 'Age', 'Gender', 'Case type', 'Category', 'Case status', 'Psychologist', 'Pre-assessment',
         ...(isAdmin ? ['Social worker'] : [])];
     const body = visible.map((c) => (showArchiveColumns
-      ? [c.ref, c.fullname, c.age, c.case_type, c.termination?.date, c.termination?.reason_category, c.termination?.terminated_by, c.termination?.note]
+      ? [c.ref, c.fullname, c.age, c.case_type, c.termination?.date, termReasons(c.termination).join('; '), c.termination?.terminated_by, c.termination?.note,
+        c.termination?.referral_where, c.termination?.referral_who, c.termination?.referral_when]
       : [c.ref, c.fullname, c.age, c.gender, c.case_type, c.case_category, c.status === 'active' ? 'Active' : 'Archived', c.psychologist_name, c.pre_assessment_status,
         ...(isAdmin ? [c.social_worker_name || ''] : [])]));
     const csv = [head, ...body].map((r) => r.map(csvCell).join(',')).join('\r\n');
@@ -561,6 +570,78 @@ export default function Children() {
   const openEdit = (c) => {
     setError(''); setFieldErrors(null); setRefusedWith(null);
     setForm(formFromRecord(c));
+  };
+
+  /* The end dialog of every NEW record (owner, 20 Dec 2026): what was saved,
+   * what was asked of a psychologist, and what is still missing, with the
+   * three ways on. It replaces the plain "Record added" toast and folds in the
+   * branches that used to be separate - "Request sent", the custodian's
+   * confirmation text and a referral that did not upload.
+   *
+   * "Next steps" lists only what is still missing. A social worker's come from
+   * the server (brief_facts.next_steps, the same rules as the Dashboard); the
+   * ISA gets none there, and a failed or slow answer (> 3 s) falls back to the
+   * same short list worked out from what this save knows. */
+  const endNewRecord = async ({ saved, name, asking, assignee, referralFile, referralFailed, referralReason, preferred }) => {
+    const ref = caseRef(saved.id);
+    const fallback = () => {
+      const steps = [];
+      if (!referralFile || referralFailed) steps.push('Upload the case referral - no session can be booked without it.');
+      if (!asking) steps.push('Ask a psychologist to take the case.');
+      if (!saved.social_worker) steps.push('Assign a social worker.');
+      return steps;
+    };
+    let steps = null;
+    if (!isAdmin) {
+      try {
+        const facts = await Promise.race([
+          getBriefFacts(saved.id),
+          new Promise((_, reject) => { setTimeout(() => reject(new Error('slow')), 3000); }),
+        ]);
+        if (Array.isArray(facts?.next_steps)) steps = facts.next_steps.map((x) => x.text).filter(Boolean);
+      } catch { /* the on-screen list below */ }
+    }
+    if (steps === null) steps = fallback();
+    const noSw = !saved.social_worker && isAdmin;
+    const swName = saved.social_worker_name
+      || socialWorkers.find((w) => String(w.id) === String(saved.social_worker))?.name || '';
+    const line = noSw
+      ? `${name}'s record is saved. It has no social worker yet - assign one from the record.`
+      : isAdmin
+        ? `${name}'s record is saved and ${swName ? `is now in ${swName}'s Records` : 'is with its social worker'}.`
+        : `${name}'s record is saved and is now in your Records.`;
+    const para = { margin: '10px 0 0', fontSize: 14, lineHeight: 1.6, color: 'var(--text-body)' };
+    const choice = await notice({
+      title: `Record saved - ${ref}`,
+      description: line,
+      content: (
+        <>
+          {asking && (
+            <p style={para}>
+              Request sent to {assignee}. The child joins their records once they accept; their answer comes to your notifications.
+              {preferred ? ` You asked for the first session on ${dayAndTime(preferred)}.` : ''}
+            </p>
+          )}
+          {saved.custodian_consent_text && <p style={para}>A confirmation text was sent to the custodian.</p>}
+          {referralFailed && (
+            <Alert tone="warning" icon={<Icon name="alert-triangle" size={18} />} style={{ marginTop: 10 }}>
+              The case referral file did not upload ({referralReason}). Open the record and upload it - no session can be booked without it.
+            </Alert>
+          )}
+          {steps.length > 0 && (
+            <div style={{ marginTop: 12 }}>
+              <div style={{ fontWeight: 800, fontSize: 13, color: 'var(--text-strong)' }}>Next steps:</div>
+              <ol style={{ margin: '4px 0 0', paddingLeft: 20, listStyleType: 'decimal', fontSize: 13.5, lineHeight: 1.55, color: 'var(--text-body)' }}>
+                {steps.map((t) => <li key={t}>{t}</li>)}
+              </ol>
+            </div>
+          )}
+        </>
+      ),
+      actions: [{ value: 'open', label: 'Open the record' }, { value: 'another', label: 'Add another record' }],
+    });
+    if (choice === 'open') setSel(saved);
+    else if (choice === 'another') openCreate();
   };
 
   /* /children?openCreate=1 opens the intake form straight away — it is what the
@@ -648,16 +729,19 @@ export default function Children() {
     const askLine = asking
       ? ` ${assignee} is asked to take the case, and ${name} joins their records once they accept.`
       : withdrawing ? ` The request to ${wasAsked} is withdrawn, and ${name} stays with ${holderName}.` : '';
+    const preferred = asking && form.preferred_start ? dayAndTime(form.preferred_start) : '';
     const ok = await confirm({
       description: form.id
         ? `This saves your changes to ${name}'s record.${askLine}`
         : `This adds ${name} to Records. The child's name cannot be changed once the record is saved, so check the spelling.${askLine}`,
       confirmLabel: form.id ? 'Yes, save changes' : 'Yes, add the record',
       details: form.id
-        ? [['Asks to take the case', asking ? assignee : null], ['Withdraws the request to', withdrawing ? wasAsked : null],
+        ? [['Asks to take the case', asking ? assignee : null], ['Preferred first session', preferred],
+           ['Withdraws the request to', withdrawing ? wasAsked : null],
            ['Stays with', withdrawing ? holderName : null], ['Psychologist', clearing ? 'Unassigned' : null]]
         : [['Category', form.case_category], ['Case type', form.case_type],
            ['Date of birth or given date of birth', form.birth_date], ['Psychologist', asking ? `${assignee} (asked to accept)` : 'Unassigned'],
+           ['Preferred first session', preferred],
            ['Case referral', form.referralFile?.name]],
     });
     if (!ok) return false;
@@ -688,6 +772,20 @@ export default function Children() {
     // The history choice goes with a request, so only where there is one to
     // make or to keep: never with the holder, and never with nobody.
     if (!pick || pick === holder) delete payload.assignee_sees_history;
+    // The preferred first session rides with a request too. Asking the same
+    // pending psychologist again may change it, so it goes for any pick that
+    // is not the holder; the server ignores it where no request is made.
+    if (pick && pick !== holder && payload.preferred_start) {
+      payload.preferred_duration = Number(payload.preferred_duration) || 60;
+    } else if (form.id && pick && pick !== holder && !payload.preferred_start
+        && form._record?.pending_assignment?.preferred_start
+        && String(form._record.pending_assignment.psychologist) === String(pick)) {
+      // Cleared on an edit that keeps asking the same psychologist: say so.
+      payload.preferred_start = null;
+      delete payload.preferred_duration;
+    } else {
+      delete payload.preferred_start; delete payload.preferred_duration;
+    }
     // Only when the form holds one: a record loaded before this field existed
     // must not send "none" and quietly take the record off its social worker.
     if (payload.social_worker === '') payload.social_worker = null;
@@ -716,6 +814,7 @@ export default function Children() {
          and no idea why — which is exactly the dead end this field was added
          to remove. */
       let referralFailed = false;
+      let referralReason = '';
       if (referralFile && saved?.id) {
         const fd = new FormData();
         fd.append('child', saved.id);
@@ -723,16 +822,31 @@ export default function Children() {
         fd.append('description', 'Case referral');
         try {
           await api.post('/case-referrals/', fd);
-        } catch {
+        } catch (upErr) {
           referralFailed = true;
+          referralReason = firstError(upErr.response?.data, 'the upload failed');
         }
+      }
+
+      if (!form.id) {
+        // A new record always ends with one end dialog (owner, 20 Dec 2026):
+        // what was saved, what was asked, what is still missing.
+        const was = form;
+        setForm(null);
+        load();
+        refreshActivity();
+        await endNewRecord({
+          saved, name, asking, assignee, referralFile, referralFailed, referralReason,
+          preferred: was.preferred_start || '',
+        });
+        return true;
       }
 
       if (referralFailed) {
         toast.error('Record saved, but the case referral did not upload. '
           + 'Open the record and try again — sessions cannot be booked without it.');
       } else if (!asking && !clearing && !withdrawing) {
-        toast.success(form.id ? 'Record updated' : 'Record added');
+        toast.success('Record updated');
       }
       const was = form;
       setForm(null);
@@ -856,34 +970,6 @@ export default function Children() {
     });
   };
 
-  const terminate = async (c, reason, note) => {
-    try {
-      await api.post(`/children/${c.id}/terminate/`, { reason_category: reason, note });
-    } catch (err) {
-      const d = err.response?.data;
-      toast.error(d?.note || d?.reason_category || d?.detail || 'Could not terminate the case.');
-      return false;
-    }
-    setTerminating(null);
-    setSel(null);
-    load();
-    refreshActivity();
-    // The end dialog (owner, 30 Sep 2026): what was closed, and with what
-    // reason, read back once it is done - a toast was gone before anyone read it.
-    // Not awaited: the case is closed, so the modal is told it succeeded now
-    // rather than when somebody dismisses this.
-    notice({
-      title: 'Case terminated',
-      icon: 'archive',
-      description: `${c.fullname}'s case is now inactive and moved to the archive. Every record is kept, `
-        + 'and a social worker, the RACC Officer or the ISA can reopen it if the child returns.',
-      details: [['Child', `${c.fullname} (${caseRef(c.id)})`], ['Reason', reason],
-        ['Closing summary', note.length > 160 ? `${note.slice(0, 157)}…` : note],
-        ['Closed on', shortDate(agencyToday())]],
-    });
-    return true;
-  };
-
   /* The duplicate is gone: close the drawer behind the dialog, reload, and say
    * what happened and what comes next. `kept` is the record it repeated. */
   const duplicateRemoved = async (c, result, kept) => {
@@ -906,14 +992,21 @@ export default function Children() {
 
   const reopen = async () => {
     const c = reopening;
+    const who = previousPsychologistOf(c);
     setReopenBusy(true);
+    setReopenError('');
     try {
       // A case taken over at intake is found again by the name typed there;
       // the server will not hand over another worker's case by id alone.
-      await api.post(`/children/${c.id}/reopen/`, c.typed || {});
-      toast.success(c.takeover
-        ? `${c.fullname}'s case is active again and now in your records — previous records retained`
-        : `${c.fullname}'s case is active again — previous records retained`);
+      const body = { ...(c.typed || {}) };
+      if (who) {
+        body.ask_psychologist = reopenAsk.ask;
+        if (reopenAsk.ask && reopenAsk.start) {
+          body.preferred_start = reopenAsk.start;
+          body.preferred_duration = reopenAsk.duration || 60;
+        }
+      }
+      const { data } = await api.post(`/children/${c.id}/reopen/`, body);
       setReopening(null);
       setSel(null);
       // Reopened from the Add Record duplicate warning: the old record is the
@@ -924,8 +1017,43 @@ export default function Children() {
       }
       load();
       refreshActivity();
+      const asked = data?.psychologist_asked || null;
+      const reason = data?.not_asked_reason || '';
+      const whose = c.takeover || !isAdmin
+        ? 'your Records'
+        : (c.social_worker_name ? `${c.social_worker_name}'s Records` : "its social worker's Records");
+      const para = { margin: '10px 0 0', fontSize: 14, lineHeight: 1.6, color: 'var(--text-body)' };
+      const preferred = asked && reopenAsk.start ? dayAndTime(reopenAsk.start) : '';
+      const notAsked = {
+        declined_by_user: 'No psychologist was asked - pick one from Edit record.',
+        none: 'No psychologist was asked - the case had none. Pick one from Edit record.',
+        inactive: 'No psychologist was asked - the one who had the case no longer has an active account. Pick one from Edit record.',
+      }[reason] || 'No psychologist was asked - pick one from Edit record.';
+      const choice = await notice({
+        title: `Case reopened - ${(data?.case_ref || caseRef(c.id))}`,
+        description: `It is back in ${whose} and in Pre-Assessment.`,
+        content: (
+          <>
+            <p style={para}>
+              {asked
+                ? `${asked.name} has been asked to take the case again.${preferred ? ` Suggested first session: ${preferred}.` : ''}`
+                : notAsked}
+            </p>
+            <p style={para}>
+              Recommended next: book the next session{asked ? ` once ${asked.name} accepts` : ' once a psychologist holds the case'}.
+            </p>
+          </>
+        ),
+        actions: [{ value: 'open', label: 'Open the record' }],
+        confirmLabel: 'Done',
+      });
+      if (choice === 'open') {
+        try { const { data: rec } = await api.get(`/children/${c.id}/`); setSel(rec); } catch { /* the list is already reloaded */ }
+      }
     } catch (err) {
-      toast.error(err.response?.data?.detail || 'Could not reopen the case.');
+      const d = err.response?.data;
+      const msg = (d && typeof d === 'object' && (d.detail || firstError(d))) || 'Could not reopen the case.';
+      setReopenError(String(msg));
     } finally { setReopenBusy(false); }
   };
 
@@ -1065,8 +1193,8 @@ export default function Children() {
                       <>
                         <td style={{ ...TD14, whiteSpace: 'nowrap' }}>{c.case_type || '—'}</td>
                         <td style={{ ...TD14, whiteSpace: 'nowrap' }} className="racco-mono">{c.termination?.date || '—'}</td>
-                        <td style={TD14}>{c.termination?.reason_category
-                          ? <Badge tone="neutral" size="sm" dot>{c.termination.reason_category}</Badge> : '—'}</td>
+                        <td style={TD14}>{termReasons(c.termination).length
+                          ? <span style={{ display: 'inline-flex', gap: 4, flexWrap: 'wrap' }}>{termReasons(c.termination).map((x) => <Badge key={x} tone="neutral" size="sm" dot>{x}</Badge>)}</span> : '—'}</td>
                         <td style={{ ...TD14, whiteSpace: 'nowrap' }}>{c.termination?.terminated_by || '—'}</td>
                         <td style={{ ...TD14, maxWidth: 260 }}>
                           <span style={{ display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: 'var(--text-muted)' }} title={c.termination?.note || ''}>
@@ -1123,9 +1251,9 @@ export default function Children() {
 
       {canManage && psychologists.length > 0 && <CaseloadCard psychologists={psychologists} />}
 
-      {sel && <ChildDrawer child={sel} upcoming={apptsByChild[sel.id] || []} canEdit={canEditRecord(sel)} canTerminate={canTerminate(sel)} canReopen={canManage} canRemoveDuplicate={isAdmin} others={others} onEdit={() => { openEdit(sel); setSel(null); }} onTerminate={() => setTerminating(sel)} onReopen={() => setReopening(sel)} onRemoveDuplicate={() => setRemoving(sel)} onClose={() => setSel(null)} />}
+      {sel && <ChildDrawer child={sel} upcoming={apptsByChild[sel.id] || []} canEdit={canEditRecord(sel)} canTerminate={canTerminate(sel)} canReopen={canManage} canRemoveDuplicate={isAdmin} others={others} onEdit={() => { openEdit(sel); setSel(null); }} onTerminate={() => terminator.start(sel)} onReopen={() => setReopening(sel)} onRemoveDuplicate={() => setRemoving(sel)} onClose={() => setSel(null)} />}
       {form && <ChildForm form={form} setForm={setForm} draftKey={draftKey} psychologists={psychologists} socialWorkers={isAdmin ? socialWorkers.filter((w) => w.mayHold) : null} blocks={blocks} error={error} isPsych={isPsych} canReopen={canManage} others={others} fieldErrors={fieldErrors} refusedWith={refusedWith} saving={saving} onSubmit={save} onWithdraw={withdrawRequest} onClose={() => setForm(null)} onReopen={onDupReopen} onOpenExisting={onDupOpenExisting} />}
-      {terminating && <TerminateModal child={terminating} onConfirm={terminate} onClose={() => setTerminating(null)} />}
+      {terminator.modal}
       {removing && <RemoveDuplicateDialog child={removing} onClose={() => setRemoving(null)} onRemoved={(result, kept) => duplicateRemoved(removing, result, kept)} />}
       {reopening && (
         <ConfirmDialog
@@ -1146,9 +1274,11 @@ export default function Children() {
             </Alert>
           )}
           <Alert tone="warning" icon={<Icon name="user-x" size={18} />}>
-            The psychologist assignment is cleared. Assign one fresh afterwards,
-            or the case sits in nobody’s caseload.
+            Nobody holds the case until a psychologist accepts it. Leave the
+            box below ticked to ask them now, or pick one later from Edit record.
           </Alert>
+          <ReopenAsk who={previousPsychologistOf(reopening)} value={reopenAsk} onChange={setReopenAsk} disabled={reopenBusy} />
+          {reopenError && <Alert tone="danger" icon={<Icon name="alert-triangle" size={18} />} style={{ marginTop: 10 }}>{reopenError}</Alert>}
         </ConfirmDialog>
       )}
     </div>

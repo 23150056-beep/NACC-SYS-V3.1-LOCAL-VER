@@ -190,6 +190,24 @@ class PreAssessment(models.Model):
     current_step = models.CharField(
         max_length=20, choices=STEP_CHOICES, default=STEP_CONSENT, db_default=STEP_CONSENT)
     completed_at = models.DateTimeField(null=True, blank=True)
+    # What came after it was completed - set by the server only
+    # (clinical/outcome.py), never written by a client. Additive, with a
+    # db_default, so a release still serving during a deploy can still insert.
+    OUTCOME_NONE = ""
+    OUTCOME_FOLLOW_UP = "follow_up"
+    OUTCOME_CLOSED = "closed"
+    OUTCOME_CHOICES = [
+        (OUTCOME_NONE, "Not recorded"),
+        (OUTCOME_FOLLOW_UP, "Follow-up scheduled"),
+        (OUTCOME_CLOSED, "Case closed"),
+    ]
+    outcome = models.CharField(
+        max_length=20, choices=OUTCOME_CHOICES, default=OUTCOME_NONE,
+        db_default=OUTCOME_NONE, blank=True)
+    outcome_at = models.DateTimeField(null=True, blank=True)
+    outcome_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
+        related_name="+")
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -255,6 +273,26 @@ class PsychologicalReport(models.Model):
 def case_referral_upload_path(instance, filename):
     ext = (filename.rsplit(".", 1)[-1] if "." in filename else "bin").lower()
     return f"case-referrals/{uuid.uuid4().hex}.{ext}"
+
+
+class ReportView(models.Model):
+    """Who has opened a psychological report, and when (read receipt).
+
+    One row per (report, user), written when that user fetches the report's
+    file or its text. The uploader's own opens are kept too and shown apart.
+    Holds no text of the report."""
+    report = models.ForeignKey(PsychologicalReport, on_delete=models.CASCADE,
+                               related_name="views")
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE,
+                             related_name="report_views")
+    first_viewed_at = models.DateTimeField()
+    last_viewed_at = models.DateTimeField()
+    views = models.PositiveIntegerField(default=1)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["report", "user"],
+                                               name="uniq_report_view_per_user")]
+        ordering = ["first_viewed_at", "pk"]
 
 
 class CaseReferral(models.Model):

@@ -29,6 +29,8 @@ PENDING = AssignmentRequest.PENDING
 # Long enough for a real reason, short enough that it is not a case note.
 REASON_MAX = 1000
 
+DEFAULT_PREFERRED_MINUTES = 60
+
 
 class AssignmentError(Exception):
     """A refusal the API passes on as-is: `status` 400, 403 or 409."""
@@ -76,8 +78,12 @@ def _record_holder(req):
     return req.child.social_worker or req.requested_by
 
 
+UNSET = object()
+
+
 def request_assignment(child, psychologist, *, by, carry_history=None, quiet=False,
-                       current=_NOT_READ, lines=None, offerable_checked=False):
+                       current=_NOT_READ, lines=None, offerable_checked=False,
+                       preferred_start=UNSET, preferred_duration=None):
     """Ask `psychologist` to take `child`, and tell them.
 
     Returns the open request, or None when there is nothing to ask: the
@@ -100,6 +106,9 @@ def request_assignment(child, psychologist, *, by, carry_history=None, quiet=Fal
     read twice: `current` (the child's open request, or None), `lines` (a list
     that collects the activity lines instead of inserting each) and
     `offerable_checked` (the psychologist was just checked).
+    `preferred_start` (UNSET = not said) is a wish for the first session. It is
+    stored only on a request this call creates, except that asking the same
+    pending psychologist again updates it (None clears it). It books nothing.
     """
     if psychologist.pk == child.assigned_psychologist_id:
         withdraw_pending(child, by=by)
@@ -111,6 +120,12 @@ def request_assignment(child, psychologist, *, by, carry_history=None, quiet=Fal
         if carry_history is not None and current.carry_history != carry_history:
             current.carry_history = carry_history
             current.save(update_fields=["carry_history"])
+        if preferred_start is not UNSET:
+            current.preferred_start = preferred_start
+            current.preferred_duration = (
+                (preferred_duration or DEFAULT_PREFERRED_MINUTES)
+                if preferred_start is not None else None)
+            current.save(update_fields=["preferred_start", "preferred_duration"])
         return current
     if not offerable_checked and not verification.is_offerable_psychologist(psychologist):
         raise AssignmentError(verification.NOT_VERIFIED, field="psychologist")
@@ -119,12 +134,16 @@ def request_assignment(child, psychologist, *, by, carry_history=None, quiet=Fal
     req = AssignmentRequest.objects.create(
         child=child, psychologist=psychologist, requested_by=by,
         previous_psychologist_id=child.assigned_psychologist_id,
-        carry_history=True if carry_history is None else carry_history)
+        carry_history=True if carry_history is None else carry_history,
+        preferred_start=None if preferred_start is UNSET else preferred_start,
+        preferred_duration=((preferred_duration or DEFAULT_PREFERRED_MINUTES)
+                            if preferred_start not in (UNSET, None) else None))
     _log(by, ActivityLog.REQUESTED, req, psychologist, kind=kind, lines=lines)
     # An email and a text, each saying there is a question to answer. Neither
     # carries the child's name.
     if not quiet:
-        email_notifications.case_request(child, psychologist, by=by)
+        extra = {"preferred_start": req.preferred_start} if req.preferred_start else {}
+        email_notifications.case_request(child, psychologist, by=by, **extra)
         notify_new_assignment(child, psychologist)
     return req
 

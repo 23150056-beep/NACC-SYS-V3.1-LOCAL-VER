@@ -1,6 +1,7 @@
 /* What the child record form holds: blank for Add Record, or filled from a
  * record for an edit. Apart from ChildForm.jsx so the page and the form share
  * them without a component file exporting plain values. */
+import { agencyMoment } from '../../utils/time';
 
 export const EMPTY = {
   first_name: '', middle_name: '', last_name: '',
@@ -14,6 +15,9 @@ export const EMPTY = {
   date_of_admission: '', date_of_placement_to_custodian: '', type_of_adoption: '',
   referral_source: '', referral_reason: '', education_level: '', current_placement: '', medical_notes: '',
   recommendation: '',
+  // A wish for the first session, sent only with a request to a psychologist.
+  // 'YYYY-MM-DDTHH:MM:00' in local wall-clock time, or ''.
+  preferred_start: '', preferred_duration: 60,
 };
 
 /* One token for one submission of Add Record (backend children/duplicates.py).
@@ -39,7 +43,7 @@ export function newIntakeToken() {
 /* What a form holds that is not something the person typed. A draft is worth
  * keeping, and offering back, only when an answer was; the token and the
  * history tick are there from the moment the form opens. */
-export const NOT_AN_ANSWER = ['assignee_sees_history', 'intake_token'];
+export const NOT_AN_ANSWER = ['assignee_sees_history', 'intake_token', 'preferred_duration'];
 
 /* Who, and which number, texting consent was given for. Consent belongs to
  * that pair (pages/children/CustodianFields.jsx): change either and it is
@@ -52,10 +56,18 @@ export const consentKey = (name, number) => `${String(name || '').trim()}|${numb
  * it untouched changes nothing. `_origPsychologist` stays the holder - the
  * carry-history choice is about moving the child away from them. `_record` is
  * the record as it was opened, which the edit rules below compare against. */
+// A stored moment as the agency's wall-clock string the form holds.
+const localStart = (iso) => {
+  const m = agencyMoment(iso);
+  return m ? `${m.date}T${m.time}:00` : '';
+};
+
 export const formFromRecord = (c) => {
   const pending = c.pending_assignment;
   return {
     ...EMPTY, ...c,
+    preferred_start: localStart(pending?.preferred_start),
+    preferred_duration: pending?.preferred_duration || 60,
     psychologist: String(pending?.psychologist || c.psychologist || ''),
     _origPsychologist: c.psychologist || '',
     _basePsychologist: String(pending?.psychologist || c.psychologist || ''),
@@ -71,3 +83,10 @@ export const formFromRecord = (c) => {
     _record: c,
   };
 };
+
+export function previousPsychologistOf(c) {
+  if (c.previous_psychologist) return { id: c.previous_psychologist.id, name: c.previous_psychologist.name || '' };
+  if (c.psychologist_name) return { id: c.psychologist ?? null, name: c.psychologist_name };
+  if (c.fromForm) return { id: null, name: '' };
+  return null;
+}

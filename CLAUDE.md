@@ -1571,6 +1571,17 @@ middle name, a date found, and every question that applies made mandatory.
   custodian, their confirmed number and consent, and the date to one slip of
   the dropdown, and made clearing the Case Type to re-pair the Category cost
   what clearing the Category did not.
+- **Every new record ends with one end dialog** (owner, 20 Dec 2026,
+  `Children.jsx save()`, create only; edits keep theirs): "Record saved - <case
+  ref>", the child's name and that it is in the SW's Records (for the ISA with no
+  SW: assign one from the record), then the request sent (with the preferred
+  first session if given), the custodian consent text, a warning when the
+  referral file failed to upload, and "Next steps": for a Staff user the `text`
+  of each `next_steps` entry from `GET /api/assistant/brief/child/<id>/facts/`
+  (only the record's own SW gets that key); for the ISA, or if the facts call
+  fails or takes over ~3 s, a list built on screen from what the save knows
+  (no referral filed, no psychologist asked, no social worker). Actions: Open
+  the record, Add another record, Done. It replaces the "Record added" toast.
 - **Category first means the pairing filters both ways**: a category narrows
   the case types and a case type narrows the categories. The server refuses a
   pair the lists do not offer, but only when one of the two is being set.
@@ -2350,6 +2361,22 @@ Rules in `children/assignment.py`; design in
 - **Every step ends with an end dialog** (`useNotice()` in
   `context/ConfirmContext.jsx`, the confirm dialog without the way back) —
   the owner's "add end dialogue always". Confirm first, notice after.
+- **A preferred first session may ride on the request** (owner, 20 Dec 2026).
+  `AssignmentRequest.preferred_start` / `preferred_duration` (children 0036,
+  nullable). The child create and update payloads take optional
+  `preferred_start` (ISO; naive means `TIME_ZONE`) and `preferred_duration`
+  (15-480, 60 when a start is given), write-only, taken out by the view and
+  stored only on the request THAT save creates. Ignored when no request is made
+  (no psychologist, the holder); the one exception is asking the same pending
+  psychologist again, which updates (or, with null, clears) the wish. 400 under
+  the field: "The preferred first session has to be in the future.", within 365
+  days, length 15-480. **It books nothing and is not run through `errors_for`**
+  (the child may have no referral yet; it is a wish). The psychologist sees it on
+  the request (`/assignment-requests/` and the child's `pending_assignment`
+  carry both fields) and, after accepting, books it with an ordinary
+  `POST /appointments/`, so the referral gate, overlaps, leave and the "accepted
+  and first session are ONE email" rule all apply unchanged. The `case_request`
+  email adds "Preferred first session: <time>." (no child name).
 - Email and SMS now say a case is *waiting for an answer*; still no name.
   Terminating a case withdraws its open request. Existing assignments were
   not migrated: children already assigned stay assigned.
@@ -2383,6 +2410,30 @@ record bears it out:
 - Neither role can use the other's list, and anyone else (a social worker)
   is refused both the reasons and Terminate (`may_close_case`). Past closures keep what they were
   written with, except a rename the owner chose to carry back (0033, above).
+- **Several reasons, and where the child goes** (owner, 20 Dec 2026).
+  The reason list is multi-select for both roles: `TerminationRecord.reasons`
+  (JSON list, children 0035) holds every pick, `reason_category` the FIRST
+  (archive filter, exports and old callers key off it). `termination.check_closure`
+  is the one validator the terminate endpoint uses: `reasons` (or a legacy single
+  `reason_category`), each through `refusal()`, so one unavailable pick refuses
+  the request; and Where / Who / When are required on every closure
+  (`referral_where`, `referral_who` 1-200 characters trimmed; `referral_when` a
+  date within 365 days of the agency's today). It answers 400 `{field: sentence}`
+  for every failing field at once. Serializers give `reasons` (falling back to
+  `[reason_category]`) and the three fields. The migration copies
+  `reason_category` into `reasons` for old rows. **The record's social worker
+  is emailed `case_closed` when someone else closes it** (active account only;
+  case reference, who closed it and the date - never reasons, summary, where,
+  who or any name); the bell's Archived line already reaches them as a Child line
+  of their own record. Demo data: `seed_demo_data` closes four
+  steady-cohort children last, through `termination.close` - the same function the
+  terminate endpoint calls, so a seeded closure passed `check_closure` - two by their
+  psychologist (an open reason: Sessions completed where open) and two by the ISA
+  (Reunified with family, or Adoption finalized for an Adoption), spread over both
+  social workers, back-dated 10-55 days, no emails, upcoming sessions cancelled; a
+  slot with no qualifying child is skipped with a printed line
+  (`children/tests/test_demo_closures.py`). `import_demo_data` fills reasons and where/who/when for fixture closures that
+  lack them (`children/demo_closures.py`, fictional offices only).
 - **Terminating ends with an end dialog** (`useNotice`, owner 30 Sep 2026):
   "Case terminated", reading back the child and case number, the reason, the
   closing summary and the date - it was a toast, gone before anyone read it.
@@ -2505,6 +2556,151 @@ Monitoring.
   `utils/preAssessment.js`, 12-hour via `clock()`.
 - Demo seeding creates no step times, so seeded pre-assessments show only the
   backfilled facts. `clinical/tests/test_pre_assessment_step_times.py`.
+
+## What next after a pre-assessment
+
+Owner's decisions, 20 Dec 2026. "Mark as completed" stays NON-terminal: the
+case stays open. Afterwards the psychologist may, and may also skip, schedule a
+follow-up (one session or a series) or use a shortcut to close the case.
+Skipping leaves it open. Both the psychologist and the social worker (Staff,
+own records only) book follow-ups.
+
+- **The decision is recorded on the PreAssessment** (clinical 0014, additive,
+  `db_default`): `outcome` ("" not recorded, `follow_up`, `closed`),
+  `outcome_at`, `outcome_by`. The serializer exposes `outcome`,
+  `outcome_label`, `outcome_at` and `outcome_by_name` read-only; **a client
+  never writes them.** Only the server sets them (`clinical/outcome.py`, one
+  conditional UPDATE each): a follow-up Appointment created with a
+  `pre_assessment` sets `follow_up` when that pre-assessment is COMPLETED and
+  has no outcome yet (never over `closed`; an in-progress one is untouched; a
+  series sets it once; a dry run sets nothing), and a successful terminate sets
+  `closed` on the child's newest COMPLETED pre-assessment, overwriting
+  `follow_up`. Reopening a case changes no old pre-assessment.
+- **A session's `pre_assessment` must be the same child's** on create, update
+  and series: 400 "That pre-assessment is for a different child."
+- **`POST /api/appointments/series/`** books `count` (2-12) sessions every
+  `every_weeks` (1 or 2) weeks from `start`, in `TIME_ZONE` wall-clock time.
+  Same access as a single booking (`_require_own_child`, so a SW's other
+  workers' children are 403; a psychologist always books themselves, with the
+  `own_calendar` waiver). **Each date goes through `booking.errors_for` one
+  after the other inside one transaction**, so a date is judged against the
+  ones already placed earlier in the series - the rule is not written a second
+  time. `dry_run` answers `{sessions: [{start, ok, errors}]}` and rolls
+  everything back. Committing books every date that passes and answers 201
+  `{booked, skipped: [{start, errors}], custodian_text}`; a skipped date (leave,
+  a clash, past, no referral) does not stop the others, and none bookable is
+  400 "None of these dates can be booked." with the `sessions`. **The
+  custodian is texted ONCE**, about the first booked session (the day-before
+  reminders cover the rest, and the per-number daily SMS limit would be hit);
+  `session_changed(BOOKED)` is called per session so each gets its invite.
+  `scheduling/tests/test_series.py`, `clinical/tests/test_pre_assessment_outcome.py`.
+- **The screens**: a "Complete & schedule follow-up" button beside "Mark as
+  completed" on the last pre-assessment step; after completing, an optional
+  panel (skip allowed) to book one session or a series, using
+  `/availability/month/` and `/slots` and the series dry run for the preview,
+  or to close the case; and "Book the next session" offered after a Session or
+  Follow-up is marked completed on the calendar.
+
+## Reopening a case
+
+Owner's decisions, 20 Dec 2026 (`ChildViewSet.reopen`, `POST /api/children/<id>/reopen/`).
+Terminating leaves `assigned_psychologist` on the record, so on a closed case it
+is the psychologist who had it. Reopening still clears it (nothing but
+acceptance writes it) but now ASKS that psychologist again.
+
+- **Who may reopen is unchanged**: the record's SW, the RACC Officer and the ISA
+  anything, the 30 Sep intake takeover by typed name stays, psychologists get 403.
+- **Body (all optional)**: `ask_psychologist` (default true), `preferred_start`,
+  `preferred_duration`. The two preferred_* fields use the SAME functions as the
+  child payload (`check_preferred_start` / `check_preferred_duration` in
+  `children/serializers.py`) and a bad one is 400 `{field: sentence}` before
+  anything changes. They are ignored when nobody is asked.
+- **Asked** = `assignment.request_assignment(child, previous, by=...)` when
+  `ask_psychologist` and the previous holder is an ACTIVE psychologist: the
+  usual `case_request` email, bell line and text. The answer carries
+  `psychologist_asked` ({id, name} or null) and `not_asked_reason` ("",
+  `declined_by_user`, `none`, `inactive`).
+- **The bell line** goes to the previous SW on a takeover; otherwise to the
+  record's active SW when somebody else (the RACC Officer or the ISA) reopened it; otherwise nobody.
+  It never goes to the psychologist (they have the request). The email
+  `case_reopened` (Staff, case reference, who, when, no name) goes to that SW
+  in the second case; a takeover keeps `case_taken_over`.
+- **`previous_psychologist`** ({id, name}) is on the child serializer for a
+  closed record, to the roles that see requests (SWs, the RACC Officer, the ISA),
+  so the dialog can name them.
+
+## Notices about reports and sessions
+
+Owner's decisions, 20 Dec 2026. Reports half (backend):
+
+- **`report_filed` email** (Staff kind, `accounts/email_notifications.py`,
+  catalogue entry before `child_sessions`): sent from
+  `PsychologicalReportViewSet.perform_create` to the child's social worker when
+  active and not the uploader. Case reference, who filed it and when only - no
+  file name, findings or child name. Button is `OPEN_NACC` with `for=`.
+  Alongside it a second `ActivityLog` line (Created, `PsychologicalReport`)
+  is addressed to the SW, because a Staff feed shows only Child, Assignment and
+  CaseStudy lines of their records plus lines addressed to them, so the
+  psychologist's own line never reached them.
+- **Read receipts**: `clinical.ReportView` (clinical 0015), one row per
+  (report, user), written by `_record_view` when a user successfully fetches
+  the report's `/download/` (not on a missing file) or `/text/`. One conditional
+  `UPDATE` with `F("views") + 1`, create only when no row; never raises. A user
+  who cannot see the report gets 404 before anything is written. The uploader's
+  opens are stored too. The report serializer's `seen_by` lists every OTHER
+  opener, first view first: `{user_id, name (entered_name), role ("SW", "ISA",
+  "Psychologist"), first_viewed_at, last_viewed_at}`; the viewset prefetches
+  `views__user__role`.
+- **Preview before filing**: `POST /report-files/check/` also returns
+  `preview_text` - the `## `-headed text of a `.docx`, cut to `PREVIEW_CHARS`
+  (20,000), empty for a PDF (the browser shows the chosen file) and for an
+  unreadable one. Nothing is stored.
+- Tests: `clinical/tests/test_report_notice_and_receipts.py`.
+
+Sessions half (backend, owner's decisions, 20 Dec 2026). **A session nobody
+marked is FLAGGED, never marked as a no-show**:
+
+- **Unmarked** is `status=scheduled` and start + `duration_minutes` + 30
+  minutes <= now (`scheduling/unmarked.py`, `GRACE`; `Appointment.unmarked_flagged_at`,
+  scheduling 0009, exposed read-only by `AppointmentSerializer`). The end is
+  worked out in Python from a start-only database filter: integer-times-duration
+  arithmetic is not portable to SQLite.
+- **`flag_unmarked_sessions()`** claims each unflagged session with a conditional
+  UPDATE (so two sweeps tell nobody twice). Ones that ENDED within 48 hours
+  (`NOTIFY_WITHIN`) tell the psychologist and the child's social worker (bell line
+  with the new `ActivityLog.FLAGGED` action - activity 0011, choices only - whose
+  label is the whole sentence, "Session on Wed 21 Oct, 12:00 PM for case C-0042 is
+  not marked - was it held?" / "... is not marked yet"; plus the emails
+  `session_unmarked` for psychologists and `child_session_unmarked` for SWs, case
+  reference and times only). Older ones are flagged in bulk and nobody is told: the
+  demo data has months of past sessions. Runs from `email_notifications.maybe_sweep`
+  (the activity feed's once-a-minute hook), from `send_session_reminders` and from
+  `manage.py flag_unmarked_sessions [--dry-run]`. The ISA and the custodian are
+  not told.
+- **Care gaps** (`clinical/care_gaps.py`): `session_unmarked` for the psychologist
+  (`compute_alerts(..., sessions=True)`, which only `alerts_for` turns on for a
+  psychologist - the ISA reads the same function without it) and for the social
+  worker; one per child, the count and the oldest day. `repeated_no_show` (SW
+  only): the child's last two past non-cancelled sessions are both no-shows.
+  Both are "kept in the list" in `test_case_brief`'s decision test, not said in a
+  case row or a next step.
+- **A no-show marked by someone else** (`_set_status`, only on a change INTO
+  no-show): the SW gets a bell line (`FLAGGED`), the email `child_no_show` and the
+  text `no_show_sw` (new catalogue entry, one a day per appointment, to their own
+  verified number; case reference and time); the psychologist gets the email
+  `session_no_show` only when somebody else (the ISA) marked it. Nobody is told
+  of their own act.
+- **Social worker's day-before email** (`send_session_reminders`, kind
+  `sessions_tomorrow`): one email to each ACTIVE social worker listing tomorrow's
+  scheduled sessions for children in their own records, sorted by time (case
+  reference, time, psychologist's name, purpose). `scheduling.SwReminder`
+  (social worker, day, unique) is claimed before the email is built, so a second
+  run sends nothing; no sessions, no email and no claim. Psychologist reminders are
+  unchanged.
+- **Catalogue**: new psychologist kinds `session_unmarked`, `session_no_show`; new
+  Staff kinds `child_session_unmarked`, `child_no_show`, `sessions_tomorrow` (one
+  key serves one role, so each has its own). Opt-outs by key, as always.
+- Tests: `scheduling/tests/test_unmarked_sessions.py`.
 
 ## Interview templates by upload
 

@@ -2,8 +2,8 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { format, parse } from 'date-fns';
 import api from '../../api/client';
 import { useToast } from '../../context/ToastContext';
-import { useConfirm } from '../../context/ConfirmContext';
-import { clock, weekdayDate } from '../../utils/time';
+import { useConfirm, useNotice } from '../../context/ConfirmContext';
+import { clock, exactDate, weekdayDate } from '../../utils/time';
 import { SESSION_MINUTES } from '../../utils/child';
 import { firstError } from '../../utils/errors';
 import { Alert, Button, Drawer, FormField, Icon, Input, Select } from '../../ui';
@@ -22,7 +22,10 @@ export default function BookingForm({
 }) {
   const toast = useToast();
   const confirm = useConfirm();
+  const notice = useNotice();
   const children = childList;
+  // The dates a repeating booking would take, as the server checked them.
+  const [series, setSeries] = useState(null);
   // The openings for the psychologist actually chosen, on the day actually
   // chosen, at the length the booking carries (an hour, or the moved
   // appointment's own). The old version asked about the
@@ -63,6 +66,13 @@ export default function BookingForm({
   // Only what was read for the same psychologist, child and length.
   const dayInfo = dayInThisMonth
     || (pickedDay?.askedFor === askedFor && pickedDay.day.date === bookingDate ? pickedDay.day : null);
+  // Anything the dates were checked for changing makes the check stale.
+  const seriesKey = booking
+    ? [booking.child, booking.psychologist, booking.date, booking.time, booking.purpose, booking.every, booking.count].join('|')
+    : '';
+  useEffect(() => { setSeries(null); }, [seriesKey]);
+  const repeating = !!booking && !booking.id && !!booking.every && booking.every !== '0';
+  const okDates = series ? series.filter((x) => x.ok).length : 0;
   const [droppedDay, setDroppedDay] = useState('');   // a day that came with the drawer and was not open
   const bookingError = useRef(null);
   // A different psychologist, child, length or moved appointment is a new
@@ -110,7 +120,8 @@ export default function BookingForm({
       : (!isPsych && !booking.psychologist) ? 'Choose a psychologist'
         : !booking.date ? 'Choose a day'
           : !dayInfo ? 'Checking that day…'
-            : !booking.time ? 'Choose a time' : '';
+            : !booking.time ? 'Choose a time'
+              : (series && !okDates) ? 'None of those dates can be booked' : '';
   const book = (e) => {
     e.preventDefault();
     if (saving) return undefined;
@@ -125,6 +136,8 @@ export default function BookingForm({
       duration_minutes: booking.duration || SESSION_MINUTES,
       purpose: booking.purpose, notes: booking.notes || '',
     };
+    if (booking.pre_assessment && !booking.id) payload.pre_assessment = Number(booking.pre_assessment);
+    if (repeating) return bookSeries(payload);
     const who = booking.id ? booking.label
       : children.find((c) => String(c.id) === String(booking.child))?.fullname;
     if (!(await confirm({
@@ -156,6 +169,56 @@ export default function BookingForm({
     }
   };
 
+  /* A repeating booking: first the dates are checked one by one (dry run, the
+     same rule a single booking meets), then, once the person has read the list,
+     the ones that can be booked are. */
+  const seriesRefusal = (data) => {
+    const dates = (data?.sessions || []).flatMap((x) => (x.errors || []).map((e) => `${exactDate(x.start)}: ${e}`));
+    return [firstError(data), ...dates].filter(Boolean).join(' ');
+  };
+  const bookSeries = async (payload) => {
+    const body = { ...payload, every_weeks: Number(booking.every), count: Number(booking.count) };
+    if (!series) {
+      try {
+        const { data } = await api.post('/appointments/series/', { ...body, dry_run: true });
+        setSeries(data.sessions || []);
+      } catch (err) {
+        setError(seriesRefusal(err.response?.data));
+        if ([400, 409].includes(err.response?.status)) month.refresh();
+      }
+      return;
+    }
+    const ok = series.filter((x) => x.ok);
+    const who = children.find((c) => String(c.id) === String(booking.child))?.fullname;
+    if (!(await confirm({
+      description: `This books ${ok.length} session${ok.length === 1 ? '' : 's'} for ${who || 'the child'}.`
+        + (ok.length < series.length ? ' The dates that cannot be booked are left out.' : ''),
+      confirmLabel: `Yes, book ${ok.length}`,
+      details: [['Child', who], ['Repeats', booking.every === '1' ? 'Every week' : 'Every 2 weeks'],
+        ['First', exactDate(ok[0]?.start)], ['Purpose', PURPOSES.find((p) => p.v === booking.purpose)?.label]],
+    }))) return;
+    try {
+      const { data } = await api.post('/appointments/series/', { ...body, dry_run: false });
+      tellIfNoText(data);
+      const booked = data.booked || [];
+      const skipped = data.skipped || [];
+      setBooking(null); setSel(null); setSeries(null); load();
+      await notice({
+        title: booked.length === 1 ? 'Session booked' : 'Sessions booked',
+        icon: 'calendar',
+        description: `${booked.length} session${booked.length === 1 ? '' : 's'} booked for ${who || 'the child'}`
+          + (skipped.length ? `; ${skipped.length} date${skipped.length === 1 ? ' was' : 's were'} left out.` : '.'),
+        details: [
+          ...booked.map((a, i) => [i === 0 ? 'Booked' : '', exactDate(a.start)]),
+          ...skipped.map((x, i) => [i === 0 ? 'Left out' : '', `${exactDate(x.start)} - ${(x.errors || []).join(' ')}`]),
+        ],
+      });
+    } catch (err) {
+      setError(seriesRefusal(err.response?.data));
+      if ([400, 409].includes(err.response?.status)) { month.refresh(); setSeries(null); }
+    }
+  };
+
   /* Asked before the panel closes, or is replaced by another opening, with
      something changed from what it opened with: child, day, time, purpose or
      notes. The psychologist is left out - picking a child fills it in. The
@@ -164,7 +227,7 @@ export default function BookingForm({
   if (!booking) snap.current = { key: null, values: null };
   else if (snap.current.key !== openKey) snap.current = { key: openKey, values: booking };
   const was = snap.current.values;
-  const dirty = !!booking && !!was && ['child', 'date', 'time', 'purpose', 'notes']
+  const dirty = !!booking && !!was && ['child', 'date', 'time', 'purpose', 'notes', 'every']
     .some((k) => (booking[k] ?? '') !== (was[k] ?? ''));
   const headingRef = useRef(null);
   // The panel is not a dialog, so focus is kept by hand: onto the heading on
@@ -224,7 +287,9 @@ export default function BookingForm({
               title={missing || (booking.id ? 'Move it' : 'Book it')}
               iconLeft={<Icon name="calendar" size={16} />}
             >
-              {booking.time ? `${booking.id ? 'Move to' : 'Book'} ${clock(booking.time)}` : (booking.id ? 'Move' : 'Book')}
+              {repeating
+                ? (series ? `Book ${okDates} session${okDates === 1 ? '' : 's'}` : `Check ${booking.count} dates`)
+                : booking.time ? `${booking.id ? 'Move to' : 'Book'} ${clock(booking.time)}` : (booking.id ? 'Move' : 'Book')}
             </Button>
   );
   const body = (
@@ -344,6 +409,43 @@ export default function BookingForm({
               </Alert>
             )}
           </FormField>
+          {!booking.id && (
+            <>
+              <div style={{ display: 'grid', gridTemplateColumns: repeating ? '1fr 1fr' : '1fr', gap: 12 }}>
+                <FormField label="Repeat">
+                  <Select value={booking.every || '0'} onChange={(e) => setBooking({ ...booking, every: e.target.value })}>
+                    <option value="0">Does not repeat</option>
+                    <option value="1">Every week</option>
+                    <option value="2">Every 2 weeks</option>
+                  </Select>
+                </FormField>
+                {repeating && (
+                  <FormField label="Number of sessions">
+                    <Select value={booking.count} onChange={(e) => setBooking({ ...booking, count: Number(e.target.value) })}>
+                      {Array.from({ length: 11 }, (_, i) => i + 2).map((n) => <option key={n} value={n}>{n}</option>)}
+                    </Select>
+                  </FormField>
+                )}
+              </div>
+              {repeating && !series && (
+                <p style={{ fontSize: 12.5, color: 'var(--text-muted)', margin: 0 }}>
+                  Pick the first day and time above. Each date is then checked before anything is booked.
+                </p>
+              )}
+              {repeating && series && (
+                <div role="list" aria-label="The dates, as checked" style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                  {series.map((x) => (
+                    <div key={x.start} role="listitem" style={{ display: 'flex', gap: 10, justifyContent: 'space-between', alignItems: 'baseline', padding: '8px 10px', borderRadius: 'var(--radius-md)', border: '1px solid var(--border)', background: x.ok ? 'var(--surface)' : 'var(--amber-50)' }}>
+                      <span style={{ fontWeight: 700, fontSize: 13, color: 'var(--text-strong)' }}>{exactDate(x.start)}</span>
+                      <span style={{ fontSize: 12.5, textAlign: 'right', color: x.ok ? 'var(--success-600)' : 'var(--text-body)' }}>
+                        {x.ok ? 'Can be booked' : (x.errors || []).join(' ')}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </>
+          )}
           <FormField label="Notes">
             <Input value={booking.notes} onChange={(e) => setBooking({ ...booking, notes: e.target.value })} />
           </FormField>

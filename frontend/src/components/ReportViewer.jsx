@@ -3,6 +3,8 @@ import api from '../api/client';
 import { Alert, Button, Icon, Modal } from '../ui';
 import PdfFrame from './PdfFrame';
 import { pdfObjectUrl } from '../utils/pdf';
+import ReportText from './ReportText';
+import ReportSeenBy from './ReportSeenBy';
 
 /* Reading a psychologist's report on screen instead of downloading it
  * (24 Sep 2026: staff asked to see the psychologist's reports).
@@ -16,18 +18,6 @@ import { pdfObjectUrl } from '../utils/pdf';
  * nobody anything the Download button would not have handed them.
  */
 const isPdf = (name = '') => /\.pdf$/i.test(name);
-
-function ReportText({ text }) {
-  // `## ` marks a heading found in the file; everything else is a paragraph.
-  const blocks = text.split(/\n{1,}/).map((l) => l.trim()).filter(Boolean);
-  return (
-    <div style={{ fontFamily: "Georgia, 'Times New Roman', serif", fontSize: 14.5, lineHeight: 1.65, color: 'var(--text-body)' }}>
-      {blocks.map((b, i) => (b.startsWith('## ')
-        ? <h3 key={i} style={{ fontFamily: 'var(--font-sans)', fontSize: 13.5, fontWeight: 800, color: 'var(--text-strong)', margin: '18px 0 6px', textTransform: 'uppercase', letterSpacing: '0.02em' }}>{b.slice(3)}</h3>
-        : <p key={i} style={{ margin: '0 0 10px' }}>{b}</p>))}
-    </div>
-  );
-}
 
 export default function ReportViewer({ report, onClose, onDownload }) {
   const pdf = isPdf(report.original_filename);
@@ -70,6 +60,7 @@ export default function ReportViewer({ report, onClose, onDownload }) {
         <Button variant="primary" onClick={onClose}>Close</Button>
       </>}
     >
+      <ReportSeenBy report={report} style={{ marginBottom: 8 }} />
       <div style={{ height: '64vh', minHeight: 260, overflowY: pdf ? 'hidden' : 'auto', background: pdf ? 'var(--ink-50)' : 'var(--surface)', borderRadius: 'var(--radius-md)' }}
            className="racco-scroll">
         {state.loading && <div style={{ padding: 16, color: 'var(--text-muted)' }}>Opening the report…</div>}

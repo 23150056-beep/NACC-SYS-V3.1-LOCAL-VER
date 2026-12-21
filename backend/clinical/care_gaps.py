@@ -10,6 +10,8 @@ worker's. `alerts_for` picks between them by role, and the Dashboard card and
 the assistant's list_care_gaps both go through it, so they name the same
 children.
 """
+from datetime import timedelta
+
 from django.db.models import Count, prefetch_related_objects
 from django.utils import timezone
 
@@ -21,6 +23,7 @@ from clinical.models import (CaseReferral, ConsentRecord, OpinionnaireInvite,
                              PreAssessment, PsychologicalReport, SelfReportFlag)
 from clinical.survey_lifecycle import INVITE_DAYS
 from scheduling.models import Appointment
+from scheduling.unmarked import GRACE
 
 # Thresholds — confirm with RACCO I; kept here so they are easy to tune.
 FOLLOW_UP_OVERDUE_DAYS = 30      # no completed session in this long
@@ -89,17 +92,61 @@ def _booking_gaps(child, last_completed_appt, has_upcoming, now):
     return gaps
 
 
+def _unmarked_gap(child, rows):
+    """`rows` are (start, duration_minutes) of this child's unmarked sessions.
+    One gap per child, the count and the oldest date, never repeated per
+    session. It goes when the sessions are marked."""
+    oldest = min(start for start, _ in rows)
+    day = timezone.localtime(oldest)
+    n = len(rows)
+    return _alert(child, "session_unmarked",
+                  f"{n} session{'s' if n > 1 else ''} not marked as held or missed, "
+                  f"the oldest on {day:%b} {day.day}.")
+
+
+def _unmarked_state(ids, now):
+    """child id -> [(start, duration)] of sessions still 'scheduled' whose end
+    plus the grace has passed (the rule in scheduling/unmarked.py)."""
+    rows = {}
+    for child_id, start, minutes in (Appointment.objects
+                                     .filter(child_id__in=ids,
+                                             status=Appointment.SCHEDULED,
+                                             start__lte=now - GRACE)
+                                     .values_list("child_id", "start", "duration_minutes")):
+        if start + timedelta(minutes=minutes) + GRACE <= now:
+            rows.setdefault(child_id, []).append((start, minutes))
+    return rows
+
+
+def _repeated_no_show(ids, now):
+    """Children whose last two past, non-cancelled sessions were both no-shows."""
+    recent = {}
+    for child_id, status in (Appointment.objects
+                             .filter(child_id__in=ids, start__lte=now)
+                             .exclude(status=Appointment.CANCELLED)
+                             .order_by("child_id", "-start", "-id")
+                             .values_list("child_id", "status")):
+        seen = recent.setdefault(child_id, [])
+        if len(seen) < 2:
+            seen.append(status)
+    return {c for c, seen in recent.items()
+            if seen == [Appointment.NO_SHOW, Appointment.NO_SHOW]}
+
+
 def _sorted(alerts):
     alerts.sort(key=lambda a: (SEVERITY_RANK.get(a["severity"], 3), a["child_name"]))
     return alerts
 
 
-def compute_alerts(children_qs, active_children=None):
+def compute_alerts(children_qs, active_children=None, *, sessions=False):
     """Compute care-gap alerts for the given (already role-scoped) children.
 
     `active_children` is the caller's own list of the same active rows with
     every pre-assessment prefetched into `pre_assessments`; given, the rows
-    are not read a second time."""
+    are not read a second time.
+
+    `sessions` adds the unmarked-session gap, which is the psychologist's: the
+    ISA reads this same list agency-wide and does not get it (20 Dec 2026)."""
     today = timezone.localdate()
     now = timezone.now()
     children = (active_children if active_children is not None
@@ -115,6 +162,7 @@ def compute_alerts(children_qs, active_children=None):
         child_id__in=ids).values_list("child_id", flat=True))
 
     flagged = _unreviewed_flags(ids)
+    unmarked = _unmarked_state(ids, now) if sessions else {}
 
     alerts = []
 
@@ -153,6 +201,10 @@ def compute_alerts(children_qs, active_children=None):
         if waiting:
             alerts.append(_self_report_gap(c, waiting))
 
+        # 7. Sessions that ended and nobody marked.
+        if c.id in unmarked:
+            alerts.append(_unmarked_gap(c, unmarked[c.id]))
+
     return _sorted(alerts)
 
 
@@ -186,6 +238,8 @@ def compute_staff_alerts(children_qs, active_children=None):
         latest_survey[child_id] = (state, sent)   # oldest first, so the newest stays
     last_completed_appt, has_upcoming = _booking_state(ids, now)
     flagged = _unreviewed_flags(ids)
+    unmarked = _unmarked_state(ids, now)
+    missed_twice = _repeated_no_show(ids, now)
 
     alerts = []
     for c in children:
@@ -236,6 +290,14 @@ def compute_staff_alerts(children_qs, active_children=None):
         if waiting:
             alerts.append(_self_report_gap(c, waiting))
 
+        # What happened at the sessions: ones nobody marked, and a child who
+        # has now missed two in a row, which is theirs to follow up.
+        if c.id in unmarked:
+            alerts.append(_unmarked_gap(c, unmarked[c.id]))
+        if c.id in missed_twice:
+            alerts.append(_alert(c, "repeated_no_show",
+                                 "The last two sessions were both missed.", "danger"))
+
     return _sorted(alerts)
 
 
@@ -256,7 +318,7 @@ def alerts_for(request, children_qs, active_children=None):
     if role in capabilities.SOCIAL_WORK:
         return compute_staff_alerts(children_qs, active_children)
     if role == Role.PSYCHOLOGIST:
-        return compute_alerts(children_qs, None)
+        return compute_alerts(children_qs, None, sessions=True)
     if role in capabilities.SEES_EVERY_RECORD:
         return compute_alerts(children_qs, active_children)
     # A role no branch names has no care gaps to act on.

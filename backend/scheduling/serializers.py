@@ -254,8 +254,9 @@ class AppointmentSerializer(EditKeepsStatus, serializers.ModelSerializer):
         fields = ["id", "child", "child_name", "case_ref", "referred_by_name", "name_hidden",
                   "psychologist", "psychologist_name",
                   "start", "duration_minutes", "purpose", "status",
-                  "pre_assessment", "notes", "booked_by", "booked_by_name", "created_at"]
-        read_only_fields = ["booked_by", "status"]
+                  "pre_assessment", "notes", "booked_by", "booked_by_name", "created_at",
+                  "unmarked_flagged_at"]
+        read_only_fields = ["booked_by", "status", "unmarked_flagged_at"]
         extra_kwargs = {"psychologist": {"required": False}}
 
     def _who(self, obj):
@@ -287,6 +288,16 @@ class AppointmentSerializer(EditKeepsStatus, serializers.ModelSerializer):
 
     def get_name_hidden(self, obj):
         return self._who(obj)["name_hidden"]
+
+    def validate(self, attrs):
+        # A session linked to a pre-assessment is linked to the same child's.
+        pa = attrs.get("pre_assessment")
+        if pa is not None:
+            child = attrs.get("child") or (self.instance.child if self.instance else None)
+            if child is not None and pa.child_id != child.pk:
+                raise serializers.ValidationError(
+                    {"pre_assessment": "That pre-assessment is for a different child."})
+        return attrs
 
     def validate_start(self, value):
         # Checked when MOVING one too, not only when creating it - otherwise a

@@ -141,3 +141,11 @@ export function scheduleName(a) {
   // (scheduling/visibility.py); none yet means only the ISA holds it.
   return a.referred_by_name ? `${ref} · Ref. ${shortName(a.referred_by_name)}` : `${ref} · no social worker yet`;
 }
+
+/* The reasons a case was closed for. Older closures hold only the single
+ * reason_category, so it stands in where the list is empty. */
+export function termReasons(t) {
+  if (!t) return [];
+  if (Array.isArray(t.reasons) && t.reasons.length) return t.reasons;
+  return t.reason_category ? [t.reason_category] : [];
+}

@@ -39,6 +39,7 @@ from accounts.models import EmailOptOut, Role
 from children import notifications
 from children.models import AssignmentRequest, Child
 from children.tests.payloads import complete, planted_text
+from children.tests.payloads import CLOSING
 
 User = get_user_model()
 
@@ -48,8 +49,10 @@ ORIGIN = "https://nacc.example.test"
 NOW = datetime(2026, 10, 21, 2, 0, tzinfo=dt_timezone.utc)
 PREFERENCES = "/api/auth/me/email-notifications/"
 KEYS = ["case_request", "request_withdrawn", "my_calendar",
+        "session_unmarked", "session_no_show",
         "case_accepted", "case_declined", "records_transferred",
-        "case_taken_over", "child_sessions",
+        "case_taken_over", "case_closed", "case_reopened", "report_filed", "child_sessions",
+        "child_session_unmarked", "child_no_show", "sessions_tomorrow",
         "psychologist_to_verify", "new_account",
         "declined_unheld", "weekly_unheld", "isa_transfer"]
 
@@ -157,7 +160,7 @@ class CatalogueTest(SimpleTestCase):
             self.assertTrue(kind.description.strip(), kind.key)
 
     def test_the_psychologists_come_first_then_the_social_workers_the_isa_and_the_officer(self):
-        self.assertEqual([Role.PSYCHOLOGIST] * 3 + [Role.STAFF] * 5
+        self.assertEqual([Role.PSYCHOLOGIST] * 5 + [Role.STAFF] * 11
                          + [Role.ADMINISTRATOR] * 2 + [Role.OFFICER] * 3,
                          [k.role for k in KINDS])
 
@@ -173,9 +176,9 @@ class CatalogueTest(SimpleTestCase):
 
 class KindsForTest(MailBase):
     def test_each_role_sees_only_its_own_in_catalogue_order(self):
-        self.assertEqual(KEYS[:3], [k.key for k in kinds_for(self.psy)])
-        self.assertEqual(KEYS[3:8], [k.key for k in kinds_for(self.sw)])
-        self.assertEqual(KEYS[8:10], [k.key for k in kinds_for(self.admin)])
+        self.assertEqual(KEYS[:5], [k.key for k in kinds_for(self.psy)])
+        self.assertEqual(KEYS[5:16], [k.key for k in kinds_for(self.sw)])
+        self.assertEqual(KEYS[16:18], [k.key for k in kinds_for(self.admin)])
 
     def test_nobody_and_a_roleless_account_get_none(self):
         self.assertEqual([], kinds_for(None))
@@ -1399,6 +1402,8 @@ class TriggersTest(MailBase):
         self._ask(self.psy2)
 
     def _the_only_mail_is_to_psy2(self, sent):
+        # Closing also tells the social worker (case_closed): not what this is about.
+        sent = [m for m in sent if m[0] != "case_closed"]
         self.assertEqual(["request_withdrawn"], self.kinds_to(sent, self.psy2))
         self.assertEqual(1, len(sent), [(k, p["to"][0]["email"]) for k, p in sent])
         self.assertEqual(f"Case {self._ref(self.child)} is no longer waiting for you",
@@ -1433,7 +1438,7 @@ class TriggersTest(MailBase):
             with self.outbox() as sent:
                 res = self._as(closer).post(
                     f"/api/children/{self.child.id}/terminate/",
-                    {"reason_category": reason, "note": "Done."}, format="json")
+                    {**CLOSING, "reason_category": reason, "note": "Done."}, format="json")
             self.assertEqual(200, res.status_code, res.data)
             payload = self._the_only_mail_is_to_psy2(sent)
             self.assertIn("was closed, so the request for you to take it is no longer open",
@@ -1568,13 +1573,15 @@ class TriggersTest(MailBase):
                 {"first_name": "Ben", "last_name": "Lim"}, format="json").status_code)
         self.assertEqual([], sent)
 
-    def test_the_isa_reopening_takes_nothing_over_and_mails_nobody(self):
+    def test_the_isa_reopening_takes_nothing_over_and_tells_the_holder_only(self):
+        # Changed 20 Dec 2026: the record's social worker now gets case_reopened.
         closed = self._closed(self.other_sw)
         with self.outbox() as sent:
             res = self._as(self.admin).post(f"/api/children/{closed.pk}/reopen/", {},
                                             format="json")
         self.assertEqual(200, res.status_code, res.data)
-        self.assertEqual([], sent)
+        self.assertEqual([("case_reopened", self.other_sw.email)],
+                         [(k, p["to"][0]["email"]) for k, p in sent])
 
     def test_removing_a_duplicate_tells_the_psychologist_whose_question_went(self):
         original, duplicate = self._held(self.sw), self._held(self.sw)
@@ -1801,38 +1808,40 @@ class PreferencesApiTest(MailBase):
         self.assertEqual(200, res.status_code)
         self.assertEqual("psy@t.ph", res.data["address"])
         self.assertIs(False, res.data["sending"])
-        self.assertEqual(KEYS[:3], [k["key"] for k in res.data["kinds"]])
+        self.assertEqual(KEYS[:5], [k["key"] for k in res.data["kinds"]])
         first = res.data["kinds"][0]
         self.assertEqual({"key", "label", "description", "enabled"}, set(first))
         self.assertEqual(KIND["case_request"].label, first["label"])
         self.assertEqual(KIND["case_request"].description, first["description"])
-        self.assertEqual([True] * 3, [k["enabled"] for k in res.data["kinds"]])
+        self.assertEqual([True] * 5, [k["enabled"] for k in res.data["kinds"]])
 
     @override_settings(BREVO_API_KEY="test-key")
     def test_a_social_worker_sees_their_five_and_whether_a_service_is_set_up(self):
         res = self._as(self.sw).get(PREFERENCES)
         self.assertIs(True, res.data["sending"])
-        self.assertEqual(KEYS[3:8], [k["key"] for k in res.data["kinds"]])
+        self.assertEqual(KEYS[5:16], [k["key"] for k in res.data["kinds"]])
 
     def test_an_administrator_gets_the_two_about_new_sign_ups(self):
         res = self._as(self.admin).get(PREFERENCES)
         self.assertEqual(200, res.status_code)
         self.assertEqual("admin@t.ph", res.data["address"])
-        self.assertEqual(KEYS[8:10], [k["key"] for k in res.data["kinds"]])
+        self.assertEqual(KEYS[16:18], [k["key"] for k in res.data["kinds"]])
 
     def test_the_get_reads_the_opt_outs_and_ignores_a_retired_key(self):
         EmailOptOut.objects.create(user=self.psy, kind="my_calendar")
         EmailOptOut.objects.create(user=self.psy, kind="a_key_retired_long_ago")
         res = self._as(self.psy).get(PREFERENCES)
         self.assertEqual({"case_request": True, "request_withdrawn": True,
-                          "my_calendar": False}, self._kinds(res))
+                          "my_calendar": False, "session_unmarked": True,
+                          "session_no_show": True}, self._kinds(res))
 
     def test_put_persists_and_round_trips(self):
         client = self._as(self.psy)
         res = client.put(PREFERENCES, {"enabled": {"case_request": False}}, format="json")
         self.assertEqual(200, res.status_code, res.data)
         self.assertEqual({"case_request": False, "request_withdrawn": True,
-                          "my_calendar": True}, self._kinds(res))
+                          "my_calendar": True, "session_unmarked": True,
+                          "session_no_show": True}, self._kinds(res))
         self.assertEqual(["case_request"], list(
             EmailOptOut.objects.filter(user=self.psy).values_list("kind", flat=True)))
         self.assertEqual(self._kinds(res), self._kinds(client.get(PREFERENCES)))
@@ -1840,7 +1849,8 @@ class PreferencesApiTest(MailBase):
         res = client.put(PREFERENCES, {"enabled": {"case_request": True,
                                                    "my_calendar": False}}, format="json")
         self.assertEqual({"case_request": True, "request_withdrawn": True,
-                          "my_calendar": False}, self._kinds(res))
+                          "my_calendar": False, "session_unmarked": True,
+                          "session_no_show": True}, self._kinds(res))
         self.assertEqual(["my_calendar"], list(
             EmailOptOut.objects.filter(user=self.psy).values_list("kind", flat=True)))
 

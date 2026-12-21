@@ -20,6 +20,7 @@ from children import termination as t
 from children.models import Child, TerminationRecord
 from clinical.models import PreAssessment
 from scheduling.models import Appointment
+from children.tests.payloads import CLOSING
 
 User = get_user_model()
 
@@ -56,7 +57,7 @@ class ClosureBase(TestCase):
     def _close(self, reason, user=None):
         return self._as(user or self.psy).post(
             f"/api/children/{self.child.id}/terminate/",
-            {"reason_category": reason, "note": "Closing summary."}, format="json")
+            {**CLOSING, "reason_category": reason, "note": "Closing summary."}, format="json")
 
     def _pre_assessment(self, status=PreAssessment.COMPLETED):
         return PreAssessment.objects.create(child=self.child, psychologist=self.psy, status=status)
@@ -145,7 +146,7 @@ class TheEndpointRefusesByTheSameRuleTest(ClosureBase):
     def test_sessions_completed_is_refused_without_a_session_held(self):
         res = self._close(t.SESSIONS_COMPLETED)
         self.assertEqual(400, res.status_code)
-        self.assertIn("No session is marked", res.data["reason_category"])
+        self.assertIn("No session is marked", res.data["reasons"])
         self.assertFalse(TerminationRecord.objects.exists())
 
     def test_and_accepted_with_one(self):

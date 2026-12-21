@@ -630,7 +630,12 @@ class CancelledTest(SessionMailBase):
             self.assertEqual(200, res.status_code, (verb, res.data))
             held.refresh_from_db()
             self.assertEqual(status, held.status)
-            self.assertEqual([], sent, verb)
+            # An outcome is not a change to the booking: the psychologist's
+            # invite is untouched and they are told nothing of their own act.
+            # A no-show is news to the social worker (child_no_show), alone.
+            self.assertEqual([] if verb == "complete" else ["child_no_show"],
+                             [k for k, _ in sent], verb)
+            self.assertEqual([], self.to(sent, self.psy), verb)
             self.assertEqual(1, self.invite_row(held, self.psy).sequence)
 
 

@@ -21,6 +21,7 @@ import { polishRemark, sendFeedback, getLatestBrief, generateBrief, getBriefFact
 import AssistantAccessLog from '../components/AssistantAccessLog';
 import BriefFacts from '../components/BriefFacts';
 import ReportCheckNote from '../components/ReportCheckNote';
+import ReportSeenBy from '../components/ReportSeenBy';
 import UploadDrawer from '../components/UploadDrawer';
 import PsychReportPrint from '../components/PsychReportPrint';
 import ReportViewer from '../components/ReportViewer';
@@ -1122,6 +1123,7 @@ export default function ChildProgressReport() {
                       <p style={{ fontSize: 12.5, color: 'var(--text-body)', margin: 0, lineHeight: 1.5, whiteSpace: 'pre-wrap' }}>{f.ai_summary}</p>
                     </div>
                   )}
+                  <ReportSeenBy report={f} />
                   <ReportCheckNote report={f} canReview={canAdvance} onReviewed={load} />
                   {canSummariseReport && summaryNote('report', f)}
                 </div>

@@ -134,15 +134,20 @@ class PreAssessmentSerializer(serializers.ModelSerializer):
     interview_respondent = serializers.CharField(
         source="interview.respondent", read_only=True, default=None)
     step_times = serializers.SerializerMethodField()
+    outcome_label = serializers.CharField(source="get_outcome_display", read_only=True)
+    outcome_by_name = serializers.CharField(
+        source="outcome_by.fullname", read_only=True, default=None)
 
     class Meta:
         model = PreAssessment
         fields = ["id", "child", "child_name", "psychologist", "psychologist_name",
                   "date", "status", "instruments", "instrument_titles",
                   "consent", "consent_status", "interview", "interview_respondent",
-                  "notes", "current_step", "step_times", "completed_at", "created_at",
-                  "updated_at"]
-        read_only_fields = ["psychologist", "status", "completed_at", "updated_at"]
+                  "notes", "current_step", "step_times", "completed_at",
+                  "outcome", "outcome_label", "outcome_at", "outcome_by_name",
+                  "created_at", "updated_at"]
+        read_only_fields = ["psychologist", "status", "completed_at", "updated_at",
+                            "outcome", "outcome_at"]
 
     def get_step_times(self, obj):
         from clinical.step_times import entries
@@ -202,24 +207,46 @@ class _DraftSummaryForWritersOnly:
         return data
 
 
+_ROLE_LABELS = {"Administrator": "ISA", "Staff": "SW", "Psychologist": "Psychologist"}
+
+
+def _role_label(user):
+    role = getattr(getattr(user, "role", None), "role_name", "")
+    return _ROLE_LABELS.get(role, role or "")
+
+
 class PsychologicalReportSerializer(_DraftSummaryForWritersOnly, serializers.ModelSerializer):
     child_name = serializers.CharField(source="child.fullname", read_only=True)
     author_name = serializers.CharField(source="author.fullname", read_only=True, default=None)
     has_text = serializers.SerializerMethodField()
     check_findings = serializers.SerializerMethodField()
+    seen_by = serializers.SerializerMethodField()
 
     class Meta:
         model = PsychologicalReport
         fields = ["id", "child", "child_name", "author", "author_name", "file",
                   "original_filename", "report_type", "coverage",
                   "ai_summary", "ai_summary_confirmed", "has_text",
-                  "check_findings", "check_reviewed", "created_at"]
+                  "check_findings", "check_reviewed", "created_at", "seen_by"]
         read_only_fields = ["author", "original_filename", "ai_summary", "ai_summary_confirmed",
                             "check_reviewed"]
         extra_kwargs = {"file": {"write_only": True}}
 
     def get_has_text(self, obj):
         return bool(obj.extracted_text)
+
+    def get_seen_by(self, obj):
+        """Who else has opened this report, first opener first. The uploader's
+        own opens are left out: a read receipt is for the others. Read from the
+        prefetch when the viewset made one. Names are the typed ones."""
+        from accounts.display import entered_name
+        rows = sorted(obj.views.all(), key=lambda v: (v.first_viewed_at, v.pk))
+        return [{"user_id": v.user_id,
+                 "name": entered_name(v.user, "A colleague"),
+                 "role": _role_label(v.user),
+                 "first_viewed_at": v.first_viewed_at,
+                 "last_viewed_at": v.last_viewed_at}
+                for v in rows if v.user_id != obj.author_id]
 
     def may_write(self, request, obj):
         from accounts.permissions import is_admin_or_assignee

@@ -14,7 +14,8 @@ from accounts import email_notifications
 from accounts.phone import InvalidPhilippineMobile, normalise_ph_mobile
 from accounts.sms_notifications import notify_session_reminder, remind_custodian_group
 from children.custodian import texts_allowed
-from scheduling.models import Appointment, CustodianReminder, SessionReminder
+from scheduling.models import (Appointment, CustodianReminder, SessionReminder,
+                               SwReminder)
 from scheduling.visibility import case_ref
 
 
@@ -118,7 +119,9 @@ def send_session_reminders(*, today=False, dry_run=False):
     if not counts:
         report["lines"].append(f"no scheduled sessions {word} ({target})")
     _remind_custodians(target, word, dry_run, report)
+    _email_social_workers(target, dry_run, report)
     _mail_overdue_acceptances(dry_run, report)
+    _flag_unmarked(dry_run, report)
     if not dry_run:
         # The sweep that does this rides on the activity feed; a copy nobody has
         # open still has this run, so the send records never pile up.
@@ -131,6 +134,54 @@ def send_session_reminders(*, today=False, dry_run=False):
             report["lines"].append(
                 f"emailed the weekly unheld-records count to {weekly} officer(s)")
     return report
+
+
+def _email_social_workers(target, dry_run, report):
+    """One email to each active social worker listing `target`'s scheduled
+    sessions for the children in their own records, sorted by time (kind
+    `sessions_tomorrow`). A SwReminder row per worker and day is claimed before
+    the email is built, so a second run the same day sends nothing; a worker
+    with no sessions is sent nothing and claims nothing. A dry run counts and
+    claims none. Lines carry numbers, never names."""
+    by_worker = {}
+    for appointment in (Appointment.objects
+                        .filter(start__date=target, status=Appointment.SCHEDULED,
+                                child__social_worker__is_active=True)
+                        .select_related("child", "child__social_worker", "psychologist")
+                        .order_by("start", "pk")):
+        by_worker.setdefault(appointment.child.social_worker, []).append(appointment)
+    emailed = 0
+    for worker, appointments in sorted(by_worker.items(), key=lambda kv: kv[0].pk):
+        if dry_run:
+            if not SwReminder.objects.filter(social_worker=worker, day=target).exists():
+                emailed += 1
+            continue
+        try:
+            with transaction.atomic():
+                SwReminder.objects.create(social_worker=worker, day=target,
+                                          session_count=len(appointments))
+        except IntegrityError:
+            continue
+        email_notifications.sessions_tomorrow(worker, appointments, day=target)
+        emailed += 1
+    report["sw_emailed"] = 0 if dry_run else emailed
+    if emailed:
+        report["lines"].append(
+            f"would email {emailed} social worker(s) their sessions for {target}" if dry_run
+            else f"emailed {emailed} social worker(s) their sessions for {target}")
+
+
+def _flag_unmarked(dry_run, report):
+    """Flag the sessions nobody marked and tell the people on the case
+    (scheduling/unmarked.py); the same sweep the activity feed runs."""
+    from scheduling.unmarked import flag_unmarked_sessions
+    found = flag_unmarked_sessions(dry_run=dry_run)
+    report["unmarked_flagged"] = 0 if dry_run else found["flagged"]
+    if found["flagged"]:
+        report["lines"].append(
+            f"would flag {found['flagged']} unmarked session(s)" if dry_run
+            else f"flagged {found['flagged']} unmarked session(s), "
+                 f"told people on {found['notified']}")
 
 
 def _mail_overdue_acceptances(dry_run, report):

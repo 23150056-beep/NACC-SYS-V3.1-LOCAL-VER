@@ -14,6 +14,7 @@ import ReportViewer from '../components/ReportViewer';
 import { reportTypeLabel } from '../config/caseData';
 import { KEEPS_RECORDS } from '../config/roles';
 import ReportCheckNote from '../components/ReportCheckNote';
+import ReportSeenBy from '../components/ReportSeenBy';
 import UploadDrawer from '../components/UploadDrawer';
 import { hasCheckNote } from '../utils/reportCheck';
 import { loadAll } from '../utils/load';
@@ -278,6 +279,7 @@ export default function Report() {
                 {fileButton('eye', 'Read', `Read ${f.original_filename}`, () => setViewing(f))}
                 {fileButton('download', 'Download', `Download ${f.original_filename}`, () => download(f))}
               </div>
+              <div style={{ paddingLeft: phone ? 0 : 54, marginTop: 6 }}><ReportSeenBy report={f} /></div>
               {hasCheckNote(f) && (
                 <div style={{ paddingLeft: phone ? 0 : 54, marginTop: 6 }}>
                   <ReportCheckNote report={f} canReview={isPsych || role === 'Administrator'} onReviewed={load} />

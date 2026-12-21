@@ -84,6 +84,13 @@ KINDS = (
          "When someone else books, moves or cancels a session on your "
          "calendar. Each email carries a calendar invite, and turning it off "
          "also stops updates to sessions already added."),
+    Kind("session_unmarked", Role.PSYCHOLOGIST, "A session is not marked",
+         "When a session of yours has ended and nobody has marked it held or "
+         "missed. The email gives the case reference and the time; mark it on "
+         "the schedule."),
+    Kind("session_no_show", Role.PSYCHOLOGIST, "The ISA marks a no-show",
+         "When the ISA marks one of your sessions as a no-show. The email gives "
+         "the case reference and the time."),
     Kind("case_accepted", Role.STAFF, "A psychologist accepts",
          "When a psychologist accepts a case you asked them to take. If they book "
          "its first session as they accept it, the same email gives the time."),
@@ -96,10 +103,32 @@ KINDS = (
     Kind("case_taken_over", Role.STAFF, "My closed case is taken over",
          "When another social worker reopens one of your closed cases at "
          "intake and it moves to their records."),
+    Kind("case_closed", Role.STAFF, "Someone closes my case",
+         "When a psychologist or the ISA closes a case in your records. The "
+         "email gives the case reference, who closed it and the date; the "
+         "reasons and the closing summary are on the record."),
+    Kind("case_reopened", Role.STAFF, "Someone reopens my case",
+         "When the ISA reopens a closed case in your records. The email gives "
+         "the case reference, who reopened it and when."),
+    Kind("report_filed", Role.STAFF, "A report is filed for my child",
+         "When a psychologist files a psychological report for a child in your "
+         "records. The email gives the case reference and who filed it; you "
+         "read the report on the record."),
     Kind("child_sessions", Role.STAFF, "Sessions for my children",
          "When someone else books, moves or cancels a session for a child in "
          "your records. A psychologist's first session, booked as they accept "
          "the case, comes in the acceptance email instead."),
+    Kind("child_session_unmarked", Role.STAFF, "A session is not marked",
+         "When a session for a child in your records has ended and the "
+         "psychologist has not marked it held or missed. The email gives the "
+         "case reference and the time."),
+    Kind("child_no_show", Role.STAFF, "A child misses a session",
+         "When a psychologist or the ISA marks a session for a child in your "
+         "records as a no-show, so you can follow up with the family."),
+    Kind("sessions_tomorrow", Role.STAFF, "Tomorrow's sessions",
+         "One email the day before, listing tomorrow's sessions for the "
+         "children in your records: case reference, time, psychologist and "
+         "what the session is for."),
     Kind("psychologist_to_verify", Role.ADMINISTRATOR,
          "A psychologist waits to be verified",
          "When someone signs up as a psychologist. Social workers cannot send "
@@ -766,7 +795,7 @@ _ASKER_ROLE = {Role.STAFF: "a social worker", Role.ADMINISTRATOR: "the ISA",
 
 
 @_never_raises
-def case_request(child, psychologist, *, by):
+def case_request(child, psychologist, *, by, preferred_start=None):
     """A psychologist is asked to take a case (children/assignment.py
     request_assignment). The same subject and question the assignment email
     always had, with the reference every screen uses and the fuller layout of
@@ -786,12 +815,15 @@ def case_request(child, psychologist, *, by):
     asker = f"{who}, {role}," if role else who
     name = entered_name(psychologist)
     subject = "A case is waiting for your answer"
+    paragraphs = [f"{asker} asked you to take case {ref}. It joins your "
+                  "records only once you accept it."]
+    if preferred_start is not None:
+        paragraphs.append(f"Preferred first session: {when(preferred_start)}.")
     notify("case_request", psychologist, subject=subject, heading=subject,
            preview=f"Case {ref} is waiting for you to accept or decline.",
            chip="Action needed",
            greeting=f"Hello {name}," if name else None,
-           paragraphs=[f"{asker} asked you to take case {ref}. It joins your "
-                       "records only once you accept it."],
+           paragraphs=paragraphs,
            facts=[("Case", ref), ("Asked by", who), ("Asked on", when(timezone.now()))],
            steps=["Open NACC SYS and sign in.",
                   f'Find {ref} under "Waiting for your answer" at the top of your '
@@ -1162,6 +1194,8 @@ def maybe_sweep():
             mail_overdue_answers(limit=FEED_SWEEP_BATCH)
             send_weekly_unheld()
             prune_send_records()
+            from scheduling.unmarked import flag_unmarked_sessions
+            flag_unmarked_sessions()
     except Exception:                                            # noqa: BLE001
         logger.exception("Could not sweep for overdue acceptances")
 
@@ -1180,6 +1214,37 @@ def records_transferred(target, source, count, *, by):
     notify("records_transferred", target, subject=subject, heading=subject,
            paragraphs=[f"{who} moved {n} to you from {entered_name(source, 'a colleague')}."],
            button=("Open Records", "/children"), by=by)
+
+
+@_never_raises
+def case_closed(child, target, *, by, on):
+    """`by` closed `child`, a case in `target`'s records (children/views.py
+    terminate). Case reference, who and the date only: never the reasons, the
+    closing summary or where the child goes."""
+    if target is None or target.pk == by.pk:
+        return
+    ref, who = _ref(child), entered_name(by, "A colleague")
+    day = f"{on:%B} {on.day}, {on.year}"
+    subject = f"Case {ref} was closed by {who}"
+    notify("case_closed", target, subject=subject, heading=subject,
+           paragraphs=[f"{who} closed case {ref}, a case in your records, on {day}. "
+                       "The reasons and the closing summary are on the record."],
+           button=OPEN_NACC, by=by)
+
+
+@_never_raises
+def case_reopened(child, worker, *, by, at):
+    """`by` reopened `child`, a closed case in `worker`'s records and staying
+    there (children/views.py reopen; a takeover has case_taken_over).
+    Case reference, who and when only."""
+    if worker is None or worker.pk == by.pk:
+        return
+    ref, who = _ref(child), entered_name(by, "A colleague")
+    subject = f"Case {ref} was reopened by {who}"
+    notify("case_reopened", worker, subject=subject, heading=subject,
+           paragraphs=[f"{who} reopened case {ref}, a closed case in your records, "
+                       f"on {when(at)}. It is back in your Records."],
+           button=OPEN_NACC, by=by)
 
 
 @_never_raises
@@ -1371,3 +1436,85 @@ def isa_moved_records(source, target, count, *, by):
         notify("isa_transfer", officer, subject=subject, heading=subject,
                paragraphs=[f"{who} moved {n} from {frm} to {to}."],
                button=CASEWORK_DESK, by=by)
+@_never_raises
+def report_filed(report, worker, *, by):
+    """`by` filed a psychological report for a child in `worker`'s records
+    (clinical/views.py, PsychologicalReportViewSet). Case reference, who and
+    when only: no file name (it may carry a name), no findings, no child."""
+    if worker is None or worker.pk == by.pk:
+        return
+    ref, who = _ref(report.child), entered_name(by, "A psychologist")
+    subject = f"A psychological report was filed for case {ref}"
+    notify("report_filed", worker, subject=subject, heading=subject,
+           paragraphs=[f"{who} filed a psychological report for case {ref}, a case "
+                       f"in your records, on {when(timezone.now())}. "
+                       "Open NACC SYS to read it."],
+           button=OPEN_NACC, by=by)
+
+
+@_never_raises
+def session_unmarked(appointment):
+    """A session ended and nobody marked it (scheduling/unmarked.py). Told to
+    the psychologist and to the child's social worker, each in their own kind.
+    Case reference and the session's time only. Sent by the sweep, so there is
+    no actor to count it against."""
+    ref = _ref(appointment.child)
+    psychologist, worker = appointment.psychologist, appointment.child.social_worker
+    session = span(appointment.start, appointment.duration_minutes)
+    facts = [("Case", ref), ("Session", session)]
+    if psychologist is not None:
+        subject = f"A session for case {ref} is not marked"
+        notify("session_unmarked", psychologist, subject=subject, heading=subject,
+               paragraphs=[f"Your session for case {ref} has ended and is not marked. "
+                           "Open the schedule and say whether it was held."],
+               facts=facts, button=SCHEDULE, by=None)
+    if worker is not None and (psychologist is None or worker.pk != psychologist.pk):
+        who = entered_name(psychologist, "The psychologist")
+        subject = f"A session for case {ref} is not marked yet"
+        notify("child_session_unmarked", worker, subject=subject, heading=subject,
+               paragraphs=[f"{who} has not marked the session for case {ref}, a case "
+                           "in your records, as held or missed."],
+               facts=facts + [("Psychologist", who)], button=SCHEDULE, by=None)
+
+
+@_never_raises
+def session_no_show(appointment, *, by):
+    """`by` marked a session as a no-show (scheduling/views.py). The child's
+    social worker is told unless they did it; the psychologist is told only
+    when somebody else marked it (the ISA). Case reference and time only."""
+    ref = _ref(appointment.child)
+    who = entered_name(by, "A colleague")
+    session = span(appointment.start, appointment.duration_minutes)
+    facts = [("Case", ref), ("Session", session)]
+    worker, psychologist = appointment.child.social_worker, appointment.psychologist
+    if worker is not None and worker.pk != by.pk:
+        subject = f"Case {ref} missed a session"
+        notify("child_no_show", worker, subject=subject, heading=subject,
+               paragraphs=[f"{who} marked the session for case {ref}, a case in your "
+                           "records, as a no-show. Please follow up with the family."],
+               facts=facts, button=SCHEDULE, by=by)
+    if psychologist is not None and psychologist.pk != by.pk:
+        subject = f"Your session for case {ref} was marked as a no-show"
+        notify("session_no_show", psychologist, subject=subject, heading=subject,
+               paragraphs=[f"{who} marked your session for case {ref} as a no-show."],
+               facts=facts, button=SCHEDULE, by=by)
+
+
+@_never_raises
+def sessions_tomorrow(worker, appointments, *, day):
+    """One email to a social worker listing tomorrow's scheduled sessions for
+    the children in their own records (scheduling/reminders.py). `appointments`
+    are already sorted by time. Case reference, time, the psychologist's name
+    and the session's purpose only."""
+    if not appointments:
+        return
+    n = _plural(len(appointments), "session")
+    subject = f"{n} tomorrow for children in your records"
+    facts = [(clock(timezone.localtime(a.start)),
+              f"Case {_ref(a.child)} with {entered_name(a.psychologist, 'a psychologist')}"
+              f" - {a.get_purpose_display()}")
+             for a in appointments]
+    notify("sessions_tomorrow", worker, subject=subject, heading=subject,
+           paragraphs=[f"These sessions are booked for {day:%A} {day.day} {day:%B}, "
+                       "for children in your records."],
+           facts=facts, button=SCHEDULE, by=None)

@@ -2,11 +2,11 @@ import { useToast } from '../../context/ToastContext';
 import { exactDate } from '../../utils/time';
 import { lengthNote, scheduleName } from '../../utils/child';
 import { Badge, Button, Icon, Modal } from '../../ui';
-import { PURPOSES, STATUS_TONE, canRecordOutcome, canReschedule } from './scheduleHelpers';
+import { PURPOSES, STATUS_TONE, canRecordOutcome, canReschedule, isUnmarked } from './scheduleHelpers';
 
 /* The appointment's card and the question each outcome asks before it acts. */
 export default function AppointmentCard({
-  sel, setSel, user, role, canBook, askOutcome, openReschedule,
+  sel, setSel, user, role, canBook, askOutcome, openReschedule, openNextSession,
 }) {
   const toast = useToast();
   const setConfirmStatus = (x) => askOutcome(x.appointment, x.action);
@@ -27,12 +27,20 @@ export default function AppointmentCard({
           fn();
         };
         const recorded = sel.status === 'completed' || sel.status === 'no_show';
+        const unmarked = isUnmarked(sel);
+        // After a held session the next one is a press away.
+        const canNext = sel.status === 'completed' && !sel.name_hidden && canBook
+          && ['session', 'follow_up'].includes(sel.purpose);
         return (
           <Modal
             onClose={() => setSel(null)} width={420}
             title={scheduleName(sel)}
             subtitle={`${exactDate(sel.start)}${lengthNote(sel.duration_minutes)}`}
-            footer={scheduled && !sel.name_hidden ? (
+            footer={canNext ? (
+              <Button variant="primary" onClick={() => openNextSession(sel)} iconLeft={<Icon name="calendar-plus" size={15} />}>
+                Book the next session
+              </Button>
+            ) : scheduled && !sel.name_hidden ? (
               <>
                 {recordsOutcome && (
                   <Button variant="primary" aria-disabled={!started} title={outcomeTitle}
@@ -79,6 +87,13 @@ export default function AppointmentCard({
               {PURPOSES.find((p) => p.v === sel.purpose)?.label || sel.purpose} with {sel.psychologist_name || '—'}
               {sel.notes ? ` · ${sel.notes}` : ''}
             </div>
+            {unmarked && !sel.name_hidden && (
+              <div role="status" style={{ fontSize: 13, color: 'var(--amber-700, #92400e)', background: 'var(--amber-50, #fffbeb)', border: '1px solid var(--amber-500)', borderRadius: 8, padding: '8px 10px' }}>
+                {recordsOutcome
+                  ? 'This session is not marked. Was it held?'
+                  : `Not marked yet by ${sel.psychologist_name || 'the psychologist'}.`}
+              </div>
+            )}
             {/* Another social worker's child: seen, not handled - the server
                 refuses a move or a cancel from anyone but the child's own SW, the
                 RACC Officer or the ISA (scheduling/views.py). */}

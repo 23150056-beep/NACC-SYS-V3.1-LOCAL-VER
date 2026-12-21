@@ -35,17 +35,19 @@ from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
 from django.utils import timezone
 
+from accounts.display import display_name
 from accounts.models import Role, User
 from config.demo_guard import refuse_if_not_local
 from children import intake as intake_rules
-from children import demo_custodians, demo_owners, demo_profiles
-from children.models import Child
+from children import demo_closures, demo_custodians, demo_owners, demo_profiles, termination
+from children.models import AssignmentRequest, Child, TerminationRecord
 from clinical.models import (
-    AgencyFormTemplate, ConsentRecord, InstrumentCatalog, OpinionnaireInvite,
+    AgencyFormTemplate, CaseReferral, ConsentRecord, InstrumentCatalog, OpinionnaireInvite,
     PreAssessment, ProblemEntry, RemarkNote, ResultEntry, TreatmentPlan)
 from locations.models import Barangay, Municipality, Province
 from clinical import demo_referrals, demo_reports
 from scheduling import demo_schedule
+from scheduling.visibility import case_ref
 from scheduling.models import Appointment
 
 # Invented, but drawn from naming patterns common in the Ilocos region so the
@@ -209,6 +211,7 @@ class Command(BaseCommand):
         instruments = self._ensure_instruments(psychologists)
         places = self._addresses(rng)
 
+        self._cohorts = {}
         made = self._build_children(rng, options, today, psychologists, template,
                                     instruments, places)
 
@@ -228,6 +231,7 @@ class Command(BaseCommand):
         referrals = demo_referrals.install_referrals(
             list(Child.objects.filter(status=Child.ACTIVE).select_related("social_worker")),
             uploaded_by=User.objects.filter(role__role_name=Role.STAFF).first())
+        self._backdate_referrals()
 
         # Reports are files too, in three layouts on purpose: the report
         # features have to cope with every psychologist's own format.
@@ -236,6 +240,10 @@ class Command(BaseCommand):
             .select_related("assigned_psychologist").order_by("pk"))
 
         moved, _ = demo_schedule.realign_appointments()
+
+        # Last, so every record a closure reads (sessions, pre-assessments,
+        # referrals, case studies) is already there.
+        closed = self._close_some(today)
 
         self.stdout.write("")
         self.stdout.write(self.style.SUCCESS(
@@ -248,11 +256,167 @@ class Command(BaseCommand):
         self.stdout.write(
             f"  remarks {made['remarks']}, self-reports {made['reports']}, "
             f"appointments {made['appts']}, problems {made['problems']}")
+        if closed:
+            self.stdout.write(f"Closed {len(closed)} demo cases: " + ", ".join(closed))
         self.stdout.write("")
         self.stdout.write("Every person here is invented. Seed "
                           f"{options['seed']} reproduces this exact caseload.")
 
     # ---------------------------------------------------------------- helpers
+
+    # (closer, psychologist preferred, social worker) per slot, in order. Two
+    # psychologists' closures and two ISA ones, spread over both social workers.
+    CLOSURE_SLOTS = [
+        (Role.PSYCHOLOGIST, "m.bulan@racco1.gov.ph", "e.pascua@racco1.gov.ph"),
+        (Role.PSYCHOLOGIST, None, "r.santos@racco1.gov.ph"),
+        (Role.ADMINISTRATOR, None, "e.pascua@racco1.gov.ph"),
+        (Role.ADMINISTRATOR, None, "r.santos@racco1.gov.ph"),
+    ]
+
+    def _close_some(self, today):
+        """Close four of this run's children through `termination.close`, the
+        endpoint's own path, so each closure passed the real rule. A slot with
+        no qualifying child is skipped, never forced."""
+        made = list(self._cohorts)
+        if not made:
+            return []
+        admin = (User.objects.filter(role__role_name=Role.ADMINISTRATOR, status=User.ACTIVE)
+                 .order_by("pk").first())
+        pending = set(AssignmentRequest.objects.filter(
+            status=AssignmentRequest.PENDING).values_list("child_id", flat=True))
+        upcoming = set(Appointment.objects.filter(
+            status=Appointment.SCHEDULED, start__gte=timezone.now())
+            .values_list("child_id", flat=True))
+        candidates = [c for c in Child.objects.filter(pk__in=made, status=Child.ACTIVE)
+                      .select_related("assigned_psychologist", "social_worker").order_by("pk")
+                      if c.pk not in pending]
+        # The distress cohort is the point of the demo; leave it open.
+        steady = [c for c in candidates if self._cohorts.get(c.pk) == "steady"]
+        # No child has none upcoming (every one is seeded with two), so prefer
+        # the fewest; the upcoming ones are cancelled below, as closing does.
+        steady.sort(key=lambda c: (c.pk in upcoming, c.pk))
+        used, summary = set(), []
+        first_psych_closer = None
+        for offset, (role, psych_email, sw_email) in enumerate(self.CLOSURE_SLOTS):
+            if role == Role.ADMINISTRATOR and admin is None:
+                self.stdout.write(f"  no administrator account: skipped closure {offset + 1}")
+                continue
+            closer = admin
+            pick = None
+            # Later psychologist slots prefer a psychologist who has not
+            # closed one yet, so the closures are not all one person's.
+            passes = [(psych_email, False), (None, False)] if psych_email else [(None, False)]
+            if role == Role.PSYCHOLOGIST and first_psych_closer is not None and not psych_email:
+                passes = [(None, True), (None, False)]
+            for want_psych, avoid_first in passes:
+                for c in steady:
+                    if c.pk in used or c.social_worker is None or c.assigned_psychologist is None:
+                        continue
+                    if avoid_first and c.assigned_psychologist_id == first_psych_closer:
+                        continue
+                    if sw_email and c.social_worker.email != sw_email:
+                        continue
+                    if want_psych and c.assigned_psychologist.email != want_psych:
+                        continue
+                    if role == Role.PSYCHOLOGIST:
+                        reasons = self._psych_reasons(c)
+                        if not reasons:
+                            continue
+                    else:
+                        reasons = [self._admin_reason(c)]
+                    pick = (c, reasons)
+                    break
+                if pick:
+                    break
+            if pick is None:
+                self.stdout.write(f"  no steady child qualified for closure {offset + 1} "
+                                  f"({role}, {sw_email}): skipped")
+                continue
+            child, reasons = pick
+            used.add(child.pk)
+            if role == Role.PSYCHOLOGIST:
+                closer = child.assigned_psychologist
+                if first_psych_closer is None:
+                    first_psych_closer = closer.pk
+            where, who, when = demo_closures.closing_details(reasons, today)
+            record, errors = termination.close(
+                child, by=closer, role=role, notify=False, data={
+                    "reasons": reasons,
+                    "note": "Closed for the demo: " + "; ".join(reasons).lower() + ".",
+                    "referral_where": where, "referral_who": who,
+                    "referral_when": today.isoformat()})
+            if errors:
+                self.stdout.write(f"  closure for {case_ref(child)} refused ({errors}): skipped")
+                continue
+            # After everything the child's record already shows, 1-7 days
+            # (spread by slot), and never later than today.
+            closed_on = min(today, self._latest_activity(child) + timedelta(days=1 + offset * 2))
+            TerminationRecord.objects.filter(pk=record.pk).update(
+                date=closed_on, referral_when=closed_on + timedelta(days=3))
+            when_dt = min(timezone.now(), timezone.make_aware(
+                timezone.datetime.combine(closed_on, timezone.datetime.min.time())
+                .replace(hour=12)))
+            Child.objects.filter(pk=child.pk).update(updated_at=when_dt)
+            # A closed case has nothing left to attend.
+            Appointment.objects.filter(
+                child=child, status=Appointment.SCHEDULED, start__gte=timezone.now()
+            ).update(status=Appointment.CANCELLED)
+            summary.append(f"{case_ref(child)} (by {display_name(closer)}: {', '.join(reasons)})")
+        return summary
+
+    def _backdate_referrals(self):
+        """`created_at` is auto_now_add, so every referral this run wrote reads
+        as the moment the seeder ran. Date each to a day after its child's
+        intake (never later than now)."""
+        now = timezone.now()
+        for ref in CaseReferral.objects.filter(
+                child_id__in=list(self._cohorts),
+                description=demo_referrals.DEMO_DESCRIPTION).select_related("child"):
+            CaseReferral.objects.filter(pk=ref.pk).update(
+                created_at=min(now, ref.child.created_at + timedelta(days=1)))
+
+    @staticmethod
+    def _latest_activity(child):
+        """The date of the newest thing the seeder wrote for this child that
+        carries a real date: intake, held/booked sessions already started,
+        remarks, self-reports, pre-assessments, the referral. Reports and
+        treatment plans only have an auto-now stamp (the seeder's own run time),
+        which says nothing about the case, so they are left out."""
+        def day(dt):
+            return timezone.localtime(dt).date()
+        dates = [day(child.created_at)]
+        now = timezone.now()
+        for start in (Appointment.objects.filter(child=child, start__lt=now)
+                      .exclude(status=Appointment.CANCELLED).values_list("start", flat=True)):
+            dates.append(day(start))
+        dates += list(RemarkNote.objects.filter(child=child).values_list("date", flat=True))
+        dates += [day(t) for t in OpinionnaireInvite.objects.filter(
+            child=child, submitted_at__isnull=False).values_list("submitted_at", flat=True)]
+        for pa_date, done in PreAssessment.objects.filter(child=child).values_list(
+                "date", "completed_at"):
+            dates.append(pa_date)
+            if done:
+                dates.append(day(done))
+        dates += [day(t) for t in CaseReferral.objects.filter(child=child)
+                  .values_list("created_at", flat=True)]
+        return max(dates)
+
+    @staticmethod
+    def _psych_reasons(child):
+        """Open reasons for the psychologist, best first, as one pick."""
+        listed, _ = termination.reasons_for(Role.PSYCHOLOGIST, child)
+        open_ = [r["value"] for r in listed if r["available"]]
+        for want in (termination.SESSIONS_COMPLETED, termination.FAVORABLE_PRE_ASSESSMENT,
+                     termination.PRE_ASSESSMENT_ONLY, termination.REFERRED):
+            if want in open_:
+                return [want]
+        return []
+
+    @staticmethod
+    def _admin_reason(child):
+        if child.case_type == "Adoption":
+            return "Adoption finalized"
+        return "Reunified with family"
 
     def _ensure_staff(self, rng):
         psych_role, _ = Role.objects.get_or_create(role_name=Role.PSYCHOLOGIST)
@@ -400,6 +564,7 @@ class Command(BaseCommand):
             Child.objects.filter(pk=child.pk).update(created_at=timezone.make_aware(
                 timezone.datetime.combine(intake, timezone.datetime.min.time())))
             counts["children"] += 1
+            self._cohorts[child.pk] = cohort
 
             consent = ConsentRecord.objects.create(
                 child=child, signer_name=f"{rng.choice(FIRST_NAMES)} {last}",

@@ -16,6 +16,7 @@ import { writtenAddress } from '../../utils/child';
 import { PolishBar, usePolish } from '../../components/PolishWriting';
 import CustodianFields from './CustodianFields';
 import PsychologistPicker from './PsychologistPicker';
+import PreferredSession from './PreferredSession';
 import { EMPTY, NOT_AN_ANSWER, formFromRecord, newIntakeToken } from './recordForm';
 import './form.css';
 
@@ -1073,7 +1074,7 @@ export default function ChildForm({ form, setForm, draftKey, psychologists, soci
                   <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, minHeight: 30 }}>
                     <span id="assign-psychologist-label" style={{ fontFamily: 'var(--font-sans)', fontWeight: 700, fontSize: 'var(--text-sm)', color: 'var(--text-strong)' }}>Assign Psychologist</span>
                     {form.psychologist && (
-                      <Button type="button" variant="ghost" size="sm" onClick={() => setForm({ ...form, psychologist: '' })}>Leave unassigned</Button>
+                      <Button type="button" variant="ghost" size="sm" onClick={() => setForm({ ...form, psychologist: '', preferred_start: '', preferred_duration: 60 })}>Leave unassigned</Button>
                     )}
                   </div>
                   {/* Assigning is asking (backend children/assignment.py):
@@ -1123,9 +1124,23 @@ export default function ChildForm({ form, setForm, draftKey, psychologists, soci
                 {psychologists.length > 0 && (
                   <PsychologistPicker
                     psychologists={psychologists} blocks={blocks} value={form.psychologist}
-                    onPick={(id) => setForm({ ...form, psychologist: String(id) })}
+                    onPick={(id) => setForm(String(id) === String(form.psychologist) ? form
+                      // A time was read from the last psychologist's month: not theirs.
+                      : { ...form, psychologist: String(id), preferred_start: '', preferred_duration: 60 })}
                     pendingId={form.pending_assignment?.psychologist ?? null}
                     holderId={form.id ? form._origPsychologist : null}
+                  />
+                )}
+                {/* Only where the save will ASK them: not the holder, not nobody. */}
+                {form.psychologist && String(form.psychologist) !== String(form._origPsychologist)
+                  && psychologists.some((p) => String(p.id) === String(form.psychologist)) && (
+                  <PreferredSession
+                    key={form.psychologist}
+                    psychologist={form.psychologist}
+                    psychologistName={psychologists.find((p) => String(p.id) === String(form.psychologist))?.name}
+                    childId={form.id || null}
+                    start={form.preferred_start || ''} duration={form.preferred_duration || 60}
+                    onChange={({ start, duration }) => setForm((f) => ({ ...f, preferred_start: start, preferred_duration: duration }))}
                   />
                 )}
                 {isEdit && form.psychologist && String(form.psychologist) !== String(form._origPsychologist) && (

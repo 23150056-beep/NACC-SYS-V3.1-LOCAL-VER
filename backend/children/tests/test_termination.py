@@ -2,6 +2,7 @@ from rest_framework.test import APITestCase
 from django.contrib.auth import get_user_model
 from accounts.models import Role
 from children.models import Child, TerminationRecord
+from children.tests.payloads import CLOSING
 
 User = get_user_model()
 
@@ -29,7 +30,7 @@ class TerminationApiTest(APITestCase):
 
     def _payload(self):
         # On both the ISA's list and the psychologist's (children/termination.py).
-        return {"reason_category": "Other", "note": "Returned to biological family."}
+        return {**CLOSING, "reason_category": "Other", "note": "Returned to biological family."}
 
     def test_assigned_psychologist_can_terminate(self):
         self._auth("p@racco1.gov.ph")
@@ -62,7 +63,7 @@ class TerminationApiTest(APITestCase):
     def test_note_is_required(self):
         self._auth("p@racco1.gov.ph")
         resp = self.client.post(f"/api/children/{self.child.id}/terminate/", {
-            "reason_category": "Other", "note": "  "}, format="json")
+            **CLOSING, "reason_category": "Other", "note": "  "}, format="json")
         self.assertEqual(resp.status_code, 400)
         self.assertIn("note", resp.data)
         self.assertEqual(TerminationRecord.objects.count(), 0)
@@ -70,9 +71,9 @@ class TerminationApiTest(APITestCase):
     def test_valid_reason_is_required(self):
         self._auth("p@racco1.gov.ph")
         resp = self.client.post(f"/api/children/{self.child.id}/terminate/", {
-            "reason_category": "Because", "note": "x"}, format="json")
+            **CLOSING, "reason_category": "Because", "note": "x"}, format="json")
         self.assertEqual(resp.status_code, 400)
-        self.assertIn("reason_category", resp.data)
+        self.assertIn("reasons", resp.data)
 
     def test_already_inactive_rejected(self):
         self.child.status = Child.INACTIVE

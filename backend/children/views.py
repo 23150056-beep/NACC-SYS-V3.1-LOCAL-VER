@@ -3,6 +3,8 @@ from django.core.cache import cache
 from django.db import IntegrityError, transaction
 from django.db.models import Prefetch, Q
 from django.http import Http404
+from django.utils import timezone
+from django.utils.dateparse import parse_datetime
 from rest_framework import viewsets, status
 from rest_framework.decorators import action
 from rest_framework.exceptions import PermissionDenied, ValidationError
@@ -10,16 +12,17 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from accounts import capabilities, email_notifications, sms_notifications
 from accounts.capabilities import may_close_case
-from accounts.display import display_name
+from accounts.display import display_name, entered_name
 from accounts.models import Role
 from accounts.permissions import ChildRecordAccess
-from accounts.scoping import role_of, scope_to_visible, visible_pre_assessments
+from accounts.scoping import role_of, role_of_user, scope_to_visible, visible_pre_assessments
 from activity.models import ActivityLog
 from activity.services import log_activity
 from children import assignment, caseload, custodian, duplicates, termination, transfer
 from children.lifecycle import CHILD_LIFECYCLE, LOST_RACE
 from children.models import AssignmentRequest, Child, TerminationRecord
-from children.serializers import ChildSerializer
+from children.serializers import (ChildSerializer, check_preferred_duration,
+                                  check_preferred_start)
 
 
 # There used to be an _ArchivableViewSet above this, with one subclass and an
@@ -121,6 +124,8 @@ class ChildViewSet(viewsets.ModelViewSet):
             # a record.
             raise PermissionDenied("You do not have permission to add records.")
         asked = serializer.validated_data.pop("assigned_psychologist", None)
+        pref_start = serializer.validated_data.pop("preferred_start", None)
+        pref_len = serializer.validated_data.pop("preferred_duration", None)
         # One record per child, whoever adds it. A new record for a child who
         # already has one is refused here and told where the first is; only
         # when the name parts and the birth date are all given - the
@@ -140,7 +145,9 @@ class ChildViewSet(viewsets.ModelViewSet):
         self._log(obj, ActivityLog.CREATED)
         self._tell_custodian(custodian.agreement_snapshot(None), obj)
         if asked is not None:
-            assignment.request_assignment(obj, asked, by=self.request.user)
+            assignment.request_assignment(
+                obj, asked, by=self.request.user,
+                preferred_start=pref_start, preferred_duration=pref_len)
 
     def perform_update(self, serializer):
         """`psychologist` in an edit says who the child SHOULD be with, and
@@ -170,6 +177,9 @@ class ChildViewSet(viewsets.ModelViewSet):
         # untick it, pick the holder back, and the holder lost the history.
         # Absent means unchanged (request_assignment), not "carry it".
         carry = data.pop("assignee_sees_history", None)
+        said_pref = "preferred_start" in data
+        pref_start = data.pop("preferred_start", None)
+        pref_len = data.pop("preferred_duration", None)
         if (role not in capabilities.KEEPS_RECORDS
                 or "assigned_psychologist" not in data):
             obj = serializer.save()
@@ -192,7 +202,10 @@ class ChildViewSet(viewsets.ModelViewSet):
             assignment.withdraw_pending(obj, by=self.request.user)
         else:
             assignment.request_assignment(obj, wanted, by=self.request.user,
-                                          carry_history=carry)
+                                          carry_history=carry,
+                                          preferred_start=(pref_start if said_pref
+                                                           else assignment.UNSET),
+                                          preferred_duration=pref_len)
 
     def get_queryset(self):
         # Inactive (terminated) cases stay reachable by id - the profile view
@@ -282,36 +295,20 @@ class ChildViewSet(viewsets.ModelViewSet):
         if child.status == Child.INACTIVE:
             return Response({"detail": "This case is already inactive."},
                             status=status.HTTP_400_BAD_REQUEST)
-        reason = request.data.get("reason_category", "")
-        note = (request.data.get("note") or "").strip()
         # The ISA's list, or the psychologist's - and a psychologist's reason
         # only when the record bears it out (children/termination.py).
-        refused = termination.refusal(role_of(request), child, reason)
-        if refused:
-            return Response({"reason_category": refused},
-                            status=status.HTTP_400_BAD_REQUEST)
-        if not note:
-            return Response({"note": "A reason note is required to terminate a case."},
-                            status=status.HTTP_400_BAD_REQUEST)
-        # The record is made only after the move wins, in the same block, so
-        # a double press leaves one record and one set of side effects.
-        with transaction.atomic():
-            moved = CHILD_LIFECYCLE.move(
-                child, Child.INACTIVE,
-                extra={"case_status": Child.STAGE_TERMINATED})
-            if moved:
-                record = TerminationRecord.objects.create(
-                    child=child, terminated_by=request.user,
-                    reason_category=reason, note=note)
-        if not moved:
-            return Response({"detail": LOST_RACE}, status=status.HTTP_409_CONFLICT)
-        self._log(child, ActivityLog.ARCHIVED)
-        # A closed case has nobody left to ask.
-        assignment.withdraw_pending(child, by=request.user)
+        record, errors = termination.close(
+            child, by=request.user, role=role_of(request), data=request.data)
+        if errors:
+            if errors.pop(termination.LOST_RACE_FLAG, False):
+                return Response(errors, status=status.HTTP_409_CONFLICT)
+            return Response(errors, status=status.HTTP_400_BAD_REQUEST)
         return Response({
             "status": "inactive",
             "termination": {
                 "date": record.date, "reason_category": record.reason_category,
+                "reasons": record.all_reasons, "referral_where": record.referral_where,
+                "referral_who": record.referral_who, "referral_when": record.referral_when,
                 "note": record.note,
             },
         }, status=status.HTTP_200_OK)
@@ -367,6 +364,35 @@ class ChildViewSet(viewsets.ModelViewSet):
         if child.status != Child.INACTIVE:
             return Response({"detail": "This case is already active."},
                             status=status.HTTP_400_BAD_REQUEST)
+        # Validated before anything changes. Same rule as the child payload.
+        ask = request.data.get("ask_psychologist", True)
+        ask = ask not in (False, "false", "False", "0", 0)
+        errors, pref_start, pref_len = {}, None, None
+        raw_start = request.data.get("preferred_start")
+        if raw_start not in (None, ""):
+            parsed = (raw_start if hasattr(raw_start, "tzinfo")
+                      else parse_datetime(str(raw_start)))
+            if parsed is None:
+                errors["preferred_start"] = "Enter a valid date and time."
+            else:
+                if timezone.is_naive(parsed):
+                    parsed = timezone.make_aware(parsed)
+                try:
+                    pref_start = check_preferred_start(parsed)
+                except ValidationError as exc:
+                    errors["preferred_start"] = str(exc.detail[0])
+        raw_len = request.data.get("preferred_duration")
+        if raw_len not in (None, ""):
+            try:
+                pref_len = check_preferred_duration(int(raw_len))
+            except (TypeError, ValueError):
+                errors["preferred_duration"] = "Enter the length in whole minutes."
+            except ValidationError as exc:
+                errors["preferred_duration"] = str(exc.detail[0])
+        if errors:
+            return Response(errors, status=status.HTTP_400_BAD_REQUEST)
+        # Terminate leaves the psychologist on the record: that is who had it.
+        had = child.assigned_psychologist
         extra = {"case_status": Child.STAGE_PRE_ASSESSMENT,
                  "assigned_psychologist": None}
         if taking_over:
@@ -375,15 +401,41 @@ class ChildViewSet(viewsets.ModelViewSet):
             moved = CHILD_LIFECYCLE.move(child, Child.ACTIVE, extra=extra)
         if not moved:
             return Response({"detail": LOST_RACE}, status=status.HTTP_409_CONFLICT)
-        # Taken over: the worker who held it is told, since it has just left
-        # their records. Otherwise as before.
+        # Told: the worker who held it when it was taken over; otherwise the
+        # record's social worker when somebody else (the ISA) reopened it.
+        holder = child.social_worker
+        if taking_over:
+            told = previous
+        elif holder is not None and holder.pk != request.user.pk and holder.is_active:
+            told = holder
+        else:
+            told = None
         log_activity(request.user, ActivityLog.UPDATED, ActivityLog.RECORD,
                      entity_type="Child", entity_label=child.fullname, entity_id=child.id,
-                     recipient=previous if taking_over else child.assigned_psychologist)
+                     recipient=told)
         if taking_over and previous is not None:
             email_notifications.case_taken_over(child, previous, by=request.user)
+        elif told is not None:
+            email_notifications.case_reopened(child, told, by=request.user,
+                                              at=timezone.now())
+        # Ask the psychologist who had it, if wanted and possible. Only an
+        # acceptance writes assigned_psychologist.
+        asked, reason = None, ""
+        if not ask:
+            reason = "declined_by_user"
+        elif had is None:
+            reason = "none"
+        elif not had.is_active or role_of_user(had) != Role.PSYCHOLOGIST:
+            reason = "inactive"
+        else:
+            assignment.request_assignment(
+                child, had, by=request.user,
+                preferred_start=pref_start if pref_start is not None else assignment.UNSET,
+                preferred_duration=pref_len)
+            asked = {"id": had.pk, "name": entered_name(had, "The psychologist")}
         return Response({"status": child.status, "case_status": child.case_status,
-                         "social_worker": child.social_worker_id})
+                         "social_worker": child.social_worker_id,
+                         "psychologist_asked": asked, "not_asked_reason": reason})
 
     @action(detail=True, methods=["post"], url_path="remove-duplicate")
     def remove_duplicate(self, request, pk=None):

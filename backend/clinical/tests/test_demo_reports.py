@@ -88,6 +88,7 @@ class SeederTest(OwnMediaRoot, TestCase):
         Barangay.objects.create(psgc_code="012812001", name="Barangay 1", municipality=town)
         out = StringIO()
         call_command("seed_demo_data", children=6, stdout=out)
-        active = Child.objects.filter(status=Child.ACTIVE).count()
+        # Written before the seeder closes its four demo cases, which keep them.
+        active = Child.objects.count()
         self.assertEqual(active, PsychologicalReport.objects.exclude(extracted_text="").count())
         self.assertIn(f"{active} psychological reports written", out.getvalue())

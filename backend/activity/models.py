@@ -29,6 +29,11 @@ class ActivityLog(models.Model):
     # "Appointment"; the psychologist's line and the copy for the record's
     # social worker both carry it. Recording an outcome stays "updated".
     CANCELLED = "cancelled"
+    # A session nobody marked, or a no-show somebody else marked, told to the
+    # people on the case (scheduling/unmarked.py, scheduling/views.py). Entity
+    # type "Appointment"; the id is the appointment's. The label is the whole
+    # sentence, with a case reference and never a name.
+    FLAGGED = "flagged"
     ACTION_CHOICES = [
         (CREATED, "Created"), (UPDATED, "Updated"),
         (ARCHIVED, "Archived"), (LOGIN, "Login"),
@@ -39,6 +44,7 @@ class ActivityLog(models.Model):
         (EXPORTED, "Exported"),
         (TRANSFERRED, "Transferred"),
         (CANCELLED, "Cancelled"),
+        (FLAGGED, "Flagged"),
     ]
 
     RECORD, USER, SECURITY = "record", "user", "security"

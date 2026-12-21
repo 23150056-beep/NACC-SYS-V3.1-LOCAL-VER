@@ -101,3 +101,112 @@ def refusal(role, child, reason):
     if role == Role.PSYCHOLOGIST:
         return _why_not(reason, record_facts(child)) or None
     return None
+
+
+REFERRAL_DAYS = 365
+LOST_RACE_FLAG = "_lost_race"
+
+
+def check_closure(role, child, data):
+    """Validate a closure request. Returns (cleaned, errors); errors is a
+    {field: sentence} dict holding every failing field at once.
+
+    `reasons` is a list; an older caller sending `reason_category` alone is
+    read as a list of one. Every reason must pass `refusal()`. Where, who and
+    when are required on every closure (owner, 20 Dec 2026)."""
+    from datetime import date, timedelta
+
+    from django.utils import timezone
+
+    errors = {}
+    raw = data.get("reasons")
+    if raw is None or raw == "":
+        raw = data.get("reason_category")
+    if isinstance(raw, str):
+        raw = [raw]
+    elif not isinstance(raw, (list, tuple)):
+        raw = []
+    reasons = list(dict.fromkeys(r.strip() for r in raw if isinstance(r, str) and r.strip()))
+    if not reasons:
+        errors["reasons"] = "Select at least one termination reason."
+    else:
+        for r in reasons:
+            refused = refusal(role, child, r)
+            if refused:
+                errors["reasons"] = refused
+                break
+
+    cleaned = {"reasons": reasons, "note": (data.get("note") or "").strip()}
+    if not cleaned["note"]:
+        errors["note"] = "A reason note is required to terminate a case."
+    for field, message in (("referral_where", "Say where the child is going next."),
+                           ("referral_who", "Say who is receiving them.")):
+        value = data.get(field)
+        value = value.strip() if isinstance(value, str) else ""
+        if not value or len(value) > 200:
+            errors[field] = message if not value else "Keep this to 200 characters or fewer."
+        cleaned[field] = value
+
+    when = data.get("referral_when")
+    parsed = None
+    if isinstance(when, str) and len(when.strip()) == 10:
+        try:
+            parsed = date.fromisoformat(when.strip())
+        except ValueError:
+            parsed = None
+    if parsed is None:
+        errors["referral_when"] = "Give the date of the referral or hand-over."
+    elif abs((parsed - timezone.localdate()).days) > REFERRAL_DAYS:
+        errors["referral_when"] = "That date is more than a year away - check it."
+    cleaned["referral_when"] = parsed
+    return cleaned, errors
+
+
+def close(child, *, by, role, data, notify=True):
+    """Close a case: the one path the terminate endpoint AND the demo seeder
+    use, so a closure can only exist if it passed `check_closure`.
+
+    Returns (record, errors). On errors nothing was changed (a lost race is
+    errors with LOST_RACE_FLAG set, which the endpoint answers 409). Creates the
+    TerminationRecord, makes the child inactive and terminated, writes the
+    Archived activity line (addressed to the assigned psychologist), withdraws
+    an open assignment request, marks the pre-assessment outcome closed and,
+    when `notify`, emails the record's social worker if somebody else closed it.
+    """
+    from accounts import email_notifications
+    from activity.models import ActivityLog
+    from activity.services import log_activity
+    from children import assignment
+    from clinical import outcome
+    from children.lifecycle import CHILD_LIFECYCLE, LOST_RACE
+    from django.db import transaction
+
+    cleaned, errors = check_closure(role, child, data)
+    if errors:
+        return None, errors
+    # The record is made only after the move wins, in the same block, so a
+    # double press leaves one record and one set of side effects.
+    with transaction.atomic():
+        moved = CHILD_LIFECYCLE.move(
+            child, Child.INACTIVE, extra={"case_status": Child.STAGE_TERMINATED})
+        if moved:
+            record = TerminationRecord.objects.create(
+                child=child, terminated_by=by,
+                reason_category=cleaned["reasons"][0], reasons=cleaned["reasons"],
+                referral_where=cleaned["referral_where"], referral_who=cleaned["referral_who"],
+                referral_when=cleaned["referral_when"], note=cleaned["note"])
+    if not moved:
+        return None, {"detail": LOST_RACE, LOST_RACE_FLAG: True}
+    log_activity(
+        by, ActivityLog.ARCHIVED, ActivityLog.RECORD,
+        entity_type="Child", entity_label=getattr(child, "fullname", ""),
+        entity_id=child.id, recipient=child.assigned_psychologist)
+    # A closed case has nobody left to ask.
+    assignment.withdraw_pending(child, by=by)
+    # The pre-assessment it followed reads "closed" (clinical/outcome.py).
+    outcome.record_closed(child, by)
+    # The record's social worker is told when someone else closes it.
+    sw = child.social_worker
+    if notify and sw is not None and sw.pk != by.pk and sw.status == sw.ACTIVE:
+        email_notifications.case_closed(child, sw, by=by, on=record.date)
+    return record, {}

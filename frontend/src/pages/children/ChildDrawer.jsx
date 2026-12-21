@@ -11,9 +11,9 @@ import {
 } from '../../ui';
 import { ADMISSION, CASE_TYPE_FIELDS, PLACEMENT, SPECIAL_NEEDS, dateFieldFor } from '../../config/caseData';
 import { PURPOSE_LABEL, fmtDay, fmtTime } from './shared';
-import { agencyToday, clock, clockRange } from '../../utils/time';
+import { agencyToday, clock, clockRange, dayAndTime, shortDate } from '../../utils/time';
 import { firstError } from '../../utils/errors';
-import { SESSION_MINUTES } from '../../utils/child';
+import { SESSION_MINUTES, termReasons } from '../../utils/child';
 import { paRecordWord } from '../../utils/preAssessment';
 import { worksRecord } from '../../config/roles';
 import UserAvatar from '../../components/UserAvatar';
@@ -249,6 +249,7 @@ export default function ChildDrawer({ child, upcoming = [], canEdit, canTerminat
   const declined = !asking && child.declined_assignment;
   const askFromEdit = canEdit ? ' Use Edit to ask one.' : '';
 
+  const psychViewingClosed = user?.role_name === 'Psychologist' && child.status === 'inactive';
   const footer = (canEdit || canTerminate || showReopen || canRemoveDuplicate) ? (
     <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 10 }}>
       {showReopen && (
@@ -296,6 +297,11 @@ export default function ChildDrawer({ child, upcoming = [], canEdit, canTerminat
             {others.map((o, i) => <Badge key={i} tone="brand" size="sm" dot>{o.name} ({roleLabel(o.role)}) is here</Badge>)}
           </div>
         )}
+        {psychViewingClosed && (
+          <p role="note" className="racco-cd-small" style={{ margin: 0 }}>
+            Only the child&apos;s social worker, the RACC Officer or the ISA can reopen this case. If it needs to be reopened, tell {child.social_worker_name || 'the social worker'}.
+          </p>
+        )}
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
             <Badge tone={child.status === 'inactive' ? 'neutral' : 'success'} size="md" dot>
@@ -317,9 +323,16 @@ export default function ChildDrawer({ child, upcoming = [], canEdit, canTerminat
             <div className="racco-cd-h">Termination history ({child.terminations.length})</div>
             {child.terminations.map((t, i) => (
               <div key={i} style={{ padding: '12px 14px', borderRadius: 'var(--radius-lg)', background: 'var(--ink-50)', border: '1px solid var(--border)' }}>
-                <div style={{ fontSize: 14, fontWeight: 700, color: 'var(--text-strong)' }}>{t.reason_category}</div>
+                <div style={{ fontSize: 14, fontWeight: 700, color: 'var(--text-strong)' }}>{termReasons(t).join('; ')}</div>
+                {(t.referral_where || t.referral_who || t.referral_when) && (
+                  <dl style={{ margin: '6px 0 0', fontSize: 13.5, color: 'var(--text-body)', display: 'grid', gridTemplateColumns: 'auto 1fr', gap: '2px 10px' }}>
+                    <dt style={{ color: 'var(--text-muted)' }}>Where</dt><dd style={{ margin: 0 }}>{t.referral_where || '—'}</dd>
+                    <dt style={{ color: 'var(--text-muted)' }}>Who</dt><dd style={{ margin: 0 }}>{t.referral_who || '—'}</dd>
+                    <dt style={{ color: 'var(--text-muted)' }}>When</dt><dd style={{ margin: 0 }}>{t.referral_when ? shortDate(t.referral_when) : '—'}</dd>
+                  </dl>
+                )}
                 <p style={{ fontSize: 14, color: 'var(--text-body)', margin: '4px 0 0', lineHeight: 1.5 }}>{t.note}</p>
-                <div style={{ fontSize: 13, color: 'var(--text-muted)', marginTop: 6 }}>{t.date}{t.terminated_by ? ` · by ${t.terminated_by}` : ''}</div>
+                <div style={{ fontSize: 13, color: 'var(--text-muted)', marginTop: 6 }}>{t.date ? shortDate(t.date) : ''}{t.terminated_by ? ` · by ${t.terminated_by}` : ''}</div>
               </div>
             ))}
           </div>
@@ -351,6 +364,9 @@ export default function ChildDrawer({ child, upcoming = [], canEdit, canTerminat
                   : declined ? `${declined.psychologist_name} declined`
                   : 'None yet'}
               </span>
+              {!hasPsychologist && asking?.preferred_start && (
+                <span className="racco-cd-sub">You asked for {dayAndTime(asking.preferred_start)}</span>
+              )}
               {!hasPsychologist && declined && declined.reason && (
                 <span className="racco-cd-sub">“{declined.reason}”</span>
               )}
@@ -509,7 +525,8 @@ export default function ChildDrawer({ child, upcoming = [], canEdit, canTerminat
                 <p className="racco-cd-small" style={{ margin: 0 }}><strong>Upload the case referral first.</strong> No session can be booked until it is on file.</p>
               )}
               {!hasPsychologist && asking && (
-                <p className="racco-cd-small" style={{ margin: 0 }}>Waiting on {asking.psychologist_name} to accept. Times show here once they do.</p>
+                <p className="racco-cd-small" style={{ margin: 0 }}>Waiting on {asking.psychologist_name} to accept. Times show here once they do.
+                  {asking.preferred_start ? ` You asked for ${dayAndTime(asking.preferred_start)}.` : ''}</p>
               )}
               {!hasPsychologist && declined && (
                 <p className="racco-cd-small" style={{ margin: 0 }}>{declined.psychologist_name} declined, so no psychologist holds this child.{askFromEdit}</p>
@@ -661,8 +678,13 @@ export default function ChildDrawer({ child, upcoming = [], canEdit, canTerminat
  * would know it wants a session recorded first. The ISA keeps the case-outcome
  * list as a dropdown (owner, 28 Sep 2026: "the psychologist side only"). */
 export function TerminateModal({ child, onConfirm, onClose }) {
-  const [reason, setReason] = useState('');
+  const [reasons, setReasons] = useState([]);
+  const [where, setWhere] = useState('');
+  const [who, setWho] = useState('');
+  const [when, setWhen] = useState('');
   const [note, setNote] = useState('');
+  const [errors, setErrors] = useState({});
+  const [busy, setBusy] = useState(false);
   const polisher = usePolish(note, setNote);
   const [offer, setOffer] = useState(null);
   const [loadError, setLoadError] = useState('');
@@ -680,16 +702,41 @@ export function TerminateModal({ child, onConfirm, onClose }) {
   }, [child.id]);
   const clinical = !!offer?.facts;
   const facts = offer?.facts;
-  const chosen = offer?.reasons.find((r) => r.value === reason);
+  const toggle = (value) => {
+    setReasons((cur) => (cur.includes(value) ? cur.filter((v) => v !== value) : [...cur, value]));
+    setErrors((e) => ({ ...e, reasons: undefined }));
+  };
+  const edit = (field, set) => (e) => { set(e.target.value); setErrors((er) => ({ ...er, [field]: undefined })); };
+  // Only reasons the server still offers count, in the order the list shows them.
+  const picked = (offer?.reasons || []).filter((r) => r.available && reasons.includes(r.value)).map((r) => r.value);
+  const missing = !offer ? 'The reasons are still loading.'
+    : !picked.length ? 'Tick at least one reason.'
+      : !where.trim() ? 'Say where the child is going next.'
+        : !who.trim() ? 'Say who is receiving them.'
+          : !when ? 'Give the date of the referral or hand-over.'
+            : !note.trim() ? 'Write the closing summary.' : '';
+  const submit = async () => {
+    if (missing || busy) return;
+    setBusy(true);
+    const closing = note.trim();
+    const res = await onConfirm(child, {
+      reasons: picked, referral_where: where.trim(), referral_who: who.trim(), referral_when: when,
+    }, closing);
+    setBusy(false);
+    if (res === true) polisher.settle(closing);
+    else if (res && typeof res === 'object') setErrors(res);
+  };
+  const errText = (k) => { const v = errors[k]; return Array.isArray(v) ? v[0] : v || null; };
+  const area = { width: '100%', padding: '9px 12px', borderRadius: 'var(--radius-md)', border: '1px solid var(--border-strong)', fontFamily: 'var(--font-sans)', fontSize: 14, background: 'var(--surface)', color: 'var(--text-strong)' };
   // In a portal above the record window (the shared Drawer is a portal at 80):
   // drawn where the page put it, this sat BEHIND the window it was opened from.
   return createPortal(
     <div onClick={onClose} style={{ position: 'fixed', inset: 0, background: 'rgba(14,19,29,0.4)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 90, animation: 'racco-fade-in var(--dur-base) var(--ease-out)' }}>
-      <div role="dialog" aria-modal="true" aria-label={`Terminate ${child.fullname}'s case`} onClick={(e) => e.stopPropagation()} style={{ width: clinical ? 540 : 460, maxWidth: '92%', maxHeight: '92vh', overflowY: 'auto', background: 'var(--surface)', borderRadius: 'var(--radius-xl)', boxShadow: 'var(--shadow-xl)', padding: 22, display: 'flex', flexDirection: 'column', gap: 14 }}>
+      <div role="dialog" aria-modal="true" aria-label={`Terminate ${child.fullname}'s case`} onClick={(e) => e.stopPropagation()} style={{ width: clinical ? 540 : 480, maxWidth: '92%', maxHeight: '92vh', overflowY: 'auto', background: 'var(--surface)', borderRadius: 'var(--radius-xl)', boxShadow: 'var(--shadow-xl)', padding: 22, display: 'flex', flexDirection: 'column', gap: 14 }}>
         <div>
           <div style={{ fontFamily: 'var(--font-display)', fontWeight: 800, fontSize: 17, color: 'var(--text-strong)' }}>Terminate case — {child.fullname}</div>
           <div style={{ fontSize: 12.5, color: 'var(--text-muted)', marginTop: 4 }}>
-            The record becomes <strong>Inactive (Terminated)</strong> and is archived from active caseloads. A reason is required.
+            The record becomes <strong>Inactive (Terminated)</strong> and is archived from active caseloads. Tick every reason that applies, and say where the child goes next.
           </div>
         </div>
         {loadError && <Alert tone="danger" icon={<Icon name="alert-triangle" size={18} />}>{loadError}</Alert>}
@@ -705,42 +752,53 @@ export function TerminateModal({ child, onConfirm, onClose }) {
             </Badge>
           </div>
         )}
-        {clinical ? (
-          <FormField label="Reason" required htmlFor="closure-reason-list">
-            <div id="closure-reason-list" role="radiogroup" aria-label="Reason for closing" style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+        {offer && (
+          <FormField label="Reasons" required htmlFor="closure-reason-list" hint="Tick one or more." error={errText('reasons')}>
+            <div id="closure-reason-list" role="group" aria-label="Reasons for closing" style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
               {offer.reasons.map((r) => {
-                const on = reason === r.value;
+                const on = r.available && reasons.includes(r.value);
+                const sub = clinical ? (r.available ? r.hint : r.why) : (r.available ? r.hint : r.why);
                 return (
-                  <button
-                    key={r.value} type="button" role="radio" aria-checked={on} disabled={!r.available}
-                    onClick={() => setReason(r.value)}
-                    style={{ textAlign: 'left', padding: '9px 11px', borderRadius: 'var(--radius-md)', fontFamily: 'var(--font-sans)', cursor: r.available ? 'pointer' : 'not-allowed', border: `1px solid ${on ? 'var(--blue-500)' : 'var(--border)'}`, background: on ? 'var(--blue-50)' : r.available ? 'var(--surface)' : 'var(--ink-25)' }}
+                  <label
+                    key={r.value}
+                    style={{ display: 'flex', gap: 10, alignItems: 'flex-start', padding: '9px 11px', borderRadius: 'var(--radius-md)', cursor: r.available ? 'pointer' : 'not-allowed', border: `1px solid ${on ? 'var(--blue-500)' : 'var(--border)'}`, background: on ? 'var(--blue-50)' : r.available ? 'var(--surface)' : 'var(--ink-25)' }}
                   >
-                    <span style={{ display: 'block', fontWeight: 700, fontSize: 13.5, color: !r.available ? 'var(--text-muted)' : on ? 'var(--blue-700)' : 'var(--text-strong)' }}>{r.value}</span>
-                    <span style={{ display: 'block', fontSize: 12, color: 'var(--text-muted)', marginTop: 2 }}>
-                      {r.available ? r.hint : r.why}
+                    <input
+                      type="checkbox" checked={on} disabled={!r.available} onChange={() => toggle(r.value)}
+                      style={{ marginTop: 3, flex: 'none' }}
+                    />
+                    <span>
+                      <span style={{ display: 'block', fontWeight: 700, fontSize: 13.5, color: !r.available ? 'var(--text-muted)' : on ? 'var(--blue-700)' : 'var(--text-strong)' }}>{r.value}</span>
+                      {sub && <span style={{ display: 'block', fontSize: 12, color: 'var(--text-muted)', marginTop: 2 }}>{sub}</span>}
                     </span>
-                  </button>
+                  </label>
                 );
               })}
             </div>
           </FormField>
-        ) : offer && (
-          <FormField label="Reason" required>
-            <Select value={reason} onChange={(e) => setReason(e.target.value)}>
-              <option value="">— Select termination reason —</option>
-              {offer.reasons.map((r) => <option key={r.value}>{r.value}</option>)}
-            </Select>
-          </FormField>
         )}
-        <FormField label="Closing summary" required htmlFor="terminate-closing-summary">
+        <FormField label="Where is the child going next?" required htmlFor="terminate-where"
+          hint="The service, facility, agency or home." error={errText('referral_where')}>
+          <input id="terminate-where" type="text" maxLength={200} value={where} onChange={edit('referral_where', setWhere)} style={area} />
+        </FormField>
+        <FormField label="Who is receiving them?" required htmlFor="terminate-who"
+          hint="The person or office receiving the child or the case." error={errText('referral_who')}>
+          <input id="terminate-who" type="text" maxLength={200} value={who} onChange={edit('referral_who', setWho)} style={area} />
+        </FormField>
+        <FormField label="When?" required htmlFor="terminate-when"
+          hint="The date of the referral or hand-over." error={errText('referral_when')}>
+          <input id="terminate-when" type="date" value={when} onChange={edit('referral_when', setWhen)} style={area} />
+        </FormField>
+        <FormField label="Closing summary" required htmlFor="terminate-closing-summary" error={errText('note')}>
           <textarea id="terminate-closing-summary" value={note} onChange={(e) => setNote(e.target.value)} rows={4} placeholder="Describe why this case is being terminated…"
             style={{ width: '100%', resize: 'vertical', padding: '11px 13px', borderRadius: 'var(--radius-md)', border: '1px solid var(--border-strong)', fontFamily: 'var(--font-sans)', fontSize: 14, lineHeight: 1.55 }} />
           <PolishBar polisher={polisher} value={note} />
         </FormField>
+        {errText('detail') && <Alert tone="danger" icon={<Icon name="alert-triangle" size={18} />}>{errText('detail')}</Alert>}
+        <p role="status" style={{ fontSize: 12, color: 'var(--text-muted)', margin: 0, minHeight: 16 }}>{missing}</p>
         <div style={{ display: 'flex', gap: 10 }}>
           <Button variant="secondary" fullWidth onClick={onClose}>Cancel</Button>
-          <Button variant="danger" fullWidth disabled={!chosen?.available || !note.trim()} onClick={async () => { const closing = note.trim(); if (await onConfirm(child, reason, closing)) polisher.settle(closing); }} iconLeft={<Icon name="archive" size={16} />}>Terminate</Button>
+          <Button variant="danger" fullWidth aria-disabled={!!missing || busy} onClick={submit} iconLeft={<Icon name="archive" size={16} />}>{busy ? 'Terminating…' : 'Terminate'}</Button>
         </div>
       </div>
     </div>,

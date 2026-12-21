@@ -4,6 +4,7 @@ from accounts.models import Role
 from children.lifecycle import CHILD_LIFECYCLE, LOST_RACE
 from children.models import AssignmentRequest, Child, TerminationRecord
 from children.serializers import ChildSerializer
+from children.tests.payloads import CLOSING
 from children.tests.test_child_collab import make_user
 
 
@@ -50,7 +51,7 @@ class CaseLifecycleTests(APITestCase):
 
     def test_second_terminate_makes_no_second_record(self):
         self.client.force_authenticate(self.admin)
-        body = {"reason_category": "Other", "note": "Closing."}
+        body = dict(CLOSING, reason_category="Other", note="Closing.")
         first = self.client.post(self.url + "terminate/", body, format="json")
         self.assertEqual(first.status_code, status.HTTP_200_OK, first.data)
         again = self.client.post(self.url + "terminate/", body, format="json")
@@ -66,7 +67,7 @@ class CaseLifecycleTests(APITestCase):
         with patch("children.views.ChildViewSet.get_object", return_value=stale):
             r = self.client.post(
                 self.url + "terminate/",
-                {"reason_category": "Other", "note": "Closing."}, format="json")
+                dict(CLOSING, reason_category="Other", note="Closing."), format="json")
         self.assertEqual(r.status_code, status.HTTP_409_CONFLICT)
         self.assertEqual(r.data["detail"], LOST_RACE)
         self.assertEqual(TerminationRecord.objects.filter(child=self.child).count(), 0)
