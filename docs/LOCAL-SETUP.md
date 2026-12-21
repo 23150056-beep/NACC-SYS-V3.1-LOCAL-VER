@@ -452,6 +452,69 @@ Details worth knowing:
 - The reset is one line in the ISA's security log: "Administrator password
   reset with the server recovery key".
 
+## Backups
+
+The local copy is one SQLite file (`backend/db.sqlite3`) plus the uploaded files
+(`backend/media`). A dead hard drive would lose every record and report, so the
+copy backs itself up: one encrypted file holding both, checked by decrypting it
+again straight away.
+
+**Set it up** in `backend\.env`:
+
+```
+BACKUP_PASSPHRASE=a long phrase of 12 or more characters
+BACKUP_DIR=E:\NACC-backups
+```
+
+- **Write the passphrase down and keep it away from this PC.** It is the only
+  key. A lost passphrase means every backup is unreadable, and nobody can
+  recover them.
+- With no passphrase, no backup is made, and the ISA console's System health
+  says so (red).
+- `BACKUP_DIR` should be on ANOTHER disk: a USB drive or a network folder. A
+  backup on the same disk as the records does not survive a dead drive. Left
+  unset, backups go to a `backups` folder beside the program and the console
+  shows an amber warning that they share the disk.
+- Restart the API window after changing `.env`.
+
+**When it runs.** `setup-local.bat` registers a Windows scheduled task, "NACC SYS
+backup", daily at 12:30 PM (it runs `backup-local.bat`, which appends to
+`backups-log.txt`). The PC must be on at that time. `run-local.bat` also makes
+one when it starts, if the newest backup is over 24 hours old. To register the
+task by hand: `schtasks /Create /SC DAILY /ST 12:30 /TN "NACC SYS backup" /TR "C:\path\to\backup-local.bat" /F`.
+
+The newest 14 backups are kept, plus the newest of each of the last 8 weeks.
+Only files named `nacc-backup-YYYYMMDD-HHMMSS.naccbak` are ever deleted.
+
+**Make one now:**
+
+```
+cd backend
+.venv\Scripts\python manage.py backup_local
+```
+
+**Check a backup** (decrypts it, checks every file's checksum and the
+database's integrity, prints when it was made and how many records it holds;
+changes nothing):
+
+```
+.venv\Scripts\python manage.py restore_local E:\NACC-backups\nacc-backup-20261221-123000.naccbak --check
+```
+
+**Restore.** Close the API and frontend windows first, then:
+
+```
+.venv\Scripts\python manage.py restore_local <file> --apply
+```
+
+Type `RESTORE` when asked. A safety backup of the current data is made first, and
+nothing is changed if that fails or if the database is still in use. Start
+`run-local.bat` again afterwards.
+
+The console's System health has a "Backups" row: green with the time of the last
+verified backup, amber for a same-disk or missing folder or a backup over 26
+hours old, red for no passphrase, a failed run, or no good backup in 3 days.
+
 ## Starting over
 
 Delete `backend/db.sqlite3` and run `setup-local.bat` again for an empty

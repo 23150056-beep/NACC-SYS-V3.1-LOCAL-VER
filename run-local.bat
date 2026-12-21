@@ -33,6 +33,11 @@ echo.
 echo  Three windows will open. Close them to stop.
 echo.
 
+REM  Back up first if the newest backup is over a day old. Never fails the
+REM  launch: no passphrase or an unreachable folder only skips the backup.
+backend\.venv\Scripts\python backend\manage.py backup_local --if-older 24 --trigger start
+echo.
+
 REM  Before the API, so the assistant is reachable by the time a screen asks.
 REM  Never fails the launch: a missing model server costs the assistant
 REM  features and nothing else.

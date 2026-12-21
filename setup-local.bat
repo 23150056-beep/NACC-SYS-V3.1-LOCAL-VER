@@ -81,6 +81,16 @@ call npm install --silent
 if errorlevel 1 goto :fail
 
 cd ..
+
+REM --- Daily backup (never stops setup) ---------------------------------------
+schtasks /Create /SC DAILY /ST 12:30 /TN "NACC SYS backup" /TR "\"%~dp0backup-local.bat\"" /F >nul 2>nul
+if errorlevel 1 (
+    echo  [!] Could not register the daily backup task. Backups still run when
+    echo      run-local.bat starts. See docs/LOCAL-SETUP.md "Backups".
+) else (
+    echo  [OK] Daily backup scheduled for 12:30 PM ^(task "NACC SYS backup"^).
+    echo      It makes no backup until BACKUP_PASSPHRASE is set in backend\.env.
+)
 echo.
 echo  =========================================================
 echo   Setup complete.

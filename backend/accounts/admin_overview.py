@@ -38,7 +38,8 @@ from rest_framework.views import APIView
 from accounts import capabilities, isa_recovery
 from accounts.display import name_or_number, one_line
 from accounts.lockout import ADDRESS_LOCK_LABEL, NOT_AN_EMAIL, readable_sign_in_name
-from accounts.models import EmailDelivery, Role, SmsSend, User
+from accounts import local_backup
+from accounts.models import EmailDelivery, LocalBackup, Role, SmsSend, User
 from accounts.names import REPLACEMENT
 from accounts.permissions import IsAdministrator
 from accounts.sms import LIMITED, PROVIDERS, SENT, UNKNOWN
@@ -792,6 +793,47 @@ def _uploads_health(now):
     return _health_item("uploads", "ok", "File storage", f"Local disk · {latest}")
 
 
+def _backup_health(now):
+    """The local copy's backups. Words and counts only: never the passphrase,
+    never more of the folder than its last component."""
+    title = "Backups"
+    if local_backup.hosted_reason():
+        return _health_item("backups", "off", title,
+                            "Not used here: the hosted copy is backed up by its database provider")
+    problem = local_backup.passphrase_problem()
+    if problem:
+        return _health_item("backups", "bad", title,
+                            "No backup is being made. " + problem)
+    runs = list(LocalBackup.objects.exclude(outcome=LocalBackup.SKIPPED).order_by("-started_at")[:30])
+    good = next((r for r in runs if r.outcome == LocalBackup.OK and r.verified), None)
+    if runs and runs[0].outcome == LocalBackup.FAILED:
+        return _health_item("backups", "bad", title,
+                            f"The last backup failed {_when(runs[0].started_at, now)}. "
+                            + (runs[0].reason or "No reason was recorded."))
+    if good is None:
+        return _health_item("backups", "bad", title, "No backup has been made yet")
+    if now - good.finished_at > timedelta(days=3):
+        return _health_item("backups", "bad", title,
+                            f"No backup for {_span((now - good.finished_at).days)}; "
+                            f"the last was {_when(good.finished_at, now)}")
+    kept = len(local_backup.backup_files(local_backup.backup_dir()))
+    detail = f"Last backup {_when(good.finished_at, now)} (verified), {kept} kept"
+    status = "ok"
+    warnings = []
+    if not local_backup.folder_is_set():
+        warnings.append("folder not set - backups sit beside the program, on the same disk as the records")
+    elif local_backup.same_disk():
+        warnings.append(f"folder '{local_backup.backup_dir().name}' is on the same disk as the records")
+    if not local_backup.folder_reachable():
+        warnings.append("the backup folder cannot be reached")
+    if now - good.finished_at > timedelta(hours=26):
+        warnings.append("the newest backup is over a day old")
+    if warnings:
+        status = "warn"
+        detail += " · " + "; ".join(warnings)
+    return _health_item("backups", status, title, detail)
+
+
 # --- people: who has access to what ----------------------------------------
 
 
@@ -1210,6 +1252,7 @@ class AdminOverviewView(APIView):
                 _email_health(now),
                 _assistant_health(),
                 _uploads_health(now),
+                _backup_health(now),
             ],
             "version": version,
             # Whether the server recovery key is still set; never its value.

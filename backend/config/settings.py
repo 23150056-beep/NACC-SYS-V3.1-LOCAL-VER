@@ -202,6 +202,12 @@ STATIC_ROOT = Path(os.getenv("STATIC_ROOT", BASE_DIR / "staticfiles"))
 MEDIA_ROOT = Path(os.getenv("MEDIA_ROOT", BASE_DIR / "media"))
 MEDIA_URL = "media/"
 
+# Backups of the local copy (accounts/local_backup.py). The passphrase is never
+# printed or logged; unset means no backup is made. An unset folder means
+# "backups" beside the repository, which sits on the same disk as the database.
+BACKUP_DIR = os.getenv("BACKUP_DIR", "").strip()
+BACKUP_PASSPHRASE = os.getenv("BACKUP_PASSPHRASE", "")
+
 # Django isolates the test database and not the test files. Without this, a
 # test that saves a FileField writes into MEDIA_ROOT above and leaves it
 # there — 1,485 orphans had collected under media/case-referrals.

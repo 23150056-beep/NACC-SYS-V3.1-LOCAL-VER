@@ -568,6 +568,32 @@ class EmailSendRecord(models.Model):
         return f"{self.kind} from {self.actor_id} to {self.recipient_id}"
 
 
+class LocalBackup(models.Model):
+    """One run of `manage.py backup_local` (accounts/local_backup.py): when,
+    why, whether it was made and checked. Holds no passphrase, no folder path
+    and no child data; `reason` is one plain sentence. Kept 90 days."""
+
+    SCHEDULE, START, MANUAL = "schedule", "start", "manual"
+    TRIGGERS = [(SCHEDULE, "Schedule"), (START, "Start-up"), (MANUAL, "Manual")]
+    OK, FAILED, SKIPPED = "ok", "failed", "skipped"
+    OUTCOMES = [(OK, "Made"), (FAILED, "Failed"), (SKIPPED, "Skipped")]
+
+    started_at = models.DateTimeField(default=timezone.now, db_index=True)
+    finished_at = models.DateTimeField(null=True, blank=True)
+    trigger = models.CharField(max_length=10, choices=TRIGGERS, default=MANUAL)
+    outcome = models.CharField(max_length=10, choices=OUTCOMES)
+    verified = models.BooleanField(default=False)
+    file_name = models.CharField(max_length=80, blank=True, default="")
+    size_bytes = models.BigIntegerField(default=0)
+    reason = models.CharField(max_length=300, blank=True, default="")
+
+    class Meta:
+        db_table = "tbl_local_backup"
+
+    def __str__(self):
+        return f"{self.trigger} backup: {self.outcome}"
+
+
 @receiver(post_delete, sender=UserProfile)
 def _remove_photo_files(sender, instance, **kwargs):
     """An account that is deleted takes its pictures with it."""

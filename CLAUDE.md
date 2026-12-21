@@ -747,6 +747,42 @@ psychologist and the ISA on 2 Oct 2026):
   of its `.rbc-active`; see "Accessibility"). It is identical on
   the unmodified page; the drawers and the availability page audit clean.
 
+## Backups of the local copy
+
+Built 21 Dec 2026 (owner's request). Local only; the hosted copy is its
+provider's to back up. Setup and restore steps: docs/LOCAL-SETUP.md "Backups".
+
+- **`accounts/local_backup.py`**, commands `backup_local` (`--if-older HOURS`,
+  `--trigger`, `--dry-run`) and `restore_local <file> --check | --apply`.
+  Refuses with one sentence and writes nothing when the default database is not
+  SQLite, `RENDER` / `RENDER_SERVICE_NAME` is set, `USE_S3` is on, or
+  `BACKUP_PASSPHRASE` is missing or under 12 characters. Settings read
+  `BACKUP_DIR` and `BACKUP_PASSPHRASE` from `backend/.env`; the passphrase is
+  never printed, logged or stored.
+- **The file** is `nacc-backup-YYYYMMDD-HHMMSS.naccbak` (no child data in the
+  name): a sqlite3 `Connection.backup()` snapshot, every file under `MEDIA_ROOT`
+  and a manifest (sha256 per file, row counts only), zipped and encrypted with
+  AES-256-GCM in 1 MiB chunks under a scrypt key (the `cryptography` package that
+  google-auth brings; requirements files untouched, and a test fails if it goes
+  missing). Each chunk's associated data holds the header, the counter and a
+  final flag, so truncation, reordering and a flipped byte all fail.
+- **Every backup is verified** by decrypting it again, checking every hash and
+  `PRAGMA integrity_check`; one that fails is deleted and recorded as failed.
+  Rotation (newest 14 plus the newest of each of the last 8 ISO weeks) runs only
+  after a verified backup, touches only names matching the pattern and never
+  deletes the one just made.
+- **`accounts.LocalBackup`** (0030) records each run, 90 days kept: trigger,
+  outcome (ok / failed / skipped), verified, file name, size, one-sentence
+  reason. The console's "Backups" health row (`admin_overview._backup_health`)
+  reads it with one query (none when hosted or no passphrase) and shows only the
+  folder's last component.
+- **Restore** makes a safety backup of the current data first, refuses if it
+  cannot open the database exclusively, and swaps the db file and `MEDIA_ROOT`
+  through a temp directory.
+- **Schedule**: `backup-local.bat` (registered daily at 12:30 PM by
+  `setup-local.bat`) and `run-local.bat` (at start, `--if-older 24`); neither
+  can block start-up.
+
 ## Removed: the adoption tracker and SAMD readiness
 
 Both were removed on 17 Sep 2026 at the owner's request — the `adoption` and

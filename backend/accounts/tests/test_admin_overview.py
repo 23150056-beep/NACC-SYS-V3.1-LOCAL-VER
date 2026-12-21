@@ -198,12 +198,12 @@ class ShapeTest(ConsoleCase):
             self.assertEqual(n["items"], [], n["key"])
             self.assertTrue(n["hint"], n["key"])
 
-    def test_the_six_health_lines_come_back_in_order(self):
+    def test_the_seven_health_lines_come_back_in_order(self):
         health = self.overview()["health"]
         self.assertEqual([h["key"] for h in health],
-                         ["server", "version", "sms", "email", "assistant", "uploads"])
+                         ["server", "version", "sms", "email", "assistant", "uploads", "backups"])
         self.assertEqual([h["test"] for h in health],
-                         [None, None, "sms", "email", "assistant", None])
+                         [None, None, "sms", "email", "assistant", None, None])
         for h in health:
             self.assertIn(h["status"], {"ok", "warn", "bad", "off"})
             self.assertTrue(h["title"] and h["detail"], h["key"])

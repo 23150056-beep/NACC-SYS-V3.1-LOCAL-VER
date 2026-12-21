@@ -22,6 +22,8 @@ venv/
 env/
 staticfiles/
 media/
+backups/
+backups-log.txt
 
 # Editor / OS
 .vscode/
