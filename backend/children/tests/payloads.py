@@ -1,4 +1,5 @@
 """A new child record the Add Record form would let through (children/intake.py)."""
+from collections.abc import Mapping
 
 
 def complete(**over):
@@ -55,6 +56,25 @@ def planted_text():
 
 
 # Where / who / when, required on every closure since 20 Dec 2026.
-CLOSING = {"referral_where": "Sample City Social Welfare Office",
-           "referral_who": "Case Officer, Sample Office",
-           "referral_when": "2026-12-18"}
+class _Closing(Mapping):
+    """The closure answers, with `referral_when` as today in the agency's zone
+    each time it is read: the server judges it against the real date, and a
+    fixed one would start failing a year on."""
+    _fixed = {"referral_where": "Sample City Social Welfare Office",
+              "referral_who": "Case Officer, Sample Office"}
+
+    def _all(self):
+        from django.utils import timezone
+        return {**self._fixed, "referral_when": timezone.localdate().isoformat()}
+
+    def __getitem__(self, key):
+        return self._all()[key]
+
+    def __iter__(self):
+        return iter(self._all())
+
+    def __len__(self):
+        return 3
+
+
+CLOSING = _Closing()

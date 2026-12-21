@@ -36,45 +36,60 @@ export default function AppointmentCard({
             onClose={() => setSel(null)} width={420}
             title={scheduleName(sel)}
             subtitle={`${exactDate(sel.start)}${lengthNote(sel.duration_minutes)}`}
-            footer={canNext ? (
-              <Button variant="primary" onClick={() => openNextSession(sel)} iconLeft={<Icon name="calendar-plus" size={15} />}>
-                Book the next session
-              </Button>
-            ) : scheduled && !sel.name_hidden ? (
-              <>
-                {recordsOutcome && (
-                  <Button variant="primary" aria-disabled={!started} title={outcomeTitle}
-                    onClick={needsStart(() => setConfirmStatus({ appointment: sel, action: 'complete' }))} iconLeft={<Icon name="check" size={15} />}>
-                    Completed
-                  </Button>
-                )}
-                {recordsOutcome && (
-                  <Button variant="secondary" aria-disabled={!started} title={outcomeTitle}
-                    onClick={needsStart(() => setConfirmStatus({ appointment: sel, action: 'no_show' }))} iconLeft={<Icon name="alert-triangle" size={15} />}>
-                    No-show
-                  </Button>
-                )}
-                {canReschedule(sel, canBook) && (
-                  <Button variant="secondary" onClick={() => openReschedule(sel)}
-                    iconLeft={<Icon name="calendar" size={15} />}>
-                    Reschedule
-                  </Button>
-                )}
-                <Button variant="danger" onClick={() => setConfirmStatus({ appointment: sel, action: 'cancel' })} iconLeft={<Icon name="x" size={15} />}>Cancel</Button>
-              </>
-            ) : (recorded && recordsOutcome && !sel.name_hidden ? (
+            footer={(() => {
+              const nextBtn = canNext && (
+                <Button variant="primary" onClick={() => openNextSession(sel)} iconLeft={<Icon name="calendar-plus" size={15} />}>
+                  Book the next session
+                </Button>
+              );
+              if (scheduled && !sel.name_hidden) {
+                return (
+                  <>
+                    {recordsOutcome && (
+                      <Button variant="primary" aria-disabled={!started} title={outcomeTitle}
+                        onClick={needsStart(() => setConfirmStatus({ appointment: sel, action: 'complete' }))} iconLeft={<Icon name="check" size={15} />}>
+                        Completed
+                      </Button>
+                    )}
+                    {recordsOutcome && (
+                      <Button variant="secondary" aria-disabled={!started} title={outcomeTitle}
+                        onClick={needsStart(() => setConfirmStatus({ appointment: sel, action: 'no_show' }))} iconLeft={<Icon name="alert-triangle" size={15} />}>
+                        No-show
+                      </Button>
+                    )}
+                    {canReschedule(sel, canBook) && (
+                      <Button variant="secondary" onClick={() => openReschedule(sel)}
+                        iconLeft={<Icon name="calendar" size={15} />}>
+                        Reschedule
+                      </Button>
+                    )}
+                    <Button variant="danger" onClick={() => setConfirmStatus({ appointment: sel, action: 'cancel' })} iconLeft={<Icon name="x" size={15} />}>Cancel</Button>
+                  </>
+                );
+              }
               /* An outcome can be corrected (completed <-> no-show) and either
                  called off; a cancelled session is final. Only its own
-                 psychologist or the ISA, as the server decides. */
-              <>
-                <Button variant="secondary"
-                  onClick={() => setConfirmStatus({ appointment: sel, action: sel.status === 'completed' ? 'no_show' : 'complete' })}
-                  iconLeft={<Icon name={sel.status === 'completed' ? 'alert-triangle' : 'check'} size={15} />}>
-                  {sel.status === 'completed' ? 'Correct to No-show' : 'Correct to Completed'}
-                </Button>
-                <Button variant="danger" onClick={() => setConfirmStatus({ appointment: sel, action: 'cancel' })} iconLeft={<Icon name="x" size={15} />}>Cancel as a correction</Button>
-              </>
-            ) : null)}
+                 psychologist or the ISA, as the server decides. "Book the
+                 next session" sits beside the corrections, never in place of
+                 them. */
+              const corrections = recorded && recordsOutcome && !sel.name_hidden;
+              if (!corrections && !nextBtn) return null;
+              return (
+                <>
+                  {nextBtn}
+                  {corrections && (
+                    <>
+                      <Button variant="secondary"
+                        onClick={() => setConfirmStatus({ appointment: sel, action: sel.status === 'completed' ? 'no_show' : 'complete' })}
+                        iconLeft={<Icon name={sel.status === 'completed' ? 'alert-triangle' : 'check'} size={15} />}>
+                        {sel.status === 'completed' ? 'Correct to No-show' : 'Correct to Completed'}
+                      </Button>
+                      <Button variant="danger" onClick={() => setConfirmStatus({ appointment: sel, action: 'cancel' })} iconLeft={<Icon name="x" size={15} />}>Cancel as a correction</Button>
+                    </>
+                  )}
+                </>
+              );
+            })()}
           >
             <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
               <Badge tone={STATUS_TONE[sel.status]} dot>{sel.status.replace('_', '-')}</Badge>

@@ -11,7 +11,7 @@ import { useToast } from '../context/ToastContext';
 import { useConfirm, useNotice } from '../context/ConfirmContext';
 import { useLayout } from '../context/LayoutContext';
 import { ALL_CLOSURE_REASONS, unaskedAnswers } from '../config/caseData';
-import { KEEPS_RECORDS, OVERSEES_CASEWORK } from '../config/roles';
+import { KEEPS_RECORDS, OVERSEES_CASEWORK, worksRecord } from '../config/roles';
 import { loadAll } from '../utils/load';
 import { useChildren } from '../context/ChildrenContext';
 import { firstError } from '../utils/errors';
@@ -592,7 +592,9 @@ export default function Children() {
       return steps;
     };
     let steps = null;
-    if (!isAdmin) {
+    // The server gives next_steps to whoever works the record (the SW, the RACC
+    // Officer); the ISA gets the on-screen list.
+    if (worksRecord(user, saved)) {
       try {
         const facts = await Promise.race([
           getBriefFacts(saved.id),

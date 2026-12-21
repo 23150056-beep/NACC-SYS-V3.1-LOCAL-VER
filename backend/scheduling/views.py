@@ -937,6 +937,9 @@ class AppointmentViewSet(viewsets.ModelViewSet):
             log_activity(request.user, ActivityLog.CREATED, ActivityLog.RECORD,
                          entity_type="Appointment", entity_label=obj.child.fullname,
                          entity_id=obj.id, recipient=obj.psychologist)
+            tell_record_holder(request.user, ActivityLog.CREATED, child=obj.child,
+                               entity_type="Appointment", entity_label=obj.child.fullname,
+                               entity_id=obj.id)
             session_changed(obj, BOOKED, by=request.user)
         self.custodian_text = notify_custodian(booked[0], "booked")
         context = {"request": request}

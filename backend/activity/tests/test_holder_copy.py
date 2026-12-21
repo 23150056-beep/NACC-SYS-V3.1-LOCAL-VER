@@ -64,6 +64,16 @@ class HolderCopyTest(mail.SessionMailBase):
         self.assertEqual("Corazon Dizon", line["actor_label"])
         self.assertEqual(self.child.fullname, line["entity_label"])
 
+    def test_a_series_booked_by_an_officer_reaches_the_social_worker(self):
+        res = self._as(self.officer).post("/api/appointments/series/", {
+            "child": self.child.pk, "psychologist": self.psy.pk,
+            "start": self.start.isoformat(), "duration_minutes": 60,
+            "purpose": "follow_up", "every_weeks": 1, "count": 2}, format="json")
+        self.assertEqual(201, res.status_code, res.data)
+        self.assertEqual(2, len(res.data["booked"]))
+        self.assertEqual(2, self.copies().count())
+        self.assertEqual(2, len(self.of(self.sw, "Appointment")))
+
     def test_the_isa_booking_reaches_the_social_worker_exactly_once(self):
         res = self.book(self.admin)
         self.assertEqual(201, res.status_code, res.data)

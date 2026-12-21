@@ -295,6 +295,7 @@ export default function ScheduleCalendar({
                 child: '', psychologist: '',
                 date: format(slot.start, 'yyyy-MM-dd'), time: '',
                 purpose: 'session', duration: SESSION_MINUTES, notes: '',
+                every: '0', count: 4,
               });
             }}
             style={{ fontFamily: 'var(--font-sans)', fontSize: 13, height: '100%' }}

@@ -177,7 +177,7 @@ export default function BookingForm({
     return [firstError(data), ...dates].filter(Boolean).join(' ');
   };
   const bookSeries = async (payload) => {
-    const body = { ...payload, every_weeks: Number(booking.every), count: Number(booking.count) };
+    const body = { ...payload, every_weeks: Number(booking.every), count: Number(booking.count || 4) };
     if (!series) {
       try {
         const { data } = await api.post('/appointments/series/', { ...body, dry_run: true });
@@ -288,7 +288,7 @@ export default function BookingForm({
               iconLeft={<Icon name="calendar" size={16} />}
             >
               {repeating
-                ? (series ? `Book ${okDates} session${okDates === 1 ? '' : 's'}` : `Check ${booking.count} dates`)
+                ? (series ? `Book ${okDates} session${okDates === 1 ? '' : 's'}` : `Check ${booking.count || 4} dates`)
                 : booking.time ? `${booking.id ? 'Move to' : 'Book'} ${clock(booking.time)}` : (booking.id ? 'Move' : 'Book')}
             </Button>
   );
@@ -421,7 +421,7 @@ export default function BookingForm({
                 </FormField>
                 {repeating && (
                   <FormField label="Number of sessions">
-                    <Select value={booking.count} onChange={(e) => setBooking({ ...booking, count: Number(e.target.value) })}>
+                    <Select value={booking.count || 4} onChange={(e) => setBooking({ ...booking, count: Number(e.target.value) })}>
                       {Array.from({ length: 11 }, (_, i) => i + 2).map((n) => <option key={n} value={n}>{n}</option>)}
                     </Select>
                   </FormField>

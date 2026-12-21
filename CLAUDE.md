@@ -1576,9 +1576,9 @@ middle name, a date found, and every question that applies made mandatory.
   ref>", the child's name and that it is in the SW's Records (for the ISA with no
   SW: assign one from the record), then the request sent (with the preferred
   first session if given), the custodian consent text, a warning when the
-  referral file failed to upload, and "Next steps": for a Staff user the `text`
-  of each `next_steps` entry from `GET /api/assistant/brief/child/<id>/facts/`
-  (only the record's own SW gets that key); for the ISA, or if the facts call
+  referral file failed to upload, and "Next steps": for whoever works the record
+  (the record's own SW, or the RACC Officer: `worksRecord`) the `text` of each
+  `next_steps` entry from `GET /api/assistant/brief/child/<id>/facts/`; for the ISA, or if the facts call
   fails or takes over ~3 s, a list built on screen from what the save knows
   (no referral filed, no psychologist asked, no social worker). Actions: Open
   the record, Add another record, Done. It replaces the "Record added" toast.
