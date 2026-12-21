@@ -101,10 +101,23 @@ def _case_referral(request, child):
     latest = referrals.order_by("-created_at", "-id").first()
     if latest is None:
         return None
+    # A typed referral has no file and so no summary; only a file's can be
+    # confirmed.
     confirmed = bool(latest.ai_summary_confirmed and latest.ai_summary)
+    typed = None
+    if not latest.file and latest.referrer_name:
+        # "Referred by <name> (<role label>)": the referrer is a colleague or
+        # a guardian named on the paperwork, not the child.
+        typed = {"name": latest.referrer_name, "role": latest.referrer_role,
+                 "role_label": dict(CaseReferral.REFERRER_ROLE_CHOICES).get(
+                     latest.referrer_role, ""),
+                 "office": latest.referrer_office,
+                 "referred_on": latest.referred_on.isoformat() if latest.referred_on else None}
     return {
         "count": referrals.count(),
         "latest_uploaded_on": timezone.localtime(latest.created_at).date().isoformat(),
+        "latest_kind": latest.kind,
+        "referred_by": typed,
         "summary": latest.ai_summary if confirmed else None,
         "summary_confirmed": confirmed,
     }

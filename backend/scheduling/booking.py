@@ -63,7 +63,8 @@ def leave_error(leave):
 
 
 def referral_on_file(child):
-    """Has the social worker's case referral been uploaded for this child?
+    """Is a case referral on file for this child - a file, or typed details of
+    who referred the child (21 Dec 2026)? Either is a CaseReferral row.
 
     The referral says why the child is here. Booking counselling before it
     exists puts the appointment ahead of the paperwork that authorises it, and
@@ -73,9 +74,9 @@ def referral_on_file(child):
 
 
 def missing_referral_error(child):
-    return {"child": f"{child.fullname} has no case referral on file. Upload "
-                     f"the case referral form on their record before booking "
-                     f"a session."}
+    return {"child": f"{child.fullname} has no case referral on file. File "
+                     f"the case referral on their record (upload it or type who "
+                     f"referred the child) before booking a session."}
 
 
 def ends_at(start, duration_minutes):

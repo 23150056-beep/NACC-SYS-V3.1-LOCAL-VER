@@ -230,7 +230,8 @@ class Command(BaseCommand):
         demo_profiles.fill_profiles(list(Child.objects.order_by("pk")))
         referrals = demo_referrals.install_referrals(
             list(Child.objects.filter(status=Child.ACTIVE).select_related("social_worker")),
-            uploaded_by=User.objects.filter(role__role_name=Role.STAFF).first())
+            uploaded_by=User.objects.filter(role__role_name=Role.STAFF).first(),
+            typed_every=7)
         self._backdate_referrals()
 
         # Reports are files too, in three layouts on purpose: the report

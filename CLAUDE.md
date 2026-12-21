@@ -517,7 +517,9 @@ the server's date in `TIME_ZONE`, which the screen uses for its "today" mark. Qu
 stay put as windows, leave and sessions are added.
 
 **A child needs a case referral on file before any session is booked**, checked
-for every role. Moving an appointment that already exists is exempt, so
+for every role. **A typed referral counts** (21 Dec 2026): a `CaseReferral` row with
+no file (see "Reports"), so `referral_on_file`, the care gap, Needs booking and
+Records all count it with no second rule. Moving an appointment that already exists is exempt, so
 children booked before the rule are not stranded by it.
 
 **One availability window a day** (9 Nov 2026, owner). Adjacent windows were
@@ -1446,6 +1448,19 @@ Built 23 Sep 2026. Psychologists upload their own report files, each in their
 own format; there are no report templates in the system yet, on purpose -
 none of the real ones has been seen.
 
+- **A case referral is a file, typed details, or both** (owner, 21 Dec 2026).
+  `CaseReferral.file` is nullable; `referrer_name` (1-150, no U+FFFD), `referrer_role`
+  (stored `SW` / `Psychologist` / `SWO` / `Guardian`), `referred_on` (not future in
+  `TIME_ZONE`, not before the birth date) and `referrer_office` (150) are new
+  (clinical 0017, additive). The server's rule (`CaseReferralSerializer.validate`): a
+  file OR name AND role; any typed detail makes name and role both required; neither
+  is `{"file": ["Attach the case referral file or type who referred the child."]}`.
+  The serializer adds `kind` (`file` when a file exists, else `typed`) and
+  `referrer_role_label`. A typed-only row has no file, text or summary: download is
+  404 "This referral has no file.", summarise is 400 and asks no model, remove-duplicate
+  deletes it along, the seeder files one for every 7th child through the same
+  serializer (`demo_referrals.install_referrals(typed_every=7)`). Details are set at
+  filing and never edited (replace = file a new one, delete the old).
 - **One upload form, two doors.** A report is filed from Results & Reports or
   from the child's own record (Results & reports tab; a referral from
   Casework), both through `components/UploadDrawer.jsx`. The check before
@@ -1550,6 +1565,11 @@ Rebuilt 24 Sep 2026 at the owner's request: Identity and Case merged into one
 "Child's Profile" step with the Category first, a street address, the whole
 middle name, a date found, and every question that applies made mandatory.
 
+- **Step 3 is "Case Referral"** (owner, 21 Dec 2026; was "Recommendation"): Referral
+  Source, the case referral (file and/or typed details) and Referral Reason. Medical
+  Notes and Recommendation left the form; their columns and API fields stay, the form
+  never sends them (an edit cannot wipe an old value), and a record that holds them
+  shows them read-only under "From the old form".
 - **The rules live in `children/intake.py`**, the browser's copy in
   `config/caseData.js`, and `children/tests/test_intake.py` pins the two
   together. Change one and not the other and that test fails, which is the

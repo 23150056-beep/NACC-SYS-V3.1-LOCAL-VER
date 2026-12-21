@@ -83,6 +83,10 @@ def _serve_attachment(obj):
     not a duplication waiting to be folded in.
     """
     from django.http import FileResponse
+    if not obj.file:
+        # A case referral can be typed details with no file (21 Dec 2026).
+        return Response({"detail": "This referral has no file."},
+                        status=status.HTTP_404_NOT_FOUND)
     try:
         handle = obj.file.open("rb")
     except (FileNotFoundError, ValueError):
@@ -774,11 +778,16 @@ class CaseReferralViewSet(viewsets.ModelViewSet):
         if not scope_to_visible(Child.objects.filter(pk=child.pk), self.request,
                                 path=None).exists():
             raise PermissionDenied("You can only file a referral for a child in your own records.")
-        upload = serializer.validated_data["file"]
-        extracted = extract_text(upload)
-        obj = serializer.save(uploaded_by=self.request.user,
-                              original_filename=upload.name,
-                              extracted_text=extracted)
+        upload = serializer.validated_data.get("file")
+        if upload is not None:
+            obj = serializer.save(uploaded_by=self.request.user,
+                                  original_filename=upload.name,
+                                  extracted_text=extract_text(upload))
+        else:
+            # Typed details only: no file, no text, nothing to summarise.
+            obj = serializer.save(uploaded_by=self.request.user, file=None,
+                                  original_filename="", extracted_text="")
+        # Worded as the file one is: the child, never the referrer's name.
         log_activity(self.request.user, ActivityLog.CREATED, ActivityLog.RECORD,
                      entity_type="CaseReferral", entity_label=obj.child.fullname,
                      entity_id=obj.id, recipient=obj.child.assigned_psychologist)

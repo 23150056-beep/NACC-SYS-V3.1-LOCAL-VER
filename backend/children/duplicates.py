@@ -320,7 +320,7 @@ def remove(duplicate_pk, original_pk, case_reference, *, by):
         asked = [r.psychologist for r in AssignmentRequest.objects
                  .filter(child=duplicate, status=AssignmentRequest.PENDING)
                  .select_related("psychologist")]
-        files = [f for f in [r.file for r in duplicate.case_referrals.all()] + [duplicate.photo]
+        files = [f for f in [r.file for r in duplicate.case_referrals.all() if r.file] + [duplicate.photo]
                  if f]
         files = [(f.storage, f.name) for f in files]
         holder = duplicate.social_worker

@@ -54,11 +54,47 @@ def build_text(child):
     )
 
 
-def install_referrals(children, uploaded_by=None):
+# Invented referrers for the typed kind (21 Dec 2026), so the demo shows both
+# ways of filing one. Offices are fictional, like everything else here.
+TYPED_REFERRERS = [
+    ("Maria Demo Santos", "SW", "MSWDO Demo Town"),
+    ("Ramon Demo Cruz", "SWO", "CSWDO Demo City"),
+    ("Dr. Liza Demo Reyes", "Psychologist", "Demo Provincial Hospital"),
+    ("Elena Demo Dizon", "Guardian", ""),
+]
+
+
+def _is_typed_demo(row):
+    return (row.description == DEMO_DESCRIPTION and not row.file
+            and bool(row.referrer_name))
+
+
+def _install_typed(child, uploaded_by):
+    """File a typed referral through the serializer the endpoint uses, so what
+    is seeded passes the rule the endpoint enforces."""
+    from django.utils import timezone
+
+    from clinical.serializers import CaseReferralSerializer
+
+    name, role, office = TYPED_REFERRERS[child.pk % len(TYPED_REFERRERS)]
+    referred = timezone.localtime(child.created_at).date()
+    if child.birth_date and referred < child.birth_date:
+        referred = child.birth_date
+    serializer = CaseReferralSerializer(data={
+        "child": child.pk, "description": DEMO_DESCRIPTION,
+        "referrer_name": name, "referrer_role": role,
+        "referred_on": referred.isoformat(), "referrer_office": office})
+    serializer.is_valid(raise_exception=True)
+    serializer.save(uploaded_by=child.social_worker or uploaded_by, file=None,
+                    original_filename="", extracted_text="")
+
+
+def install_referrals(children, uploaded_by=None, typed_every=0):
     """Give each child a referral, if they have none. Returns how many were made.
 
     Never overwrites: a child who already has one keeps it, because the one
-    they have might be real and this one certainly is not.
+    they have might be real and this one certainly is not. With `typed_every`
+    set, every Nth child (by id) gets typed details instead of a file.
     """
     made = 0
     for child in children:
@@ -71,12 +107,18 @@ def install_referrals(children, uploaded_by=None):
             # did not come from here might be a real scan.
             stale = [r for r in existing
                      if r.description == DEMO_DESCRIPTION
+                     and not _is_typed_demo(r)
                      and not (r.original_filename or "").lower().endswith(".pdf")]
             if len(stale) != len(existing):
                 continue
             for row in stale:
-                row.file.delete(save=False)
+                if row.file:
+                    row.file.delete(save=False)
                 row.delete()
+        if typed_every and child.pk % typed_every == 0:
+            _install_typed(child, uploaded_by)
+            made += 1
+            continue
         slug = "".join(c if c.isalnum() else "-" for c in child.fullname).strip("-").lower()
         filename = f"case-referral-{slug or child.pk}.pdf"
         body = build_text(child)

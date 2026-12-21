@@ -536,6 +536,11 @@ class DocumentSummaryView(AssistantBaseView):
         doc, refused = _document_to_summarise(request, self.kind, doc_id)
         if refused:
             return refused
+        if not doc.file and not doc.extracted_text:
+            # Typed details of who referred the child: nothing to read, so the
+            # model is never asked and no AssistantJob is written.
+            return Response({"detail": "This referral has no file to summarise."},
+                            status=status.HTTP_400_BAD_REQUEST)
         if not ensure_text(doc).strip():
             return Response(
                 {"detail": "No text could be extracted from this document."},

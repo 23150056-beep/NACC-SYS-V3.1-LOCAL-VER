@@ -307,26 +307,48 @@ class PsychologicalReportSerializer(_DraftSummaryForWritersOnly, serializers.Mod
 
 
 class CaseReferralSerializer(_DraftSummaryForWritersOnly, serializers.ModelSerializer):
+    """A case referral is a file, typed details of who referred the child, or
+    both (21 Dec 2026). The server is the authority on that rule: a file, or a
+    name AND a role. Any typed detail given makes name and role both required.
+    A typed-only referral has no file, no text and no summary, and it counts
+    as "a case referral on file" for every rule that asks (booking, care gaps,
+    Records), because it is a row like any other."""
     child_name = serializers.CharField(source="child.fullname", read_only=True)
     uploaded_by_name = serializers.CharField(source="uploaded_by.fullname", read_only=True, default=None)
     has_text = serializers.SerializerMethodField()
+    kind = serializers.SerializerMethodField()
+    referrer_role_label = serializers.SerializerMethodField()
+    file = serializers.FileField(required=False, allow_null=True, write_only=True)
+    referrer_name = serializers.CharField(required=False, allow_blank=True, max_length=150)
+    referrer_office = serializers.CharField(required=False, allow_blank=True, max_length=150)
+
+    TYPED = ("referrer_name", "referrer_role", "referred_on", "referrer_office")
 
     class Meta:
         model = CaseReferral
         fields = ["id", "child", "child_name", "uploaded_by", "uploaded_by_name",
                   "file", "original_filename", "description",
+                  "referrer_name", "referrer_role", "referrer_role_label",
+                  "referred_on", "referrer_office", "kind",
                   "ai_summary", "ai_summary_confirmed", "has_text", "created_at"]
         read_only_fields = ["uploaded_by", "original_filename", "ai_summary", "ai_summary_confirmed"]
-        extra_kwargs = {"file": {"write_only": True}}
 
     def get_has_text(self, obj):
         return bool(obj.extracted_text)
+
+    def get_kind(self, obj):
+        return obj.kind
+
+    def get_referrer_role_label(self, obj):
+        return dict(CaseReferral.REFERRER_ROLE_CHOICES).get(obj.referrer_role, "")
 
     def may_write(self, request, obj):
         from accounts.permissions import writes_case_referrals
         return writes_case_referrals(request)
 
     def validate_file(self, f):
+        if f is None:
+            return f
         ext = (f.name.rsplit(".", 1)[-1] if "." in f.name else "").lower()
         if ext not in ALLOWED_REPORT_EXTENSIONS:
             raise serializers.ValidationError("Upload a PDF or Word document (.pdf, .doc, .docx).")
@@ -334,13 +356,53 @@ class CaseReferralSerializer(_DraftSummaryForWritersOnly, serializers.ModelSeria
             raise serializers.ValidationError("File too large (max 15 MB).")
         return f
 
+    def validate_referrer_name(self, value):
+        from accounts.names import refuse_unreadable
+        return refuse_unreadable(value)
+
+    def validate_referrer_office(self, value):
+        from accounts.names import refuse_unreadable
+        return refuse_unreadable(value)
+
     def validate(self, attrs):
         # As for reports: the text and the summary were read from this file.
         # The screens replace a referral by filing a new one and deleting the
-        # old, never by swapping the file underneath them.
-        if self.instance is not None and "file" in attrs:
-            raise serializers.ValidationError(
-                {"file": "A filed referral's file cannot be replaced. Upload the new version as a new referral."})
+        # old, never by swapping the file underneath them. The typed details
+        # follow the same rule: set when filed, never edited after.
+        if self.instance is not None:
+            if attrs.get("file") is not None:
+                raise serializers.ValidationError(
+                    {"file": "A filed referral's file cannot be replaced. Upload the new version as a new referral."})
+            for field in self.TYPED:
+                if field in attrs and attrs[field] != getattr(self.instance, field) \
+                        and (attrs[field] or getattr(self.instance, field)):
+                    raise serializers.ValidationError(
+                        {field: "A filed referral's details cannot be edited. File a new referral instead."})
+            return attrs
+
+        errors = {}
+        name = (attrs.get("referrer_name") or "").strip()
+        role = attrs.get("referrer_role") or ""
+        office = (attrs.get("referrer_office") or "").strip()
+        referred_on = attrs.get("referred_on")
+        has_file = attrs.get("file") is not None
+        typed = bool(name or role or office or referred_on)
+        if typed:
+            if not name:
+                errors["referrer_name"] = ["Type the full name of who referred the child."]
+            if not role:
+                errors["referrer_role"] = ["Choose the role of who referred the child."]
+        elif not has_file:
+            errors["file"] = ["Attach the case referral file or type who referred the child."]
+        if referred_on is not None:
+            child = attrs.get("child")
+            if referred_on > timezone.localdate():
+                errors["referred_on"] = ["The date of the referral cannot be in the future."]
+            elif child is not None and child.birth_date and referred_on < child.birth_date:
+                errors["referred_on"] = ["The date of the referral cannot be before the child was born."]
+        if errors:
+            raise serializers.ValidationError(errors)
+        attrs["referrer_name"], attrs["referrer_office"] = name, office
         return attrs
 
 

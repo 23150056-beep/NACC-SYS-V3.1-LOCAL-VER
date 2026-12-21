@@ -54,6 +54,8 @@ def ensure_text(doc):
     """
     if doc.extracted_text:
         return doc.extracted_text
+    if not doc.file:
+        return ""
     name = doc.original_filename or doc.file.name
     if not doc.file or not readable(name):
         return ""

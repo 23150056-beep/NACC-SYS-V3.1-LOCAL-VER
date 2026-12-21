@@ -303,7 +303,9 @@ class CaseReferral(models.Model):
     uploaded_by = models.ForeignKey(
         settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
         related_name="case_referrals_uploaded")
-    file = models.FileField(upload_to=case_referral_upload_path)
+    # A referral is a file, typed details of who referred the child, or both
+    # (21 Dec 2026). A typed-only one has no file, no text and no summary.
+    file = models.FileField(upload_to=case_referral_upload_path, null=True, blank=True)
     original_filename = models.CharField(max_length=255, blank=True)
     description = models.CharField(max_length=255, blank=True)
     extracted_text = models.TextField(blank=True)
@@ -311,9 +313,29 @@ class CaseReferral(models.Model):
     ai_summary_confirmed = models.BooleanField(default=False)
     created_at = models.DateTimeField(auto_now_add=True)
 
+    ROLE_SW, ROLE_PSYCHOLOGIST, ROLE_SWO, ROLE_GUARDIAN = "SW", "Psychologist", "SWO", "Guardian"
+    REFERRER_ROLE_CHOICES = [
+        (ROLE_SW, "SW (Social Worker)"),
+        (ROLE_PSYCHOLOGIST, "Psychologist"),
+        (ROLE_SWO, "SWO (Social Welfare Officer)"),
+        (ROLE_GUARDIAN, "Guardian"),
+    ]
+    referrer_name = models.CharField(max_length=150, blank=True)
+    referrer_role = models.CharField(max_length=20, blank=True, choices=REFERRER_ROLE_CHOICES)
+    referred_on = models.DateField(null=True, blank=True)
+    referrer_office = models.CharField(max_length=150, blank=True)
+
     class Meta:
         db_table = "tbl_case_referral"
         ordering = ["-created_at"]
+
+    @property
+    def has_file(self):
+        return bool(self.file)
+
+    @property
+    def kind(self):
+        return "file" if self.file else "typed"
 
 
 class RemarkNote(models.Model):

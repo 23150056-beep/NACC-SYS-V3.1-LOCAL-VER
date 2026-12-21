@@ -768,7 +768,8 @@ def _assistant_health():
 
 def _uploads_health(now):
     newest = [PsychologicalReport.objects.aggregate(at=Max("created_at"))["at"],
-              CaseReferral.objects.aggregate(at=Max("created_at"))["at"],
+              CaseReferral.objects.exclude(file__isnull=True).exclude(file="")
+              .aggregate(at=Max("created_at"))["at"],
               ConsentRecord.objects.filter(scan__isnull=False).exclude(scan="")
               .aggregate(at=Max("created_at"))["at"]]
     newest = max((at for at in newest if at), default=None)

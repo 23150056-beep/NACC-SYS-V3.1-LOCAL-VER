@@ -28,7 +28,11 @@ class Command(BaseCommand):
     def handle(self, *args, **options):
         read = unreadable = 0
         for model in (PsychologicalReport, CaseReferral):
-            for doc in model.objects.filter(extracted_text="").select_related("child"):
+            docs = model.objects.filter(extracted_text="").select_related("child")
+            if model is CaseReferral:
+                # Typed details have no file to read.
+                docs = docs.exclude(file__isnull=True).exclude(file="")
+            for doc in docs:
                 if not readable(doc.original_filename or doc.file.name):
                     unreadable += 1
                 elif ensure_text(doc):
