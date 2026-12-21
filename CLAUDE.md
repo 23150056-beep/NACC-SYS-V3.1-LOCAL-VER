@@ -1471,6 +1471,28 @@ none of the real ones has been seen.
   (record window, child page, Results & Reports `?upload=1`, header search) gets both
   from the one component; `replacing` swaps a referral out. Report mode is unchanged.
 
+- **A typed case referral downloads as a form** (owner, 21 Dec 2026).
+  `GET /api/case-referrals/<id>/document/?format=docx|pdf` (default pdf; any
+  other value is 400 `{"format": ["Choose docx or pdf."]}`; a file-only referral
+  is 404 "This referral has no typed details to put in a form.") answers an
+  attachment named "Case referral C-0042.docx/.pdf" (case number only, never the
+  child's name), `Cache-Control: no-store`. Same queryset as `download`, so
+  whoever can see the referral gets the form (SW own child, Officer, ISA, the
+  assigned psychologist; others 404, anonymous 401). One page: the agency's name,
+  address and contact (`AgencyProfile`, a blank one prints a line to complete),
+  "Case Referral", the child (case number, name, date of birth, case type), Referral
+  Source, who referred (name, role, office, date), Referral Reason, "Entered by ...
+  on <date>" and two signature lines. `clinical/referral_document.py`: `collect()`
+  gathers the fields once, `render_docx` (standard library only, hand-written
+  WordprocessingML, read back by `extract_docx_text`) and `render_pdf` (PyMuPDF
+  `insert_htmlbox`, A4, all text escaped) only lay them out. Nothing is stored, no
+  assistant job, no email. The action opts out of DRF's `?format=` renderer
+  suffix (`_TakeFirstRenderer`), or an unknown suffix would 404 before the view.
+  The two buttons (`ReferralDocumentButtons`, `utils/referralDocument.js`) sit on
+  the typed card in `CaseReferralList`, so every screen has them, and in the Add
+  Record end dialog from the referral POST's own answer. The browser cannot read
+  Content-Disposition across origins, so it builds the same name itself.
+  `clinical/tests/test_referral_document.py`.
 - **A record stays with the child it was filed for** - the owner's decision,
   24 Sep 2026. An update that changes `child` is refused for everyone,
   administrators included (`_ChildScopedClinicalViewSet.perform_update`, all

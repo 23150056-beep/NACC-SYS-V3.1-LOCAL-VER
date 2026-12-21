@@ -11,6 +11,7 @@ import { useToast } from '../context/ToastContext';
 import { useConfirm, useNotice } from '../context/ConfirmContext';
 import { useLayout } from '../context/LayoutContext';
 import { ALL_CLOSURE_REASONS, unaskedAnswers } from '../config/caseData';
+import ReferralDocumentButtons from '../components/ReferralDocumentButtons';
 import { referrerRoleLabel, typedAny, typedFromForm } from '../config/referral';
 import { KEEPS_RECORDS, OVERSEES_CASEWORK, worksRecord } from '../config/roles';
 import { loadAll } from '../utils/load';
@@ -583,7 +584,7 @@ export default function Children() {
    * the server (brief_facts.next_steps, the same rules as the Dashboard); the
    * ISA gets none there, and a failed or slow answer (> 3 s) falls back to the
    * same short list worked out from what this save knows. */
-  const endNewRecord = async ({ saved, name, asking, assignee, referralGiven, referralFailed, referralReason, preferred }) => {
+  const endNewRecord = async ({ saved, name, asking, assignee, referralGiven, referralFailed, referralReason, typedReferralRow, preferred }) => {
     const ref = caseRef(saved.id);
     const fallback = () => {
       const steps = [];
@@ -626,6 +627,12 @@ export default function Children() {
             </p>
           )}
           {saved.custodian_consent_text && <p style={para}>A confirmation text was sent to the custodian.</p>}
+          {typedReferralRow && (
+            <div style={{ ...para, display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+              <span style={{ fontWeight: 700 }}>Download the case referral</span>
+              <ReferralDocumentButtons row={typedReferralRow} />
+            </div>
+          )}
           {referralFailed && (
             <Alert tone="warning" icon={<Icon name="alert-triangle" size={18} />} style={{ marginTop: 10 }}>
               The case referral was not saved ({referralReason}). Open the record and add it - no session can be booked without it.
@@ -828,6 +835,7 @@ export default function Children() {
          to remove. */
       let referralFailed = false;
       let referralReason = '';
+      let typedReferralRow = null;
       if (referralGiven && saved?.id) {
         const fd = new FormData();
         fd.append('child', saved.id);
@@ -842,7 +850,8 @@ export default function Children() {
           if (typedReferral.office.trim()) fd.append('referrer_office', typedReferral.office.trim());
         }
         try {
-          await api.post('/case-referrals/', fd);
+          const filed = await api.post('/case-referrals/', fd);
+          if (typedGiven) typedReferralRow = filed.data;
         } catch (upErr) {
           referralFailed = true;
           referralReason = firstError(upErr.response?.data, 'it could not be filed');
@@ -857,7 +866,7 @@ export default function Children() {
         load();
         refreshActivity();
         await endNewRecord({
-          saved, name, asking, assignee, referralGiven, referralFailed, referralReason,
+          saved, name, asking, assignee, referralGiven, referralFailed, referralReason, typedReferralRow,
           preferred: was.preferred_start || '',
         });
         return true;

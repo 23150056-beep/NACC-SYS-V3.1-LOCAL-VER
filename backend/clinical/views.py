@@ -8,6 +8,7 @@ from rest_framework import viewsets, status, mixins
 from rest_framework.decorators import action
 from rest_framework.exceptions import APIException, PermissionDenied, ValidationError
 from rest_framework.parsers import MultiPartParser, FormParser, JSONParser
+from rest_framework.negotiation import BaseContentNegotiation
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
@@ -745,6 +746,18 @@ class PsychologicalReportViewSet(_ChildScopedClinicalViewSet):
                          "readable": bool(body.strip())})
 
 
+class _TakeFirstRenderer(BaseContentNegotiation):
+    """DRF reads `?format=` as a renderer suffix and answers 404 for one it has
+    no renderer for. The document route uses `format` for docx/pdf itself, so
+    negotiation must not look at it."""
+
+    def select_parser(self, request, parsers):
+        return parsers[0]
+
+    def select_renderer(self, request, renderers, format_suffix=None):
+        return renderers[0], renderers[0].media_type
+
+
 class CaseReferralViewSet(viewsets.ModelViewSet):
     """The social worker's side of the split-view document area:
     write admin/staff, read all three roles (psychologist scoped to
@@ -810,6 +823,34 @@ class CaseReferralViewSet(viewsets.ModelViewSet):
     @action(detail=True, methods=["get"])
     def download(self, request, pk=None):
         return _serve_attachment(self.get_object())
+
+    @action(detail=True, methods=["get"], content_negotiation_class=_TakeFirstRenderer)
+    def document(self, request, pk=None):
+        """GET /api/case-referrals/<id>/document/?format=docx|pdf - the typed
+        details as a printable Case Referral form (21 Dec 2026). Same queryset
+        as `download`, so whoever can see the referral may get the form. Built
+        from what is on file each time; nothing is stored."""
+        from django.http import HttpResponse
+        from clinical import referral_document
+        obj = self.get_object()
+        fmt = request.query_params.get("format", "pdf")
+        if fmt not in ("docx", "pdf"):
+            raise ValidationError({"format": ["Choose docx or pdf."]})
+        if not obj.referrer_name.strip():
+            return Response({"detail": "This referral has no typed details to put in a form."},
+                            status=status.HTTP_404_NOT_FOUND)
+        if fmt == "docx":
+            data = referral_document.render_docx(obj)
+            ctype = ("application/vnd.openxmlformats-officedocument."
+                     "wordprocessingml.document")
+        else:
+            data = referral_document.render_pdf(obj)
+            ctype = "application/pdf"
+        response = HttpResponse(data, content_type=ctype)
+        name = referral_document.filename(obj, fmt)
+        response["Content-Disposition"] = f'attachment; filename="{name}"'
+        response["Cache-Control"] = "no-store"
+        return response
 
 
 class RemarkNoteViewSet(_ChildScopedClinicalViewSet):

@@ -519,6 +519,16 @@
   "sw_other": "hidden",
   "sw_own": "past"
  },
+ "GET api/case-referrals/<pk>/document/": {
+  "anonymous": "refused",
+  "isa": "hidden",
+  "norole": "refused",
+  "officer": "hidden",
+  "probe": "hidden",
+  "psy": "hidden",
+  "sw_other": "hidden",
+  "sw_own": "hidden"
+ },
  "GET api/case-referrals/<pk>/download/": {
   "anonymous": "refused",
   "isa": "past",

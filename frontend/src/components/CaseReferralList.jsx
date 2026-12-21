@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Button, Icon } from '../ui';
 import { referrerLine } from '../config/referral';
 import { shortDate } from '../utils/time';
+import ReferralDocumentButtons from './ReferralDocumentButtons';
 
 /* The case referrals of one child, newest first (the API's order): the
  * CURRENT one in full, with Replace, and every older one folded under a closed
@@ -55,6 +56,7 @@ function Card({ row, current, onOpen, onReplace, replaceBusy, renderExtra, rende
         <div className="racco-cd-small" style={{ fontSize: 12, color: 'var(--text-muted)' }}>{entered}</div>
         {renderExtra?.(row)}
       </div>
+      {typed && <ReferralDocumentButtons row={row} />}
       {renderActions?.(row)}
       {current && onReplace && (
         <Button variant="ghost" size="sm" aria-disabled={replaceBusy || undefined}
