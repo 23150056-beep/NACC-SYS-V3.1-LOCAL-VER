@@ -804,13 +804,27 @@ def _backup_health(now):
     if problem:
         return _health_item("backups", "bad", title,
                             "No backup is being made. " + problem)
-    runs = list(LocalBackup.objects.exclude(outcome=LocalBackup.SKIPPED).order_by("-started_at")[:30])
+    try:
+        runs = list(LocalBackup.objects.exclude(outcome=LocalBackup.SKIPPED)
+                    .order_by("-started_at")[:30])
+    except DatabaseError:
+        return _health_item("backups", "warn", title,
+                            "Backup history is unavailable until the database is brought up to date "
+                            "(run setup-local.bat)")
+    # A row with no finish time is a run still going, or one that was cut off.
+    running = next((r for r in runs if r.finished_at is None
+                    and now - r.started_at < timedelta(hours=1)), None)
+    runs = [r for r in runs if r is not running]
     good = next((r for r in runs if r.outcome == LocalBackup.OK and r.verified), None)
     if runs and runs[0].outcome == LocalBackup.FAILED:
+        reason = runs[0].reason or (
+            "It was interrupted before it finished." if runs[0].finished_at is None
+            else "No reason was recorded.")
         return _health_item("backups", "bad", title,
-                            f"The last backup failed {_when(runs[0].started_at, now)}. "
-                            + (runs[0].reason or "No reason was recorded."))
+                            f"The last backup failed {_when(runs[0].started_at, now)}. " + reason)
     if good is None:
+        if running:
+            return _health_item("backups", "warn", title, "The first backup is running now")
         return _health_item("backups", "bad", title, "No backup has been made yet")
     if now - good.finished_at > timedelta(days=3):
         return _health_item("backups", "bad", title,
@@ -818,6 +832,8 @@ def _backup_health(now):
                             f"the last was {_when(good.finished_at, now)}")
     kept = len(local_backup.backup_files(local_backup.backup_dir()))
     detail = f"Last backup {_when(good.finished_at, now)} (verified), {kept} kept"
+    if running:
+        detail += " · a backup is running now"
     status = "ok"
     warnings = []
     if not local_backup.folder_is_set():

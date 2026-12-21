@@ -318,6 +318,84 @@ class Restore(Base):
         with self.assertRaises(CommandError):
             call_command("restore_local", str(self.dest / "nope.naccbak"), "--check")
 
+    def test_media_swap_failure_puts_everything_back(self):
+        row = self.backup()
+        con = sqlite3.connect(str(self.db))
+        con.execute("INSERT INTO tbl_children VALUES (99)")
+        con.commit()
+        con.close()
+        (self.media / "new.txt").write_text("added later")
+        real = os.replace
+        calls = {"n": 0}
+
+        def flaky(src, dst, *a, **k):
+            if Path(str(dst)) == self.media and Path(str(src)).name == "new":
+                raise PermissionError("in use")
+            return real(src, dst, *a, **k)
+
+        later = NOW + timedelta(minutes=5)
+        with patch("django.utils.timezone.now", lambda: later), patch.object(lb.os, "replace", flaky):
+            with self.assertRaises(CommandError):
+                call_command("restore_local", str(self.dest / row.file_name), "--apply", "--yes")
+        self.assertEqual(count_rows(self.db), 4)                    # old database back
+        self.assertEqual((self.media / "new.txt").read_text(), "added later")   # old files back
+        self.assertTrue((self.media / "reports" / "a.pdf").exists())
+
+    def test_database_replace_failure_changes_nothing(self):
+        row = self.backup()
+        (self.media / "new.txt").write_text("added later")
+        real = os.replace
+
+        def flaky(src, dst, *a, **k):
+            if Path(str(dst)) == self.db:
+                raise PermissionError("in use")
+            return real(src, dst, *a, **k)
+
+        later = NOW + timedelta(minutes=5)
+        with patch("django.utils.timezone.now", lambda: later), patch.object(lb.os, "replace", flaky):
+            with self.assertRaises(CommandError) as ctx:
+                call_command("restore_local", str(self.dest / row.file_name), "--apply", "--yes")
+        self.assertIn("in use", str(ctx.exception))
+        self.assertEqual((self.media / "new.txt").read_text(), "added later")
+        self.assertEqual(count_rows(self.db), 3)
+
+    def test_apply_keeps_the_safety_backups_record(self):
+        row = self.backup()
+        later = NOW + timedelta(minutes=5)
+        with patch("django.utils.timezone.now", lambda: later):
+            call_command("restore_local", str(self.dest / row.file_name), "--apply", "--yes")
+        self.assertEqual(LocalBackup.objects.filter(outcome="ok").count(), 2)
+
+
+class Details(Base):
+    def test_bytes_after_the_final_chunk_are_refused(self):
+        row = self.backup()
+        path = self.dest / row.file_name
+        path.write_bytes(path.read_bytes() + b"x")
+        with self.assertRaises(lb.BackupError):
+            lb.check_backup(path)
+
+    def test_checksum_failure_names_no_file(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            plain = Path(tmp) / "x"
+            plain.write_bytes(b"x")
+            with patch.object(lb, "_sha256", lambda p: "0" * 64):
+                row = self.backup()
+        self.assertEqual(row.outcome, "failed")
+        self.assertNotIn("media/", row.reason)
+        self.assertNotIn("a.pdf", row.reason)
+
+    def test_dry_run_with_if_older_writes_nothing(self):
+        self.backup()
+        before = LocalBackup.objects.count()
+        lb.run_backup(if_older=24, dry_run=True)
+        self.assertEqual(LocalBackup.objects.count(), before)
+
+    def test_relative_folder_is_anchored_to_the_program(self):
+        with override_settings(BACKUP_DIR="rel-backups"):
+            self.assertTrue(lb.backup_dir().is_absolute())
+            self.assertEqual(lb.backup_dir().name, "rel-backups")
+
 
 class ConsoleRow(Base):
     def setUp(self):
@@ -409,3 +487,27 @@ class ConsoleRow(Base):
             data = self.row()
         self.assertEqual(data["status"], "ok")
         self.assertTrue(data["detail"].startswith("Last backup today at 12:30 PM (verified), 1 kept"))
+
+    def test_a_running_backup_is_not_a_failure(self):
+        self.make(started_at=NOW - timedelta(hours=2), finished_at=NOW - timedelta(hours=2))
+        self.make(started_at=NOW - timedelta(minutes=2), finished_at=None, outcome="failed",
+                  verified=False)
+        with self.other_disk:
+            data = self.row()
+        self.assertNotIn("failed", data["detail"])
+        self.assertIn("running now", data["detail"])
+
+    def test_an_old_unfinished_run_reads_as_interrupted(self):
+        self.make(started_at=NOW - timedelta(hours=5), finished_at=None, outcome="failed",
+                  verified=False)
+        data = self.row()
+        self.assertEqual(data["status"], "bad")
+        self.assertIn("interrupted", data["detail"])
+
+    def test_a_missing_table_does_not_break_the_console(self):
+        from django.db import DatabaseError
+        with patch("accounts.admin_overview.LocalBackup.objects") as objs:
+            objs.exclude.side_effect = DatabaseError("no such table")
+            data = self.row()
+        self.assertEqual(data["status"], "warn")
+        self.assertIn("unavailable", data["detail"])

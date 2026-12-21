@@ -106,7 +106,9 @@ def folder_is_set():
 def backup_dir():
     value = (getattr(settings, "BACKUP_DIR", "") or "").strip()
     if value:
-        return Path(value).expanduser()
+        path = Path(value).expanduser()
+        # A relative folder means the same place whichever folder a run starts in.
+        return path if path.is_absolute() else Path(settings.BASE_DIR) / path
     return Path(settings.BASE_DIR).parent / "backups"
 
 
@@ -176,6 +178,8 @@ def decrypt_file(src, dst, secret):
                     raise BackupError("The backup file is damaged or incomplete.")
                 fout.write(plain)
                 if final:
+                    if fin.read(1):
+                        raise BackupError("The backup file is damaged or incomplete.")
                     break
                 counter += 1
                 cur = nxt
@@ -316,7 +320,7 @@ def verify_backup(path, secret, workdir, extract_to=None):
                     digest.update(block)
                     out.write(block)
             if digest.hexdigest() != entry["sha256"] or dest.stat().st_size != entry["size"]:
-                raise BackupError(f"A file inside the backup does not match its checksum ({name}).")
+                raise BackupError("A file inside the backup does not match its checksum.")
     plain.unlink()
     con = sqlite3.connect(str(target / DB_ENTRY))
     try:
@@ -401,9 +405,13 @@ def run_backup(trigger="manual", if_older=None, dry_run=False):
     if if_older is not None:
         last = newest_good_run()
         if last and last.finished_at and now - last.finished_at < timedelta(hours=if_older):
+            reason = f"The newest backup is under {if_older} hours old."
+            if dry_run:
+                return LocalBackup(started_at=now, finished_at=now, trigger=trigger,
+                                   outcome=LocalBackup.SKIPPED, reason=reason)   # not saved
             return LocalBackup.objects.create(
                 started_at=now, finished_at=now, trigger=trigger, outcome=LocalBackup.SKIPPED,
-                reason=f"The newest backup is under {if_older} hours old.")
+                reason=reason)
     if dry_run:
         return None
 
@@ -468,23 +476,37 @@ def _require_exclusive(db_file):
         con.execute("BEGIN EXCLUSIVE")
         con.execute("ROLLBACK")
     except sqlite3.OperationalError:
-        raise BackupError("The database is in use. Close the NACC API window (run-local.bat) and try again.")
+        raise BackupError(IN_USE)
     finally:
         con.close()
 
 
+IN_USE = "The database is in use. Close the NACC API window (run-local.bat) and try again."
+
+
+def _migrate():
+    from django.core.management import call_command
+    call_command("migrate", interactive=False, verbosity=0)
+
+
 def apply_restore(path):
     """Replace the database and the uploaded files with what `path` holds,
-    after making a safety backup of the current state."""
+    after making a safety backup of the current state. The database goes
+    first, so a database that is in use fails with nothing changed; if the
+    files cannot then be swapped, the old database and files are put back."""
     from django.db import connections
+    from accounts.models import LocalBackup
 
     problem = refusal()
     if problem:
         raise BackupError(problem)
     db_file = database_path()
     media = media_root()
-    holder = db_file.parent
-    work = Path(tempfile.mkdtemp(prefix=".restore-", dir=holder))
+    work = Path(tempfile.mkdtemp(prefix=".restore-", dir=db_file.parent))
+    media.parent.mkdir(parents=True, exist_ok=True)
+    side = Path(tempfile.mkdtemp(prefix=".restore-media-", dir=media.parent))
+    keep_side = False
+    safety_row = None
     try:
         staged = work / "staged"
         verify_backup(path, passphrase(), work, extract_to=staged)
@@ -495,22 +517,63 @@ def apply_restore(path):
             if safety.outcome != "ok":
                 raise BackupError("The safety backup of the current data failed, so nothing was restored. "
                                   + (safety.reason or ""))
+            safety_row = {f: getattr(safety, f) for f in
+                          ("started_at", "finished_at", "trigger", "outcome", "verified",
+                           "file_name", "size_bytes", "reason")}
         connections.close_all()
-        os.replace(staged / DB_ENTRY, db_file)
+
+        # 1. The database. Nothing else has changed yet, so a failure here is clean.
+        old_db = work / "old.sqlite3"
+        had_db = db_file.is_file()
+        try:
+            if had_db:
+                shutil.copy2(db_file, old_db)
+            os.replace(staged / DB_ENTRY, db_file)
+        except OSError:
+            raise BackupError(IN_USE)
+
+        # 2. The files, staged beside MEDIA_ROOT so the swap never crosses a drive.
+        try:
+            new_dir = side / "new"
+            staged_media = staged / "media"
+            staged_media.mkdir(exist_ok=True)
+            shutil.move(str(staged_media), str(new_dir))
+            old_dir = side / "old"
+            had_media = media.exists()
+            if had_media:
+                os.replace(media, old_dir)
+            try:
+                os.replace(new_dir, media)
+            except OSError:
+                if had_media:
+                    os.replace(old_dir, media)
+                raise
+        except OSError:
+            try:                                            # put the old database back too
+                if had_db:
+                    os.replace(old_db, db_file)
+            except OSError:
+                keep_side = True
+                raise BackupError("The restore stopped half way and could not be undone. "
+                                  "Your previous data is in the newest backup in the backup folder.")
+            raise BackupError("The uploaded files could not be replaced, so nothing was restored. "
+                              "Close anything that has the uploads open and try again.")
         for suffix in ("-wal", "-shm", "-journal"):
             try:
                 (db_file.parent / (db_file.name + suffix)).unlink()
             except OSError:
                 pass
-        new_media = staged / "media"
-        new_media.mkdir(exist_ok=True)
-        old = work / "old-media"
-        if media.exists():
-            os.replace(media, old)
-        media.parent.mkdir(parents=True, exist_ok=True)
-        os.replace(new_media, media)
     finally:
         shutil.rmtree(work, ignore_errors=True)
+        if not keep_side:
+            shutil.rmtree(side, ignore_errors=True)
+
+    # The restored database may be older than this version: bring it up to date,
+    # then put the safety backup's record into the history it now holds.
+    connections.close_all()
+    _migrate()
+    if safety_row and not LocalBackup.objects.filter(file_name=safety_row["file_name"]).exists():
+        LocalBackup.objects.create(**safety_row)
     return True
 
 

@@ -508,8 +508,9 @@ changes nothing):
 ```
 
 Type `RESTORE` when asked. A safety backup of the current data is made first, and
-nothing is changed if that fails or if the database is still in use. Start
-`run-local.bat` again afterwards.
+nothing is changed if that fails or if the database is in use (the check cannot
+see an idle API window, so close it yourself first). The restored database is brought
+up to date with `migrate`. Start `run-local.bat` again afterwards.
 
 The console's System health has a "Backups" row: green with the time of the last
 verified backup, amber for a same-disk or missing folder or a backup over 26
