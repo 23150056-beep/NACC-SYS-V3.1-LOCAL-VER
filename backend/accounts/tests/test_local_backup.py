@@ -290,6 +290,25 @@ class Restore(Base):
         self.assertEqual(len(lb.backup_files(self.dest)), 2)          # original + safety
         self.assertEqual([p for p in self.db.parent.iterdir() if p.name.startswith(".restore-")], [])
 
+    def test_restored_db_holds_no_unfinished_backup_row(self):
+        table = LocalBackup._meta.db_table
+        con = sqlite3.connect(str(self.db))
+        con.execute(f'CREATE TABLE "{table}" (id INTEGER PRIMARY KEY, started_at TEXT, finished_at TEXT)')
+        con.execute(f'INSERT INTO "{table}" VALUES (1, ?, NULL)', (NOW.isoformat(),))
+        con.execute(f'INSERT INTO "{table}" VALUES (2, ?, ?)', (NOW.isoformat(), NOW.isoformat()))
+        con.commit()
+        con.close()
+        row = self.backup()
+        later = NOW + timedelta(minutes=5)
+        with patch("django.utils.timezone.now", lambda: later):
+            call_command("restore_local", str(self.dest / row.file_name), "--apply", "--yes")
+        con = sqlite3.connect(str(self.db))
+        try:
+            ids = [r[0] for r in con.execute(f'SELECT id FROM "{table}" ORDER BY id')]
+        finally:
+            con.close()
+        self.assertEqual(ids, [2])
+
     def test_apply_with_a_bad_file_changes_nothing(self):
         row = self.backup()
         path = self.dest / row.file_name

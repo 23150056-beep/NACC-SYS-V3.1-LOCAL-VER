@@ -240,6 +240,19 @@ def _commit():
         return None
 
 
+def _drop_unfinished_runs(con):
+    """Remove the backup rows still running (finished_at NULL) from the
+    COPY: this very run's row is one, and a restore would otherwise bring back
+    a false "a backup is running now". The live database is untouched."""
+    from accounts.models import LocalBackup
+    table = LocalBackup._meta.db_table
+    try:
+        con.execute(f'DELETE FROM "{table}" WHERE finished_at IS NULL')
+        con.commit()
+    except sqlite3.OperationalError:
+        pass    # no such table yet (database not migrated): nothing to drop
+
+
 def snapshot_database(dest):
     source = database_path()
     if not source.is_file():
@@ -249,6 +262,7 @@ def snapshot_database(dest):
         dst = sqlite3.connect(str(dest))
         try:
             src.backup(dst)
+            _drop_unfinished_runs(dst)
         finally:
             dst.close()
     finally:

@@ -44,9 +44,9 @@ REM  features and nothing else.
 call "%~dp0start-ollama.bat"
 echo.
 
-start "NACC API"      cmd /k "cd /d %~dp0backend && .venv\Scripts\python manage.py runserver 8000"
+start "NACC API"      cmd /k "cd /d "%~dp0backend" && .venv\Scripts\python manage.py runserver 8000"
 timeout /t 3 >nul
-start "NACC Frontend" cmd /k "cd /d %~dp0frontend && npm run dev"
+start "NACC Frontend" cmd /k "cd /d "%~dp0frontend" && npm run dev"
 
 timeout /t 6 >nul
 start http://localhost:5173
