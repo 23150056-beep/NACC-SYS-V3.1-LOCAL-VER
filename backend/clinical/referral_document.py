@@ -68,8 +68,8 @@ def collect(referral):
     entered_day = written(timezone.localtime(referral.created_at).date())
     by = ""
     if referral.uploaded_by_id:
-        from accounts.display import display_name
-        by = display_name(referral.uploaded_by).strip()
+        from accounts.display import entered_name
+        by = entered_name(referral.uploaded_by).strip()
     entered = f"Entered by {by} on {entered_day}" if by else f"Entered on {entered_day}"
     return {"header": header, "title": "Case Referral", "rows": rows,
             "entered": entered,
@@ -150,7 +150,11 @@ def render_docx(referral):
 # ----------------------------------------------------------------- PDF
 
 def _h(text):
-    return html.escape(_XML_BAD.sub("", text)).replace("\n", "<br>")
+    # insert_htmlbox decodes entities a second time, so the ampersands of the
+    # first escape are escaped again; typed text that looks like an entity
+    # ("&amp;") then prints as typed.
+    escaped = html.escape(_XML_BAD.sub("", text)).replace("&", "&amp;")
+    return escaped.replace("\n", "<br>")
 
 
 def render_pdf(referral):

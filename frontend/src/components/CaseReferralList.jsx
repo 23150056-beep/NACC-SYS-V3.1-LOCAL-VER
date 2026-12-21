@@ -56,7 +56,7 @@ function Card({ row, current, onOpen, onReplace, replaceBusy, renderExtra, rende
         <div className="racco-cd-small" style={{ fontSize: 12, color: 'var(--text-muted)' }}>{entered}</div>
         {renderExtra?.(row)}
       </div>
-      {typed && <ReferralDocumentButtons row={row} />}
+      {row.referrer_name && <ReferralDocumentButtons row={row} />}
       {renderActions?.(row)}
       {current && onReplace && (
         <Button variant="ghost" size="sm" aria-disabled={replaceBusy || undefined}

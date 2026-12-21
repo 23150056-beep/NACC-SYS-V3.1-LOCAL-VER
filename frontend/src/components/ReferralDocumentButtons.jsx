@@ -4,8 +4,8 @@ import { useLayout } from '../context/LayoutContext';
 import { useToast } from '../context/ToastContext';
 import { downloadReferralDocument, REFERRAL_FORMATS } from '../utils/referralDocument';
 
-/* "Download as Word" / "Download as PDF" for a TYPED case referral that is
- * already saved. Icons alone under 640px. A press while one is working does
+/* "Download as Word" / "Download as PDF" for a case referral with typed details that is
+ * already saved (typed only, or a file with details typed too). Icons alone under 640px. A press while one is working does
  * nothing (aria-disabled, never disabled, so the keyboard keeps its place). */
 export default function ReferralDocumentButtons({ row }) {
   const layout = useLayout();
@@ -13,7 +13,7 @@ export default function ReferralDocumentButtons({ row }) {
   const [busy, setBusy] = useState('');
   const working = useRef(false);
   const phone = layout.width < 640;
-  if (!row || row.kind !== 'typed' || !row.id) return null;
+  if (!row || !row.referrer_name || !row.id) return null;
 
   const go = async (format) => {
     if (working.current) return;

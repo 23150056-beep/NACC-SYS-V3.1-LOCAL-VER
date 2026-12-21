@@ -328,7 +328,8 @@ class _Column:
         referral = CaseReferral.objects.create(
             child=a, uploaded_by=sw_own, original_filename="referral.pdf",
             file=SimpleUploadedFile("referral.pdf", pdf, "application/pdf"),
-            extracted_text="Referred for assessment.")
+            extracted_text="Referred for assessment.",
+            referrer_name="Maria Santos", referrer_role="SW")
         report = PsychologicalReport.objects.create(
             child=a, author=psy, original_filename="report.pdf",
             file=SimpleUploadedFile("report.pdf", pdf, "application/pdf"),

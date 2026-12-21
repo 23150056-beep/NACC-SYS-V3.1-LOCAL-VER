@@ -21,6 +21,8 @@ NOW = datetime(2026, 12, 21, 4, 0, tzinfo=dt_tz.utc)   # 12:00 PM in Manila
 class DocumentTest(TypedBase):
     def setUp(self):
         super().setUp()
+        self.staff.first_name, self.staff.last_name = "Rosa", "Santos"
+        self.staff.save()
         self.child.fullname = "Ana Peñaloza"
         self.child.referral_source = "LGU"
         self.child.referral_reason = "Neglect & <abandonment>\nSecond line"
@@ -120,3 +122,36 @@ class DocumentTest(TypedBase):
         form = referral_document.collect(CaseReferral.objects.get(pk=self.ref.pk))
         self.assertEqual("Case Referral", form["title"])
         self.assertEqual(2, len(form["signatures"]))
+
+    # Typed text that looks like an entity prints as typed in both formats
+    # (insert_htmlbox decodes entities twice); a nameless uploader is never
+    # named by their address.
+    def test_entity_shaped_text_is_kept_in_both(self):
+        self.child.referral_reason = "Ref &amp; &#65; &lt;b&gt; &nbsp;| end"
+        self.child.save()
+        self.ref.referrer_office = "Office &amp; Co"
+        self.ref.save()
+        for fmt, read in (("docx", self.docx_text), ("pdf", self.pdf_text)):
+            text = read(self.get(self.staff, fmt))
+            flat = " ".join(text.split())
+            for needle in ("&amp; &#65; &lt;b&gt;", "Office &amp; Co"):
+                self.assertIn(needle, flat, fmt)
+
+    def test_nameless_uploader_is_not_named_by_address(self):
+        self.staff.first_name = ""
+        self.staff.last_name = ""
+        self.staff.middle_initial = ""
+        self.staff.save()
+        for fmt, read in (("docx", self.docx_text), ("pdf", self.pdf_text)):
+            text = read(self.get(self.staff, fmt))
+            self.assertNotIn(self.staff.email, text, fmt)
+            self.assertIn("Entered on December 21, 2026", text, fmt)
+
+    def test_file_plus_typed_referral_has_a_document(self):
+        row = CaseReferral.objects.create(
+            child=self.child, uploaded_by=self.staff, referrer_name="Pia Lim",
+            referrer_role="SW", file=SimpleUploadedFile("r.pdf", b"%PDF-1.4"),
+            original_filename="r.pdf")
+        res = self.as_user(self.staff).get(f"/api/case-referrals/{row.pk}/document/?format=docx")
+        self.assertEqual(200, res.status_code)
+        self.assertIn("Pia Lim", self.docx_text(res))

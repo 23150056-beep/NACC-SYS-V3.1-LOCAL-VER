@@ -521,13 +521,13 @@
  },
  "GET api/case-referrals/<pk>/document/": {
   "anonymous": "refused",
-  "isa": "hidden",
+  "isa": "past",
   "norole": "refused",
-  "officer": "hidden",
+  "officer": "past",
   "probe": "hidden",
-  "psy": "hidden",
+  "psy": "past",
   "sw_other": "hidden",
-  "sw_own": "hidden"
+  "sw_own": "past"
  },
  "GET api/case-referrals/<pk>/download/": {
   "anonymous": "refused",

@@ -1482,14 +1482,15 @@ none of the real ones has been seen.
   address and contact (`AgencyProfile`, a blank one prints a line to complete),
   "Case Referral", the child (case number, name, date of birth, case type), Referral
   Source, who referred (name, role, office, date), Referral Reason, "Entered by ...
-  on <date>" and two signature lines. `clinical/referral_document.py`: `collect()`
+  on <date>" (named by `entered_name`, never the username, which is the address; a nameless uploader reads "Entered on <date>") and two signature lines. `clinical/referral_document.py`: `collect()`
   gathers the fields once, `render_docx` (standard library only, hand-written
   WordprocessingML, read back by `extract_docx_text`) and `render_pdf` (PyMuPDF
-  `insert_htmlbox`, A4, all text escaped) only lay them out. Nothing is stored, no
+  `insert_htmlbox`, A4, all text escaped TWICE for ampersands, because it decodes entities
+  again and "&amp;" typed by someone must print as typed) only lay them out. Nothing is stored, no
   assistant job, no email. The action opts out of DRF's `?format=` renderer
   suffix (`_TakeFirstRenderer`), or an unknown suffix would 404 before the view.
   The two buttons (`ReferralDocumentButtons`, `utils/referralDocument.js`) sit on
-  the typed card in `CaseReferralList`, so every screen has them, and in the Add
+  any card with typed details (`referrer_name`, so a file plus details too) in `CaseReferralList`, so every screen has them, and in the Add
   Record end dialog from the referral POST's own answer. The browser cannot read
   Content-Disposition across origins, so it builds the same name itself.
   `clinical/tests/test_referral_document.py`.

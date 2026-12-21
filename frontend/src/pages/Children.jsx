@@ -851,7 +851,7 @@ export default function Children() {
         }
         try {
           const filed = await api.post('/case-referrals/', fd);
-          if (typedGiven) typedReferralRow = filed.data;
+          if (typedGiven && filed.data?.referrer_name) typedReferralRow = filed.data;
         } catch (upErr) {
           referralFailed = true;
           referralReason = firstError(upErr.response?.data, 'it could not be filed');
