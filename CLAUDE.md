@@ -1023,12 +1023,37 @@ screen with no tabs.
   (a code door that skipped a role in `EVERY_ROLE` would strand it now that the
   Google button is off the screens); `SIGNS_IN_WITH_GOOGLE` is still the list
   for the old Google endpoints.
-  **A password is the optional second door** (18 Dec 2026): the sign-in page is
-  one card, Email + Password + "Email me a code instead". Anyone may make one
+  **A password is the optional second door** (18 Dec 2026). Anyone may make one
   at set-up or from My Profile (`/api/auth/me/password/`, the code-verify
   `password_ticket`, "Forgot password?" = code, then a new password with the
   ticket); the password door matches Gmail spellings and shares the code door's
   lock. See "Getting an account" for the routes and rules.
+- **The sign-in card is email first** (owner, 21 Dec 2026, `Login.jsx` view
+  `email`, styles `pages/login/login.css`). It shows the Email field and two
+  buttons side by side: "Email me a code" (primary, the form's submit, so
+  Enter in the email field asks for a code: it works for everyone, new people
+  included) and "Use password". They stack under 460px. Both say "Type your
+  Gmail address above first." when it is blank.
+  - "Use password" sets `method` to `'password'`. The password field opens
+    in place (`.racco-signin-reveal`, a 0fr -> 1fr grid row, 220 ms, none
+    under reduced motion) and takes the focus. Then come "Forgot password?",
+    "Sign in", the "or" divider and "Email me a code instead". The API calls
+    and every other view (code, setup, newpw, forced) are unchanged.
+  - **The browser remembers the method**: `localStorage`
+    `nacc-signin-method` holds `password` or `code`, written after a
+    successful sign-in by that door. It holds the word only, never the
+    address. `password` opens the card with the field already open. Focus
+    goes to it only when `?email=` filled the address; otherwise the email
+    field keeps its autofocus.
+  - **The password input stays mounted while shut**, with `inert` and
+    `aria-hidden`, so Tab skips it and a password manager can still fill it.
+    A value appearing while no method is chosen opens it. Checked with a
+    scripted fill only. Chrome may not autofill an `inert` field: if a real
+    password manager does not, drop `inert` and keep `aria-hidden` plus
+    `tabIndex={-1}`.
+  - Verified 21 Dec 2026 in Playwright with the API mocked, at 1440 and 390,
+    and live on the demo (bundle `index-DHQItpc9.js`). axe-core was not run on
+    it.
 - **The ISA has a way back: the server reset key** (owner, 16 Dec 2026; design
   `docs/superpowers/specs/2026-12-16-isa-recovery-and-officer-emails-design.md`,
   `accounts/isa_recovery.py`). `ISA_RECOVERY_PASSWORD` (12+ characters) is
