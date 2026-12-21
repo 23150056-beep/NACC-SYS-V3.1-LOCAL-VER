@@ -693,6 +693,14 @@ export function TerminateModal({ child, onConfirm, onClose }) {
   const [loadError, setLoadError] = useState('');
   const [uploading, setUploading] = useState(false);
   const toast = useToast();
+  // The dialog unmounts while the upload drawer is up, taking its opener with
+  // it, so focus is put back inside the dialog on purpose afterwards.
+  const dialogRef = useRef(null);
+  const wasUploading = useRef(false);
+  useEffect(() => {
+    if (wasUploading.current && !uploading) dialogRef.current?.focus();
+    wasUploading.current = uploading;
+  }, [uploading]);
   useEffect(() => {
     if (uploading) return undefined; // Escape belongs to the upload drawer
     const onKey = (e) => { if (e.key === 'Escape') onClose(); };
@@ -746,7 +754,7 @@ export function TerminateModal({ child, onConfirm, onClose }) {
   // drawn where the page put it, this sat BEHIND the window it was opened from.
   return createPortal(
     <div onClick={onClose} style={{ position: 'fixed', inset: 0, background: 'rgba(14,19,29,0.4)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 90, animation: 'racco-fade-in var(--dur-base) var(--ease-out)' }}>
-      <div role="dialog" aria-modal="true" aria-label={`Terminate ${child.fullname}'s case`} onClick={(e) => e.stopPropagation()} style={{ width: clinical ? 540 : 480, maxWidth: '92%', maxHeight: '92vh', overflowY: 'auto', background: 'var(--surface)', borderRadius: 'var(--radius-xl)', boxShadow: 'var(--shadow-xl)', padding: 22, display: 'flex', flexDirection: 'column', gap: 14 }}>
+      <div ref={dialogRef} tabIndex={-1} role="dialog" aria-modal="true" aria-label={`Terminate ${child.fullname}'s case`} onClick={(e) => e.stopPropagation()} style={{ outline: 'none', width: clinical ? 540 : 480, maxWidth: '92%', maxHeight: '92vh', overflowY: 'auto', background: 'var(--surface)', borderRadius: 'var(--radius-xl)', boxShadow: 'var(--shadow-xl)', padding: 22, display: 'flex', flexDirection: 'column', gap: 14 }}>
         <div>
           <div style={{ fontFamily: 'var(--font-display)', fontWeight: 800, fontSize: 17, color: 'var(--text-strong)' }}>Terminate case — {child.fullname}</div>
           <div style={{ fontSize: 12.5, color: 'var(--text-muted)', marginTop: 4 }}>
