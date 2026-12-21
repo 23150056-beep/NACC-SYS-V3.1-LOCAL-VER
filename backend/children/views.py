@@ -323,8 +323,12 @@ class ChildViewSet(viewsets.ModelViewSet):
         if not may_close_case(request, child):
             return Response({"detail": "Only the assigned psychologist, the RACC Officer or the ISA (Administrator) can terminate this case."},
                             status=status.HTTP_403_FORBIDDEN)
-        reasons, facts = termination.reasons_for(role_of(request), child)
-        return Response({"reasons": reasons, "facts": facts})
+        role = role_of(request)
+        reasons, facts = termination.reasons_for(role, child, user=request.user)
+        required = termination.report_required(role)
+        return Response({"reasons": reasons, "facts": facts,
+                         "report_required": required,
+                         "report_on_file": bool(required and facts.get("report_on_file"))})
 
     @action(detail=True, methods=["post"])
     def reopen(self, request, pk=None):

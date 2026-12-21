@@ -17,6 +17,7 @@ import { SESSION_MINUTES, termReasons } from '../../utils/child';
 import { paRecordWord } from '../../utils/preAssessment';
 import { worksRecord } from '../../config/roles';
 import UserAvatar from '../../components/UserAvatar';
+import UploadDrawer from '../../components/UploadDrawer';
 import './drawer.css';
 
 /* Text typed into the record's boxes, shown as typed: its line breaks kept,
@@ -677,6 +678,8 @@ export default function ChildDrawer({ child, upcoming = [], canEdit, canTerminat
  * why - hidden, "Sessions completed" would simply be missing, and nobody
  * would know it wants a session recorded first. The ISA keeps the case-outcome
  * list as a dropdown (owner, 28 Sep 2026: "the psychologist side only"). */
+const REPORT_NEEDED = 'Upload the psychological report before closing this case.';
+
 export function TerminateModal({ child, onConfirm, onClose }) {
   const [reasons, setReasons] = useState([]);
   const [where, setWhere] = useState('');
@@ -688,18 +691,22 @@ export function TerminateModal({ child, onConfirm, onClose }) {
   const polisher = usePolish(note, setNote);
   const [offer, setOffer] = useState(null);
   const [loadError, setLoadError] = useState('');
+  const [uploading, setUploading] = useState(false);
+  const toast = useToast();
   useEffect(() => {
+    if (uploading) return undefined; // Escape belongs to the upload drawer
     const onKey = (e) => { if (e.key === 'Escape') onClose(); };
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
-  }, [onClose]);
-  useEffect(() => {
-    let live = true;
-    api.get(`/children/${child.id}/closure-reasons/`)
-      .then((r) => { if (live) setOffer(r.data); })
-      .catch((err) => { if (live) setLoadError(err.response?.data?.detail || 'The reasons could not be loaded. Close this and try again.'); });
-    return () => { live = false; };
-  }, [child.id]);
+  }, [onClose, uploading]);
+  const loadOffer = useCallback(() => api.get(`/children/${child.id}/closure-reasons/`)
+    .then((r) => { setOffer(r.data); setLoadError(''); })
+    .catch((err) => { setLoadError(err.response?.data?.detail || 'The reasons could not be loaded. Close this and try again.'); }),
+  [child.id]);
+  useEffect(() => { loadOffer(); }, [loadOffer]);
+  // A psychologist cannot close the case until a report they can see is on
+  // file (children/termination.py); the server refuses it the same way.
+  const needsReport = !!offer?.report_required && !offer?.report_on_file;
   const clinical = !!offer?.facts;
   const facts = offer?.facts;
   const toggle = (value) => {
@@ -716,7 +723,9 @@ export function TerminateModal({ child, onConfirm, onClose }) {
           : !when ? 'Give the date of the referral or hand-over.'
             : !note.trim() ? 'Write the closing summary.' : '';
   const submit = async () => {
-    if (missing || busy) return;
+    if (busy) return;
+    if (needsReport) { toast.error(REPORT_NEEDED); return; }
+    if (missing) return;
     setBusy(true);
     const closing = note.trim();
     const res = await onConfirm(child, {
@@ -728,6 +737,11 @@ export function TerminateModal({ child, onConfirm, onClose }) {
   };
   const errText = (k) => { const v = errors[k]; return Array.isArray(v) ? v[0] : v || null; };
   const area = { width: '100%', padding: '9px 12px', borderRadius: 'var(--radius-md)', border: '1px solid var(--border-strong)', fontFamily: 'var(--font-sans)', fontSize: 14, background: 'var(--surface)', color: 'var(--text-strong)' };
+  // The shared Drawer sits below this dialog, so while a report is being
+  // filed the dialog steps aside; its answers stay in state.
+  if (uploading) {
+    return <UploadDrawer kind="report" child={child} onClose={() => setUploading(false)} onUploaded={loadOffer} />;
+  }
   // In a portal above the record window (the shared Drawer is a portal at 80):
   // drawn where the page put it, this sat BEHIND the window it was opened from.
   return createPortal(
@@ -751,6 +765,14 @@ export function TerminateModal({ child, onConfirm, onClose }) {
               {facts.sessions_held} session{facts.sessions_held === 1 ? '' : 's'} held
             </Badge>
           </div>
+        )}
+        {needsReport && (
+          <Alert tone="warning" icon={<Icon name="alert-triangle" size={18} />}>
+            <div role="alert">{REPORT_NEEDED}</div>
+            <div style={{ marginTop: 8 }}>
+              <Button variant="secondary" size="sm" onClick={() => setUploading(true)} iconLeft={<Icon name="upload" size={15} />}>Upload report</Button>
+            </div>
+          </Alert>
         )}
         {offer && (
           <FormField label="Reasons" required htmlFor="closure-reason-list" hint="Tick one or more." error={errText('reasons')}>
@@ -794,11 +816,12 @@ export function TerminateModal({ child, onConfirm, onClose }) {
             style={{ width: '100%', resize: 'vertical', padding: '11px 13px', borderRadius: 'var(--radius-md)', border: '1px solid var(--border-strong)', fontFamily: 'var(--font-sans)', fontSize: 14, lineHeight: 1.55 }} />
           <PolishBar polisher={polisher} value={note} />
         </FormField>
+        {errText('report') && !needsReport && <Alert tone="warning" icon={<Icon name="alert-triangle" size={18} />}>{errText('report')}</Alert>}
         {errText('detail') && <Alert tone="danger" icon={<Icon name="alert-triangle" size={18} />}>{errText('detail')}</Alert>}
-        <p role="status" style={{ fontSize: 12, color: 'var(--text-muted)', margin: 0, minHeight: 16 }}>{missing}</p>
+        <p role="status" style={{ fontSize: 12, color: 'var(--text-muted)', margin: 0, minHeight: 16 }}>{needsReport ? REPORT_NEEDED : missing}</p>
         <div style={{ display: 'flex', gap: 10 }}>
           <Button variant="secondary" fullWidth onClick={onClose}>Cancel</Button>
-          <Button variant="danger" fullWidth aria-disabled={!!missing || busy} onClick={submit} iconLeft={<Icon name="archive" size={16} />}>{busy ? 'Terminating…' : 'Terminate'}</Button>
+          <Button variant="danger" fullWidth aria-disabled={!!missing || needsReport || busy} onClick={submit} iconLeft={<Icon name="archive" size={16} />}>{busy ? 'Terminating…' : 'Terminate'}</Button>
         </div>
       </div>
     </div>,

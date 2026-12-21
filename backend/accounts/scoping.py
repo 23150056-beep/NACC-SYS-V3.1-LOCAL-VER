@@ -100,12 +100,19 @@ def hide_earlier_history(qs, request, author_field, path="child"):
     record endpoints and Monitoring served the rows that page had just hidden.
     Apply it after scope_to_visible, never instead of it.
     """
+    return hide_earlier_history_for(qs, getattr(request, "user", None), author_field, path)
+
+
+def hide_earlier_history_for(qs, user, author_field, path="child"):
+    """`hide_earlier_history` for a caller that holds a user, not a request
+    (the closure rule in children/termination.py). The one place the rule is
+    written; the request form above only reads the user off the request."""
     from django.db.models import Q
 
-    if role_of(request) != Role.PSYCHOLOGIST:
+    if role_of_user(user) != Role.PSYCHOLOGIST:
         return qs
     return qs.filter(Q(**{f"{path}__assignee_sees_history": True})
-                     | Q(**{author_field: request.user}))
+                     | Q(**{author_field: user}))
 
 
 def visible_pre_assessments(request):

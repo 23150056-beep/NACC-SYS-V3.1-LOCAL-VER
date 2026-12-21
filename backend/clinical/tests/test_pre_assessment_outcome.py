@@ -7,7 +7,7 @@ from django.contrib.auth import get_user_model
 from clinical.models import PreAssessment
 from scheduling.models import Appointment
 from scheduling.tests.test_api import SchedulingBase, next_weekday
-from children.tests.payloads import CLOSING
+from children.tests.payloads import CLOSING, file_report
 
 User = get_user_model()
 URL = "/api/appointments/series/"
@@ -17,6 +17,7 @@ class OutcomeTests(SchedulingBase):
     def setUp(self):
         super().setUp()
         self.first = next_weekday(2, 9)
+        file_report(self.child, self.psy)  # a psychologist's closure needs a report
         self._auth("s@racco1.gov.ph")
 
     def pa(self, status="completed", **kw):

@@ -20,7 +20,7 @@ from children import termination as t
 from children.models import Child, TerminationRecord
 from clinical.models import PreAssessment
 from scheduling.models import Appointment
-from children.tests.payloads import CLOSING
+from children.tests.payloads import CLOSING, file_report
 
 User = get_user_model()
 
@@ -40,6 +40,7 @@ class ClosureBase(TestCase):
             email="s@t.ph", username="s", password="x", role=roles[Role.STAFF])
         self.child = Child.objects.create(fullname="Ana Cruz", assigned_psychologist=self.psy,
                                           social_worker=self.staff)
+        file_report(self.child)  # a psychologist's closure needs a report on file
 
     def _as(self, user):
         client = APIClient()
@@ -130,7 +131,8 @@ class WhatThePsychologistIsOfferedTest(ClosureBase):
         self._session()
         self._session()
         self.assertEqual({"pre_assessment_completed": True,
-                          "sessions_held": 2, "counseling_started": True},
+                          "sessions_held": 2, "counseling_started": True,
+                          "report_on_file": True},
                          self._offer()["facts"])
 
     def test_only_those_who_may_close_the_case_are_offered_reasons(self):

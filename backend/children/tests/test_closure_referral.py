@@ -8,7 +8,7 @@ from accounts.models import EmailOptOut, Role, User
 from accounts.tests.test_email_notifications import MailBase
 from children import termination as t
 from children.models import Child, TerminationRecord
-from children.tests.payloads import CLOSING
+from children.tests.payloads import CLOSING, file_report
 from children.tests.test_closure_reasons import ClosureBase
 
 # Wednesday 21 Oct 2026, 10:00 in Manila.
@@ -135,6 +135,7 @@ class CaseClosedEmailTest(MailBase):
         if psychologist:
             self.child.assigned_psychologist = self.psy
             self.child.save(update_fields=["assigned_psychologist"])
+            file_report(self.child, self.psy)
         return self._as(user).post(
             f"/api/children/{self.child.id}/terminate/",
             {"reasons": ["Other"], "note": self.NOTE, "referral_where": self.WHERE,

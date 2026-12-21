@@ -2,7 +2,7 @@ from rest_framework.test import APITestCase
 from django.contrib.auth import get_user_model
 from accounts.models import Role
 from children.models import Child
-from children.tests.payloads import CLOSING
+from children.tests.payloads import CLOSING, file_report
 
 User = get_user_model()
 
@@ -48,6 +48,7 @@ class ChildApiTest(APITestCase):
         take it, so this goes through the child's own psychologist."""
         child = Child.objects.create(fullname="Ana Lopez", case_type="Adoption",
                                      assigned_psychologist=self.psychologist)
+        file_report(child)
         self._auth("c@racco1.gov.ph", "couns1234")
         resp = self.client.post(f"/api/children/{child.id}/terminate/", {
             **CLOSING, "reason_category": "Other", "note": "Case closed."})

@@ -28,7 +28,7 @@ export function useTerminateCase({ onDone } = {}) {
     } catch (err) {
       const d = err.response?.data;
       if (err.response?.status === 400 && d && typeof d === 'object'
-        && ['reasons', 'reason_category', 'referral_where', 'referral_who', 'referral_when', 'note'].some((k) => d[k])) {
+        && ['reasons', 'reason_category', 'referral_where', 'referral_who', 'referral_when', 'note', 'report'].some((k) => d[k])) {
         return { ...d, reasons: d.reasons || d.reason_category };
       }
       toast.error(d?.detail || 'Could not terminate the case.');

@@ -2,7 +2,7 @@ from rest_framework.test import APITestCase
 from django.contrib.auth import get_user_model
 from accounts.models import Role
 from children.models import Child, TerminationRecord
-from children.tests.payloads import CLOSING
+from children.tests.payloads import CLOSING, file_report
 
 User = get_user_model()
 
@@ -22,6 +22,7 @@ class TerminationApiTest(APITestCase):
             email="s@racco1.gov.ph", username="s", password="pass1234", role=self.staff_role)
         self.child = Child.objects.create(social_worker=self.staff, 
             fullname="Ana", case_type="Adoption", assigned_psychologist=self.psy)
+        file_report(self.child)  # a psychologist's closure needs a report on file
 
     def _auth(self, email):
         token = self.client.post("/api/auth/login/", {

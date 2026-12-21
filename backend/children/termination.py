@@ -73,11 +73,37 @@ def _why_not(reason, facts):
     return ""
 
 
-def reasons_for(role, child):
+REPORT_REQUIRED_MESSAGE = "Upload the psychological report before closing this case."
+
+
+def report_on_file(child, user):
+    """True when `user` can see at least one psychological report for this
+    child - through the same carry-history rule the report endpoints apply
+    (accounts.scoping.hide_earlier_history_for, author field "author"), so a
+    previous psychologist's report does not count when the history is hidden
+    from this one. Never a second copy of that rule."""
+    from accounts.scoping import hide_earlier_history_for
+    from clinical.models import PsychologicalReport
+
+    if user is None:
+        return False
+    qs = PsychologicalReport.objects.filter(child=child)
+    return hide_earlier_history_for(qs, user, "author").exists()
+
+
+def report_required(role):
+    """Only the psychologist's closure waits on a report (owner, 21 Dec 2026);
+    the ISA and the RACC Officer close by outcome without one."""
+    return role == Role.PSYCHOLOGIST
+
+
+def reasons_for(role, child, user=None):
     """The reasons this role chooses from for this child, in order, each with
-    whether the record bears it out and why not."""
+    whether the record bears it out and why not. For a psychologist `facts`
+    also carries `report_on_file` (for `user`)."""
     if role == Role.PSYCHOLOGIST:
         facts = record_facts(child)
+        facts["report_on_file"] = report_on_file(child, user)
         return [{"value": r, "hint": HINTS.get(r, ""), "why": _why_not(r, facts),
                  "available": not _why_not(r, facts)}
                 for r in TerminationRecord.CLINICAL], facts
@@ -107,13 +133,15 @@ REFERRAL_DAYS = 365
 LOST_RACE_FLAG = "_lost_race"
 
 
-def check_closure(role, child, data):
+def check_closure(role, child, data, user=None):
     """Validate a closure request. Returns (cleaned, errors); errors is a
     {field: sentence} dict holding every failing field at once.
 
     `reasons` is a list; an older caller sending `reason_category` alone is
     read as a list of one. Every reason must pass `refusal()`. Where, who and
-    when are required on every closure (owner, 20 Dec 2026)."""
+    when are required on every closure (owner, 20 Dec 2026). A psychologist's
+    closure also needs a report they can see (`report_on_file`, 21 Dec 2026):
+    errors["report"]."""
     from datetime import date, timedelta
 
     from django.utils import timezone
@@ -135,6 +163,9 @@ def check_closure(role, child, data):
             if refused:
                 errors["reasons"] = refused
                 break
+
+    if report_required(role) and not report_on_file(child, user):
+        errors["report"] = REPORT_REQUIRED_MESSAGE
 
     cleaned = {"reasons": reasons, "note": (data.get("note") or "").strip()}
     if not cleaned["note"]:
@@ -181,7 +212,7 @@ def close(child, *, by, role, data, notify=True):
     from children.lifecycle import CHILD_LIFECYCLE, LOST_RACE
     from django.db import transaction
 
-    cleaned, errors = check_closure(role, child, data)
+    cleaned, errors = check_closure(role, child, data, user=by)
     if errors:
         return None, errors
     # The record is made only after the move wins, in the same block, so a

@@ -13,6 +13,8 @@ import { printBlankForm } from '../utils/printForm';
 import InstrumentFormDrawer, { EMPTY_INSTRUMENT } from '../components/InstrumentFormDrawer';
 import PdfFrame from '../components/PdfFrame';
 import TemplateUpload from '../components/TemplateUpload';
+import UploadDrawer from '../components/UploadDrawer';
+import { shortDate } from '../utils/time';
 import { pdfObjectUrl } from '../utils/pdf';
 import { useSingleFlight } from '../utils/singleFlight';
 import { useTerminateCase } from '../components/TerminateCase';
@@ -614,6 +616,7 @@ export default function PreAssessment() {
               </div>
             </div>
           )}
+          <PsychReportSection child={child} />
           <FormField label="Session notes (optional)">
             <textarea value={notes} onChange={(e) => setNotes(e.target.value)} rows={4} style={textarea} placeholder="Observations during the session…" />
           </FormField>
@@ -1034,5 +1037,50 @@ function ProblemsStep({ child, problems, setProblems, setError, onNext, onChange
         <Button variant="primary" onClick={onNext} iconLeft={<Icon name="chevron-right" size={16} />}>Continue to review</Button>
       </div>
     </Card>
+  );
+}
+
+/* The psychological report, on the Review step (owner, 21 Dec 2026). Optional
+ * here - completing the pre-assessment never waits on it - but a psychologist
+ * cannot close the case until one is on file (children/termination.py). The
+ * upload is the shared UploadDrawer, so the check before filing is not copied.
+ * The list is what the report endpoint lets this psychologist see. */
+function PsychReportSection({ child }) {
+  const [reports, setReports] = useState(null);
+  const [open, setOpen] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const childId = child?.id;
+  const load = () => {
+    if (!childId) return Promise.resolve();
+    return api.get('/report-files/', { params: { child: childId } })
+      .then((r) => { setReports(Array.isArray(r.data) ? r.data : (r.data?.results || [])); setFailed(false); })
+      .catch(() => setFailed(true));
+  };
+  useEffect(() => { setReports(null); load(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [childId]);
+  if (!childId) return null;
+  return (
+    <div style={{ marginBottom: 18 }}>
+      <div className="racco-eyebrow" style={{ marginBottom: 8 }}>Psychological report</div>
+      <p style={{ margin: '0 0 10px', fontSize: 12.5, color: 'var(--text-muted)' }}>
+        Needed before the case can be closed. Optional for completing the pre-assessment.
+      </p>
+      {failed && <Alert tone="danger" icon={<Icon name="alert-triangle" size={18} />}>The reports could not be loaded.</Alert>}
+      {reports && reports.length === 0 && (
+        <p role="status" style={{ margin: '0 0 10px', fontSize: 13, color: 'var(--text-muted)' }}>No report uploaded yet.</p>
+      )}
+      {reports && reports.length > 0 && (
+        <ul style={{ listStyle: 'none', margin: '0 0 10px', padding: 0, display: 'grid', gap: 6 }}>
+          {reports.map((r) => (
+            <li key={r.id} style={{ fontSize: 13, color: 'var(--text-strong)', display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+              <Icon name="file-text" size={15} />
+              <span style={{ fontWeight: 700, overflowWrap: 'anywhere' }}>{r.original_filename || 'Report'}</span>
+              <span style={{ color: 'var(--text-muted)', fontSize: 12.5 }}>{[r.author_name, shortDate(r.created_at)].filter(Boolean).join(' · ')}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+      <Button variant="secondary" onClick={() => setOpen(true)} iconLeft={<Icon name="upload" size={15} />}>Upload psychological report</Button>
+      {open && <UploadDrawer kind="report" child={child} onClose={() => setOpen(false)} onUploaded={load} />}
+    </div>
   );
 }

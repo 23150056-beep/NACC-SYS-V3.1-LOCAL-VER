@@ -2430,10 +2430,27 @@ record bears it out:
   terminate endpoint calls, so a seeded closure passed `check_closure` - two by their
   psychologist (an open reason: Sessions completed where open) and two by the ISA
   (Reunified with family, or Adoption finalized for an Adoption), spread over both
-  social workers, back-dated 10-55 days, no emails, upcoming sessions cancelled; a
+  social workers, dated 1-7 days after the child's latest activity, no emails, upcoming sessions cancelled; a
   slot with no qualifying child is skipped with a printed line
   (`children/tests/test_demo_closures.py`). `import_demo_data` fills reasons and where/who/when for fixture closures that
   lack them (`children/demo_closures.py`, fictional offices only).
+- **A psychologist's closure needs a report on file** (owner, 21 Dec 2026,
+  `termination.report_on_file(child, user)`, checked in `check_closure`, which
+  `close()` calls with `user=by`): at least one `PsychologicalReport` for the
+  child that the closing psychologist can SEE, through
+  `accounts.scoping.hide_earlier_history_for` (the request form,
+  `hide_earlier_history`, delegates to it - one copy of the carry-history rule),
+  so with `assignee_sees_history` False a previous psychologist's report does not
+  count. Refused as 400 `errors["report"]` = "Upload the psychological report
+  before closing this case.", beside the other failing fields, nothing written.
+  **Psychologist only**: the ISA and the RACC Officer (`CASE_OUTCOMES`) are
+  untouched. `closure-reasons` answers `report_required` and `report_on_file`
+  (`facts.report_on_file` too, for a psychologist); the dialog (`TerminateModal`)
+  shows an amber alert with "Upload report" (the shared `UploadDrawer`),
+  re-asks after the upload and keeps Terminate `aria-disabled` meanwhile. The
+  seeder's reports are authored by the child's psychologist, so seeded closures
+  pass it. Tests that close as a psychologist file one with
+  `children/tests/payloads.file_report`. `test_report_before_closure.py`.
 - **Terminating ends with an end dialog** (`useNotice`, owner 30 Sep 2026):
   "Case terminated", reading back the child and case number, the reason, the
   closing summary and the date - it was a toast, gone before anyone read it.
@@ -2594,6 +2611,9 @@ own records only) book follow-ups.
   reminders cover the rest, and the per-number daily SMS limit would be hit);
   `session_changed(BOOKED)` is called per session so each gets its invite.
   `scheduling/tests/test_series.py`, `clinical/tests/test_pre_assessment_outcome.py`.
+- **The Review step also takes the psychological report** (21 Dec 2026,
+  `PsychReportSection` in `PreAssessment.jsx`, the shared `UploadDrawer`): listed
+  and uploadable there, optional for completing; enforced only at Terminate.
 - **The screens**: a "Complete & schedule follow-up" button beside "Mark as
   completed" on the last pre-assessment step; after completing, an optional
   panel (skip allowed) to book one session or a series, using

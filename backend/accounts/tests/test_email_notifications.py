@@ -39,7 +39,7 @@ from accounts.models import EmailOptOut, Role
 from children import notifications
 from children.models import AssignmentRequest, Child
 from children.tests.payloads import complete, planted_text
-from children.tests.payloads import CLOSING
+from children.tests.payloads import CLOSING, file_report
 
 User = get_user_model()
 
@@ -1430,6 +1430,7 @@ class TriggersTest(MailBase):
 
     def test_closing_the_case_takes_the_question_back_without_blaming_the_closer(self):
         self._held_by_psy_with_a_question_to_psy2()
+        file_report(self.child, self.psy)  # the psychologist's closure needs one
         for closer, reason in ((self.admin, "Services completed"), (self.psy, "Other")):
             AssignmentRequest.objects.filter(child=self.child).update(
                 status=AssignmentRequest.PENDING)

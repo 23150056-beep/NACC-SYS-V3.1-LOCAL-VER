@@ -78,3 +78,19 @@ class _Closing(Mapping):
 
 
 CLOSING = _Closing()
+
+
+def file_report(child, author=None):
+    """Put one psychological report on a child, as `author` (default: the
+    child's assigned psychologist), so a psychologist's closure passes the
+    report rule (children/termination.py). The file's bytes do not matter."""
+    from django.core.files.base import ContentFile
+
+    from clinical.models import PsychologicalReport
+
+    author = author or child.assigned_psychologist
+    report = PsychologicalReport(child=child, author=author,
+                                 original_filename="report.pdf", report_type="other")
+    report.file.save("report.pdf", ContentFile(b"%PDF-1.4 test"), save=False)
+    report.save()
+    return report
