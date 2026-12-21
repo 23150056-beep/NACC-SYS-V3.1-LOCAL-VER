@@ -73,6 +73,16 @@ function returnPath(from) {
   return from;
 }
 
+// Which way this browser last signed in. Only the word is kept, never the
+// address: the card then opens on the method the person actually uses.
+const METHOD_KEY = 'nacc-signin-method';
+const rememberedMethod = () => {
+  try { return localStorage.getItem(METHOD_KEY) === 'password' ? 'password' : null; } catch { return null; }
+};
+const rememberMethod = (which) => {
+  try { localStorage.setItem(METHOD_KEY, which); } catch { /* storage may be blocked */ }
+};
+
 const NO_MATCH = "That email and password don't match. Never made a password? Use Email me a code instead.";
 
 export default function Login() {
@@ -105,7 +115,15 @@ export default function Login() {
   // 'newpw'  - signed in after a forgotten password; make a new one (or skip)
   // 'forced' - the just-logged-in account has a temporary password to replace
   const [view, setView] = useState('email');
+  // null: the person has not chosen yet, so the card shows only the email and
+  // the two ways on. 'password': the password field is open under it.
+  const [method, setMethod] = useState(rememberedMethod);
   const emailRef = useRef(null);
+  const passwordRef = useRef(null);
+  // Set by a click on "Use password" (or a remembered choice with the address
+  // already filled in), so focus moves only then and never steals the email
+  // field's autofocus on a plain load.
+  const focusPassword = useRef(method === 'password' && !!searchParams.get('email'));
   const failureToasts = useRef([]);
   const clearFailures = () => {
     failureToasts.current.forEach((id) => toast.dismiss(id));
@@ -114,6 +132,20 @@ export default function Login() {
   const failed = (message) => { failureToasts.current.push(toast.error(message)); };
 
   useEffect(() => { wakeServer(); }, []);
+
+  // The field is revealed by CSS, so it only becomes focusable after this
+  // render; wait a frame for the region to open.
+  useEffect(() => {
+    if (method !== 'password' || !focusPassword.current) return undefined;
+    focusPassword.current = false;
+    const id = requestAnimationFrame(() => passwordRef.current?.querySelector('input')?.focus());
+    return () => cancelAnimationFrame(id);
+  }, [method, view]);
+
+  const choosePassword = () => {
+    focusPassword.current = true;
+    setMethod('password');
+  };
 
   useEffect(() => {
     if ((view === 'forced' || view === 'newpw') && !user) setView('email');
@@ -170,6 +202,7 @@ export default function Login() {
         return;
       }
       const u = signInWithTokens(data);
+      rememberMethod('code');
       setError('');
       if (reset && data.password_ticket) {
         setResetTicket(data.password_ticket);
@@ -193,6 +226,8 @@ export default function Login() {
   const submit = async (e) => {
     e.preventDefault();
     if (busy) return;
+    // Enter in the email field, before a method is chosen, asks for a code.
+    if (method === null) { sendCode(false, false); return; }
     if (!email.trim() || !password) {
       setError(!email.trim() ? 'Type your Gmail address above first.' : 'Type your password, or use Email me a code instead.');
       return;
@@ -201,6 +236,7 @@ export default function Login() {
     setBusy(true);
     try {
       const u = await login(email.trim(), password);
+      rememberMethod('password');
       setError('');
       if (u?.must_change_password) {
         setView('forced');
@@ -285,7 +321,9 @@ export default function Login() {
         {/* Two lines tall at every width: the slow-sign-in note lies over it,
             so the card does not grow under the pointer at 3 s. */}
         <div style={{ gridArea: '1 / 1', visibility: busy ? 'hidden' : 'visible', minHeight: 'calc(2 * 1.5em)' }}>
-          New here? Use <strong>Email me a code instead</strong> to set up your account.
+          {method === null
+            ? <>New here? Choose <strong>Email me a code</strong> to set up your account.</>
+            : <>New here? Use <strong>Email me a code instead</strong> to set up your account.</>}
         </div>
         <div role="status" aria-live="polite" style={{ gridArea: '1 / 1', alignSelf: 'start' }}>
           {busy && <SlowSignIn />}
@@ -322,41 +360,76 @@ export default function Login() {
                        aria-describedby={error ? 'racco-signin-error' : undefined} />
               </FormField>
             </div>
-            {/* Caps Lock is the commonest cause of a password that "stopped
-                working". The handlers sit on this wrapper: Input spreads its
-                extra props after its own onBlur, so passing one in would
-                replace the one that clears the focus ring. */}
-            <div onKeyUp={(e) => setCapsLock(e.getModifierState?.('CapsLock') || false)}
-                 onBlur={() => setCapsLock(false)}>
-              <FormField label="Password">
-                <PasswordInput value={password} onChange={(e) => setPassword(e.target.value)}
-                               placeholder="••••••••" autoComplete="current-password"
-                               aria-describedby={error ? 'racco-signin-error' : undefined} />
-              </FormField>
-              {capsLock && (
-                <div role="status" style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 8, fontSize: 12.5, fontWeight: 600, color: 'var(--warning-700)' }}>
-                  <Icon name="arrow-big-up" size={15} /> Caps Lock is on.
+            {/* The password stays mounted while it is closed so a password
+                manager can still fill it; `inert` keeps it out of the tab
+                order and away from screen readers until it is opened. */}
+            <div className="racco-signin-reveal" data-open={method === 'password' ? 'true' : 'false'}
+                 inert={method === 'password' ? undefined : ''}
+                 aria-hidden={method === 'password' ? undefined : true}>
+              <div className="racco-signin-reveal-inner">
+                {/* Caps Lock is the commonest cause of a password that "stopped
+                    working". The handlers sit on this wrapper: Input spreads its
+                    extra props after its own onBlur, so passing one in would
+                    replace the one that clears the focus ring. */}
+                <div ref={passwordRef}
+                     onKeyUp={(e) => setCapsLock(e.getModifierState?.('CapsLock') || false)}
+                     onBlur={() => setCapsLock(false)}>
+                  <FormField label="Password">
+                    <PasswordInput value={password}
+                                   onChange={(e) => {
+                                     setPassword(e.target.value);
+                                     // A filled field means a password manager chose for them.
+                                     if (e.target.value && method === null) setMethod('password');
+                                   }}
+                                   placeholder="••••••••" autoComplete="current-password"
+                                   aria-describedby={error ? 'racco-signin-error' : undefined} />
+                  </FormField>
+                  {capsLock && (
+                    <div role="status" style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 8, fontSize: 12.5, fontWeight: 600, color: 'var(--warning-700)' }}>
+                      <Icon name="arrow-big-up" size={15} /> Caps Lock is on.
+                    </div>
+                  )}
                 </div>
-              )}
+                <div className="racco-signin-row">
+                  <button type="button" className="racco-signin-link" aria-disabled={busy || undefined}
+                          onClick={() => sendCode(false, true)}>Forgot password?</button>
+                </div>
+              </div>
             </div>
-            <div className="racco-signin-row">
-              <button type="button" className="racco-signin-link" aria-disabled={busy || undefined}
-                      onClick={() => sendCode(false, true)}>Forgot password?</button>
-            </div>
-            <Button type="submit" variant="primary" size="lg" fullWidth
-                    style={{ height: 'clamp(44px, 5.8vh, 50px)' }}
-                    disabled={busy} iconRight={busy ? null : <Icon name="arrow-right" size={18} />}>
-              {busy ? 'Signing in…' : 'Sign in'}
-            </Button>
+            {method === null ? (
+              <div className="racco-signin-choices">
+                <Button type="submit" variant="primary" size="lg" fullWidth
+                        style={{ height: 'clamp(44px, 5.8vh, 50px)', minHeight: 44 }}
+                        disabled={busy} iconLeft={<Icon name="mail" size={18} />}>
+                  Email me a code
+                </Button>
+                <Button type="button" variant="secondary" size="lg" fullWidth disabled={busy}
+                        style={{ height: 'clamp(44px, 5.8vh, 50px)', minHeight: 44 }}
+                        iconLeft={<Icon name="lock" size={18} />}
+                        onClick={choosePassword}>
+                  Use password
+                </Button>
+              </div>
+            ) : (
+              <Button type="submit" variant="primary" size="lg" fullWidth
+                      style={{ height: 'clamp(44px, 5.8vh, 50px)' }}
+                      disabled={busy} iconRight={busy ? null : <Icon name="arrow-right" size={18} />}>
+                {busy ? 'Signing in…' : 'Sign in'}
+              </Button>
+            )}
           </form>
           {errorBox}
-          <div className="racco-signin-divider" aria-hidden="true">or</div>
-          <Button type="button" variant="secondary" size="lg" fullWidth disabled={busy}
-                  style={{ minHeight: 44 }}
-                  iconLeft={<Icon name="mail" size={18} />}
-                  onClick={() => sendCode(false, false)}>
-            Email me a code instead
-          </Button>
+          {method === 'password' && (
+            <>
+              <div className="racco-signin-divider" aria-hidden="true">or</div>
+              <Button type="button" variant="secondary" size="lg" fullWidth disabled={busy}
+                      style={{ minHeight: 44 }}
+                      iconLeft={<Icon name="mail" size={18} />}
+                      onClick={() => sendCode(false, false)}>
+                Email me a code instead
+              </Button>
+            </>
+          )}
         </div>
       )}
 

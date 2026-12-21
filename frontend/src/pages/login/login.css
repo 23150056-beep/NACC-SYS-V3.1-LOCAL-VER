@@ -6,6 +6,20 @@
 
 .racco-signin-row { display: flex; justify-content: flex-end; margin-top: -4px; }
 
+/* The password opens under the email once "Use password" is chosen. A grid row
+ * going from 0fr to 1fr animates the height without measuring it. */
+.racco-signin-reveal {
+  display: grid; grid-template-rows: 0fr; opacity: 0; min-width: 0;
+  margin-top: calc(-1 * clamp(9px, 1.6vh, 16px)); /* cancel the form's gap while shut */
+  transition: grid-template-rows 220ms ease, opacity 220ms ease, margin-top 220ms ease;
+}
+.racco-signin-reveal[data-open='true'] { grid-template-rows: 1fr; opacity: 1; margin-top: 0; }
+.racco-signin-reveal-inner { overflow: hidden; min-height: 0; min-width: 0; display: flex; flex-direction: column; gap: clamp(9px, 1.6vh, 16px); padding: 3px; margin: -3px; }
+@media (prefers-reduced-motion: reduce) { .racco-signin-reveal { transition: none; } }
+
+.racco-signin-choices { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; min-width: 0; }
+@media (max-width: 460px) { .racco-signin-choices { grid-template-columns: 1fr; } }
+
 .racco-signin-link {
   background: none; border: none; padding: 0 4px; cursor: pointer; min-height: 44px;
   display: inline-flex; align-items: center;
