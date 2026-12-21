@@ -370,7 +370,7 @@ class CaseReferralSerializer(_DraftSummaryForWritersOnly, serializers.ModelSeria
         # old, never by swapping the file underneath them. The typed details
         # follow the same rule: set when filed, never edited after.
         if self.instance is not None:
-            if attrs.get("file") is not None:
+            if "file" in attrs:
                 raise serializers.ValidationError(
                     {"file": "A filed referral's file cannot be replaced. Upload the new version as a new referral."})
             for field in self.TYPED:

@@ -587,6 +587,9 @@ class ConfirmSummaryView(AssistantBaseView):
         doc, refused = _document_to_summarise(request, self.kind, doc_id)
         if refused:
             return refused
+        if not doc.file and not doc.extracted_text:
+            return Response({"detail": "This referral has no file to summarise."},
+                            status=status.HTTP_400_BAD_REQUEST)
         text = request.data.get("text")
         if not isinstance(text, str) or not text.strip():
             return Response({"detail": "A confirmed summary cannot be empty."},

@@ -19,18 +19,20 @@ class Migration(migrations.Migration):
         migrations.AddField(
             model_name="casereferral",
             name="referrer_name",
-            field=models.CharField(blank=True, max_length=150),
+            field=models.CharField(blank=True, db_default="", default="", max_length=150),
         ),
         migrations.AddField(
             model_name="casereferral",
             name="referrer_office",
-            field=models.CharField(blank=True, max_length=150),
+            field=models.CharField(blank=True, db_default="", default="", max_length=150),
         ),
         migrations.AddField(
             model_name="casereferral",
             name="referrer_role",
             field=models.CharField(
                 blank=True,
+                db_default="",
+                default="",
                 choices=[
                     ("SW", "SW (Social Worker)"),
                     ("Psychologist", "Psychologist"),

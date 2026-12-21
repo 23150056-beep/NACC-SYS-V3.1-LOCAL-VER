@@ -337,7 +337,8 @@ export default function Report() {
       </div>
       {upload && (
         <UploadDrawer
-          kind={upload.kind} childOptions={children} initialChild={upload.child} replacing={upload.replacing || null}
+          kind={upload.kind} childOptions={children} initialChild={upload.child}
+          child={upload.replacing ? (children.find((c) => c.id === upload.replacing.child) || null) : null} replacing={upload.replacing || null}
           onClose={() => setUpload(null)} onUploaded={load}
         />
       )}

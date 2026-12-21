@@ -176,6 +176,12 @@ class FileReadersTest(TypedBase):
         run_job.assert_not_called()
         self.assertEqual(0, AssistantJob.objects.count())
 
+    def test_confirm_is_refused_on_a_typed_referral(self):
+        res = self.as_user(self.staff).post(
+            f"/api/assistant/confirm-case-referral-summary/{self.pk}/", {"text": "x"}, format="json")
+        self.assertEqual(400, res.status_code, res.data)
+        self.assertIsNone(CaseReferral.objects.get(pk=self.pk).ai_summary)
+
     def test_the_child_page_and_list_carry_it(self):
         res = self.as_user(self.staff).get(f"/api/reports/child/{self.child.pk}/")
         self.assertEqual(200, res.status_code)
@@ -284,3 +290,15 @@ class SeededTypedChildrenTest(TypedBase):
             children, uploaded_by=self.staff, typed_every=7))
         for c in typed:
             self.assertEqual("typed", CaseReferral.objects.get(child=c).kind)
+
+
+class UpdateKeepsTheEitherOrRuleTest(TypedBase):
+    def test_a_null_file_cannot_gut_a_filed_referral(self):
+        res = self.as_user(self.staff).post(URL, {
+            "child": self.child.pk,
+            "file": SimpleUploadedFile("r.pdf", b"%PDF-1.4 x")}, format="multipart")
+        self.assertEqual(201, res.status_code, res.data)
+        pk = res.data["id"]
+        res = self.as_user(self.staff).patch(f"{URL}{pk}/", {"file": None}, format="json")
+        self.assertEqual(400, res.status_code, res.data)
+        self.assertTrue(CaseReferral.objects.get(pk=pk).file)

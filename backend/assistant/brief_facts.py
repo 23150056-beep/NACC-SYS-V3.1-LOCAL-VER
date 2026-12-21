@@ -103,9 +103,10 @@ def _case_referral(request, child):
         return None
     # A typed referral has no file and so no summary; only a file's can be
     # confirmed.
-    confirmed = bool(latest.ai_summary_confirmed and latest.ai_summary)
+    is_typed = not latest.file and bool(latest.referrer_name)
+    confirmed = bool(not is_typed and latest.ai_summary_confirmed and latest.ai_summary)
     typed = None
-    if not latest.file and latest.referrer_name:
+    if is_typed:
         # "Referred by <name> (<role label>)": the referrer is a colleague or
         # a guardian named on the paperwork, not the child.
         typed = {"name": latest.referrer_name, "role": latest.referrer_role,

@@ -320,10 +320,10 @@ class CaseReferral(models.Model):
         (ROLE_SWO, "SWO (Social Welfare Officer)"),
         (ROLE_GUARDIAN, "Guardian"),
     ]
-    referrer_name = models.CharField(max_length=150, blank=True)
-    referrer_role = models.CharField(max_length=20, blank=True, choices=REFERRER_ROLE_CHOICES)
+    referrer_name = models.CharField(max_length=150, blank=True, default="", db_default="")
+    referrer_role = models.CharField(max_length=20, blank=True, default="", db_default="", choices=REFERRER_ROLE_CHOICES)
     referred_on = models.DateField(null=True, blank=True)
-    referrer_office = models.CharField(max_length=150, blank=True)
+    referrer_office = models.CharField(max_length=150, blank=True, default="", db_default="")
 
     class Meta:
         db_table = "tbl_case_referral"
