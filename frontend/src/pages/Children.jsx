@@ -11,6 +11,7 @@ import { useToast } from '../context/ToastContext';
 import { useConfirm, useNotice } from '../context/ConfirmContext';
 import { useLayout } from '../context/LayoutContext';
 import { ALL_CLOSURE_REASONS, unaskedAnswers } from '../config/caseData';
+import { referrerRoleLabel, typedAny, typedFromForm } from '../config/referral';
 import { KEEPS_RECORDS, OVERSEES_CASEWORK, worksRecord } from '../config/roles';
 import { loadAll } from '../utils/load';
 import { useChildren } from '../context/ChildrenContext';
@@ -384,7 +385,7 @@ export default function Children() {
       items.push({ id: 'book', label: 'Book a session', icon: 'calendar-plus', onSelect: () => navigate(`/schedule?book=1&child=${c.id}`) });
     }
     if (active && canManage) {
-      items.push({ id: 'referral', label: 'Upload a case referral', icon: 'upload', hint: c.has_case_referral ? undefined : 'Needed before a session can be booked', onSelect: () => navigate(`/reports?upload=1&child=${c.id}`) });
+      items.push({ id: 'referral', label: 'Add a case referral', icon: 'upload', hint: c.has_case_referral ? undefined : 'Needed before a session can be booked', onSelect: () => navigate(`/reports?upload=1&child=${c.id}`) });
     }
     if (active && mine) {
       items.push({ id: 'report', label: 'Upload a report', icon: 'upload', onSelect: () => navigate(`/reports?upload=1&child=${c.id}`) });
@@ -582,11 +583,11 @@ export default function Children() {
    * the server (brief_facts.next_steps, the same rules as the Dashboard); the
    * ISA gets none there, and a failed or slow answer (> 3 s) falls back to the
    * same short list worked out from what this save knows. */
-  const endNewRecord = async ({ saved, name, asking, assignee, referralFile, referralFailed, referralReason, preferred }) => {
+  const endNewRecord = async ({ saved, name, asking, assignee, referralGiven, referralFailed, referralReason, preferred }) => {
     const ref = caseRef(saved.id);
     const fallback = () => {
       const steps = [];
-      if (!referralFile || referralFailed) steps.push('Upload the case referral - no session can be booked without it.');
+      if (!referralGiven || referralFailed) steps.push('File the case referral (upload it or type who referred the child) - no session can be booked without it.');
       if (!asking) steps.push('Ask a psychologist to take the case.');
       if (!saved.social_worker) steps.push('Assign a social worker.');
       return steps;
@@ -627,7 +628,7 @@ export default function Children() {
           {saved.custodian_consent_text && <p style={para}>A confirmation text was sent to the custodian.</p>}
           {referralFailed && (
             <Alert tone="warning" icon={<Icon name="alert-triangle" size={18} />} style={{ marginTop: 10 }}>
-              The case referral file did not upload ({referralReason}). Open the record and upload it - no session can be booked without it.
+              The case referral was not saved ({referralReason}). Open the record and add it - no session can be booked without it.
             </Alert>
           )}
           {steps.length > 0 && (
@@ -744,7 +745,8 @@ export default function Children() {
         : [['Category', form.case_category], ['Case type', form.case_type],
            ['Date of birth or given date of birth', form.birth_date], ['Psychologist', asking ? `${assignee} (asked to accept)` : 'Unassigned'],
            ['Preferred first session', preferred],
-           ['Case referral', form.referralFile?.name]],
+           ['Case referral', form.referralFile?.name || (typedAny(typedFromForm(form))
+             ? `Referred by ${form.refer_name.trim()}${form.refer_role ? ` (${referrerRoleLabel(form.refer_role)})` : ''}` : null)]],
     });
     if (!ok) return false;
     setSaving(true);
@@ -770,6 +772,15 @@ export default function Children() {
     // because a CaseReferral needs a child id to belong to.
     const referralFile = form.referralFile || null;
     delete payload.referralFile;
+    // Typed details of who referred the child go the same way, to the referral
+    // endpoint once the child exists, and never with the child.
+    const typedReferral = typedFromForm(form);
+    const typedGiven = typedAny(typedReferral);
+    for (const k of ['refer_name', 'refer_role', 'refer_on', 'refer_office']) delete payload[k];
+    // Medical notes and Recommendation left the form on 21 Dec 2026. A record
+    // keeps what it holds, so they are never sent: omitted, never blanked.
+    delete payload.medical_notes; delete payload.recommendation;
+    const referralGiven = !!referralFile || typedGiven;
     if (!payload.psychologist) payload.psychologist = null;
     // The history choice goes with a request, so only where there is one to
     // make or to keep: never with the holder, and never with nobody.
@@ -817,16 +828,24 @@ export default function Children() {
          to remove. */
       let referralFailed = false;
       let referralReason = '';
-      if (referralFile && saved?.id) {
+      if (referralGiven && saved?.id) {
         const fd = new FormData();
         fd.append('child', saved.id);
-        fd.append('file', referralFile);
-        fd.append('description', 'Case referral');
+        if (referralFile) {
+          fd.append('file', referralFile);
+          fd.append('description', 'Case referral');
+        }
+        if (typedGiven) {
+          fd.append('referrer_name', typedReferral.name.trim());
+          fd.append('referrer_role', typedReferral.role);
+          if (typedReferral.on) fd.append('referred_on', typedReferral.on);
+          if (typedReferral.office.trim()) fd.append('referrer_office', typedReferral.office.trim());
+        }
         try {
           await api.post('/case-referrals/', fd);
         } catch (upErr) {
           referralFailed = true;
-          referralReason = firstError(upErr.response?.data, 'the upload failed');
+          referralReason = firstError(upErr.response?.data, 'it could not be filed');
         }
       }
 
@@ -838,15 +857,15 @@ export default function Children() {
         load();
         refreshActivity();
         await endNewRecord({
-          saved, name, asking, assignee, referralFile, referralFailed, referralReason,
+          saved, name, asking, assignee, referralGiven, referralFailed, referralReason,
           preferred: was.preferred_start || '',
         });
         return true;
       }
 
       if (referralFailed) {
-        toast.error('Record saved, but the case referral did not upload. '
-          + 'Open the record and try again — sessions cannot be booked without it.');
+        toast.error('Record saved, but the case referral was not saved. '
+          + 'Open the record and add it — sessions cannot be booked without it.');
       } else if (!asking && !clearing && !withdrawing) {
         toast.success('Record updated');
       }
@@ -867,7 +886,7 @@ export default function Children() {
             + `accept. Their answer comes to your notifications and shows on this record.${texted}`,
           details: [['Record', was.id ? 'Changes saved' : 'Added to Records'], ['Asked', assignee],
             ['Currently with', was.id ? (was.psychologist_name || 'Nobody yet') : null],
-            ['Case referral', referralFile ? (referralFailed ? 'Did not upload — add it from the record' : 'On file') : null]],
+            ['Case referral', referralGiven ? (referralFailed ? 'Not saved — add it from the record' : 'On file') : null]],
         });
       } else if (withdrawing) {
         await notice({
@@ -904,7 +923,7 @@ export default function Children() {
           setForm(null);
           load();
           refreshActivity();
-          toast.success(referralFile
+          toast.success(referralGiven
             ? 'Already saved. Open the record and check its case referral is on file.'
             : 'Already saved');
           // The server already holds this very submission, text included.

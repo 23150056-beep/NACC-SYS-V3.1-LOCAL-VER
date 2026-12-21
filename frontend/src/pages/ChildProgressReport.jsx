@@ -23,6 +23,8 @@ import BriefFacts from '../components/BriefFacts';
 import ReportCheckNote from '../components/ReportCheckNote';
 import ReportSeenBy from '../components/ReportSeenBy';
 import UploadDrawer from '../components/UploadDrawer';
+import CaseReferralList from '../components/CaseReferralList';
+import { referrerLine } from '../config/referral';
 import PsychReportPrint from '../components/PsychReportPrint';
 import ReportViewer from '../components/ReportViewer';
 import { useSingleFlight } from '../utils/singleFlight';
@@ -174,6 +176,15 @@ export default function ChildProgressReport() {
   // Filing a report or a referral from the record itself, rather than sending
   // the psychologist off to Results & Reports and leaving them there.
   const [upload, setUpload] = useState(null); // 'report' | 'case_referral'
+  const [replacingReferral, setReplacingReferral] = useState(null); // the referral being swapped out
+  const downloadReferral = async (f) => {
+    try {
+      const res = await api.get(`/case-referrals/${f.id}/download/`, { responseType: 'blob' });
+      const url = URL.createObjectURL(res.data);
+      const a = document.createElement('a'); a.href = url; a.download = f.original_filename || 'case-referral'; a.click();
+      URL.revokeObjectURL(url);
+    } catch { toast.error('Could not download the file.'); }
+  };
   const [viewing, setViewing] = useState(null); // the report being read on screen
   const isStaffOrAdmin = KEEPS_RECORDS.includes(user?.role_name);
   // The ISA's log of who had the assistant read this record; nobody else sees it.
@@ -311,6 +322,10 @@ export default function ChildProgressReport() {
       row(caseDate(child)[0], caseDate(child)[1]),
     ]],
   ].map(([h, rows]) => [h, [...rows.filter((r) => r.v), ...rows.filter((r) => !r.v)]]);
+  // Medical notes and Recommendation left the record form on 21 Dec 2026. What
+  // a record already holds stays readable here, and is never edited.
+  const oldFormRows = [row('Medical notes', child.medical_notes), row('Recommendation', child.recommendation)].filter((r) => r.v);
+  if (oldFormRows.length) detailGroups.push(['From the old form', oldFormRows]);
 
   /* The forms come from /opinionnaire-invites/templates/ (shared ones, the
    * child's psychologist's, and the viewer's own), so a social worker, who
@@ -834,12 +849,15 @@ export default function ChildProgressReport() {
           <span className="racco-cp-fmain">{hasReferral ? 'On file' : 'Not on file yet'}</span>
           {latestReferral && (
             <span className="racco-cp-fsub">
-              {[latestReferral.original_filename || latestReferral.filename, latestReferral.uploaded_by_name, shortDate(latestReferral.created_at)].filter(Boolean).join(' · ')}
+              {(latestReferral.kind === 'typed'
+                ? [`Referred by ${referrerLine(latestReferral)}`, latestReferral.referred_on ? shortDate(latestReferral.referred_on) : '', latestReferral.uploaded_by_name]
+                : [latestReferral.original_filename || latestReferral.filename, latestReferral.uploaded_by_name, shortDate(latestReferral.created_at)]
+              ).filter(Boolean).join(' · ')}
             </span>
           )}
           {child.referral_source && <span className="racco-cp-fsub">Referral Source: {child.referral_source}</span>}
           {!hasReferral && isStaffOrAdmin && child.status === 'active' && (
-            <Button variant="secondary" size="sm" onClick={() => setUpload('case_referral')}>Upload case referral</Button>
+            <Button variant="secondary" size="sm" onClick={() => setUpload('case_referral')}>Add case referral</Button>
           )}
           <Button variant="ghost" size="sm" onClick={() => setTab('casework')}>Open in Casework</Button>
         </div>
@@ -868,7 +886,7 @@ export default function ChildProgressReport() {
                     {rows.map((f) => (
                       <div key={f.k} className="racco-cp-row">
                         <span className="racco-cp-label">{f.k}</span>
-                        <span className={`racco-cp-value${f.v ? '' : ' racco-cp-empty'}`}>{f.v || '—'}</span>
+                        <span className={`racco-cp-value${f.v ? '' : ' racco-cp-empty'}`} style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{f.v || '—'}</span>
                       </div>
                     ))}
                   </div>
@@ -1263,7 +1281,7 @@ export default function ChildProgressReport() {
           <div style={{ padding: 18, fontSize: 13, color: 'var(--text-muted)' }}>
             <div style={{ display: 'flex', flexDirection: 'column', gap: 10, alignItems: 'flex-start' }}>
               <div>
-                No case referral uploaded yet &mdash; sessions cannot be booked for
+                No case referral on file yet &mdash; sessions cannot be booked for
                 {' '}{child.fullname} until one is on file.
               </div>
               {isStaffOrAdmin && (
@@ -1272,19 +1290,22 @@ export default function ChildProgressReport() {
                   onClick={() => setUpload('case_referral')}
                   iconLeft={<Icon name="upload" size={15} />}
                 >
-                  Upload case referral
+                  Add case referral
                 </Button>
               )}
             </div>
           </div>
         ) : (
-          <div style={{ padding: 16, display: 'flex', flexDirection: 'column', gap: 8 }}>
-            {data.case_referrals.map((f) => (
-              <div key={f.id} style={{ display: 'flex', alignItems: 'center', gap: '8px 12px', flexWrap: 'wrap', padding: '10px 14px', borderRadius: 'var(--radius-lg)', border: '1px solid var(--border)', background: 'var(--ink-50)' }}>
-                <Icon name="folder-heart" size={18} style={{ color: 'var(--amber-500)' }} />
-                <div style={{ flex: '1 1 220px', minWidth: 0 }}>
-                  <div style={{ fontWeight: 700, fontSize: 13.5, color: 'var(--text-strong)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{f.original_filename}</div>
-                  <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>{f.description || 'Case referral'} · {f.uploaded_by_name || '—'} · {(f.created_at || '').slice(0, 10)}</div>
+          <div style={{ padding: 16 }}>
+            {/* The current referral in full, older ones folded away (the list
+                every screen shares). A summary belongs to a FILE: a typed
+                referral has nothing to summarise. */}
+            <CaseReferralList
+              referrals={data.case_referrals}
+              onOpen={downloadReferral}
+              onReplace={isStaffOrAdmin && child.status === 'active' ? (row) => setReplacingReferral(row) : undefined}
+              renderExtra={(f) => (f.kind === 'typed' ? null : (
+                <>
                   {f.ai_summary && f.ai_summary_confirmed && (
                     <div style={{ marginTop: 6, padding: '8px 10px', borderRadius: 'var(--radius-md)', background: 'var(--blue-50)', border: '1px solid var(--blue-100)' }}>
                       <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 4 }}>
@@ -1297,23 +1318,18 @@ export default function ChildProgressReport() {
                     </div>
                   )}
                   {canSummariseReferral && summaryNote('case-referral', f)}
-                </div>
-                {canSummariseReferral && summaryControls('case-referral', f)}
-                {f.ai_summary && (
-                  <Badge tone={f.ai_summary_confirmed ? 'success' : 'amber'} size="sm">
-                    {f.ai_summary_confirmed ? 'Confirmed' : 'Draft (unconfirmed)'}
-                  </Badge>
-                )}
-                <Button variant="ghost" onClick={async () => {
-                  try {
-                    const res = await api.get(`/case-referrals/${f.id}/download/`, { responseType: 'blob' });
-                    const url = URL.createObjectURL(res.data);
-                    const a = document.createElement('a'); a.href = url; a.download = f.original_filename || 'case-referral'; a.click();
-                    URL.revokeObjectURL(url);
-                  } catch { toast.error('Could not download the file.'); }
-                }} iconLeft={<Icon name="download" size={15} />} className="racco-no-print">Download</Button>
-              </div>
-            ))}
+                  <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', marginTop: 6 }}>
+                    {canSummariseReferral && summaryControls('case-referral', f)}
+                    {f.ai_summary && (
+                      <Badge tone={f.ai_summary_confirmed ? 'success' : 'amber'} size="sm">
+                        {f.ai_summary_confirmed ? 'Confirmed' : 'Draft (unconfirmed)'}
+                      </Badge>
+                    )}
+                    <Button variant="ghost" size="sm" onClick={() => downloadReferral(f)} iconLeft={<Icon name="download" size={15} />} className="racco-no-print">Download</Button>
+                  </div>
+                </>
+              ))}
+            />
           </div>
         )}
       </Card>
@@ -1521,6 +1537,10 @@ export default function ChildProgressReport() {
         </Modal>
       )}
 
+      {replacingReferral && (
+        <UploadDrawer kind="case_referral" child={child} replacing={replacingReferral}
+          onClose={() => setReplacingReferral(null)} onUploaded={() => { setReplacingReferral(null); load(); }} />
+      )}
       {upload && (
         <UploadDrawer kind={upload} child={child} onClose={() => setUpload(null)} onUploaded={load} />
       )}

@@ -107,7 +107,7 @@ export default function Dashboard() {
   ] : [
     { label: 'Add record', icon: 'user-plus', to: '/children?openCreate=1', primary: true },
     { label: 'Book appointment', icon: 'calendar-plus', to: '/schedule?book=1' },
-    { label: 'Upload case referral', icon: 'upload', to: '/reports?upload=1' },
+    { label: 'Add case referral', icon: 'upload', to: '/reports?upload=1' },
   ];
 
   const today = agencyDateText(new Date(), {

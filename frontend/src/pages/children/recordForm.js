@@ -13,8 +13,12 @@ export const EMPTY = {
   place_of_birth_or_found: '', birth_status: '', legal_status: '', legal_status_date: '',
   health_condition: '', special_needs: '', alias: '',
   date_of_admission: '', date_of_placement_to_custodian: '', type_of_adoption: '',
-  referral_source: '', referral_reason: '', education_level: '', current_placement: '', medical_notes: '',
-  recommendation: '',
+  referral_source: '', referral_reason: '', education_level: '', current_placement: '',
+  // The case referral, typed instead of (or as well as) attached: filed after
+  // the record is saved, through the referral endpoint - never sent with the
+  // child (Children.jsx). medical_notes and recommendation left the form on
+  // 21 Dec 2026; a record keeps what it holds and the form never sends them.
+  refer_name: '', refer_role: '', refer_on: '', refer_office: '',
   // A wish for the first session, sent only with a request to a psychologist.
   // 'YYYY-MM-DDTHH:MM:00' in local wall-clock time, or ''.
   preferred_start: '', preferred_duration: 60,

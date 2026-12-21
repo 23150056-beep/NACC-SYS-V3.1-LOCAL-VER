@@ -7,7 +7,7 @@ import { PolishBar, usePolish } from '../../components/PolishWriting';
 import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
 import {
-  Alert, Avatar, Badge, Button, ConfirmDialog, Drawer, FormField, Icon, Select, roleLabel,
+  Alert, Avatar, Badge, Button, Drawer, FormField, Icon, Select, roleLabel,
 } from '../../ui';
 import { ADMISSION, CASE_TYPE_FIELDS, PLACEMENT, SPECIAL_NEEDS, dateFieldFor } from '../../config/caseData';
 import { PURPOSE_LABEL, fmtDay, fmtTime } from './shared';
@@ -18,6 +18,7 @@ import { paRecordWord } from '../../utils/preAssessment';
 import { worksRecord } from '../../config/roles';
 import UserAvatar from '../../components/UserAvatar';
 import UploadDrawer from '../../components/UploadDrawer';
+import CaseReferralList from '../../components/CaseReferralList';
 import './drawer.css';
 
 /* Text typed into the record's boxes, shown as typed: its line breaks kept,
@@ -60,18 +61,12 @@ export default function ChildDrawer({ child, upcoming = [], canEdit, canTerminat
      somebody open the file and check it, and replace it if it is the wrong
      one — which is the whole point of being able to see it. */
   const [referrals, setReferrals] = useState(null);
-  const [refBusy, setRefBusy] = useState(false);
-  const [replacing, setReplacing] = useState(null);   // the row being swapped out
-  // { row, file } - chosen, described, and not yet sent. The picker used to run
-  // straight into the upload-then-delete, so the only thing between a mis-click
-  // on Replace and a referral being swapped was the file dialog itself. Asking
-  // AFTER the file is chosen rather than before lets the question name both
-  // documents, which is the question somebody actually wants answered.
-  const [pendingReplace, setPendingReplace] = useState(null);
+  // The current referral being swapped out: UploadDrawer files the new one
+  // (a file or typed details) and removes this one only after that worked.
+  const [replacing, setReplacing] = useState(null);
   // The folded details; closed every time the window opens for a record.
   const [showAll, setShowAll] = useState(false);
   useEffect(() => { setShowAll(false); }, [child.id]);
-  const referralFileRef = useRef(null);
   const loadReferrals = useCallback(() => {
     api.get(`/case-referrals/?child=${child.id}`)
       .then((r) => setReferrals(r.data))
@@ -111,40 +106,6 @@ export default function ChildDrawer({ child, upcoming = [], canEdit, canTerminat
       setTimeout(() => URL.revokeObjectURL(url), 60000);
     } catch {
       toast.error('Could not open that file.');
-    }
-  };
-
-  /* Replace is upload-then-remove, in that order. If the upload fails the old
-     document is still there, which is the right way round: a child left with
-     no referral cannot be booked, so losing the old one to a failed upload
-     would be worse than keeping a wrong file a minute longer. */
-  const replaceReferral = async () => {
-    // Deliberately NOT cleared here: the dialog stays up, disabled, while the
-    // upload runs, so the confirm button cannot be pressed twice and the
-    // reader can see it is working. It closes on the way out, either way.
-    const { row: replacing, file } = pendingReplace;
-    setRefBusy(true);
-    try {
-      const fd = new FormData();
-      fd.append('child', child.id);
-      fd.append('file', file);
-      fd.append('description', 'Case referral');
-      await api.post('/case-referrals/', fd);
-      try {
-        await api.delete(`/case-referrals/${replacing.id}/`);
-      } catch {
-        toast.error('New file uploaded, but the old one could not be removed.');
-      }
-      toast.success('Case referral replaced');
-      setReplacing(null);
-      loadReferrals();
-    } catch (err) {
-      const detail = err.response?.data?.file || err.response?.data?.detail;
-      toast.error(Array.isArray(detail) ? detail[0]
-        : detail || 'Could not upload that file. PDF or Word only.');
-    } finally {
-      setRefBusy(false);
-      setPendingReplace(null);
     }
   };
 
@@ -200,7 +161,8 @@ export default function ChildDrawer({ child, upcoming = [], canEdit, canTerminat
   ].filter(([f]) => f === dated || child[f] || (!dated && f === ADMISSION))
     .map(([f, label]) => [label, child[f] || '—']);
   const showReopen = canReopen && child.status === 'inactive';
-  const hasRecommendationContent = !!child.recommendation;
+  // Left the form on 21 Dec 2026; a record keeps what it holds.
+  const oldForm = [['Medical notes', child.medical_notes], ['Recommendation', child.recommendation]].filter(([, v]) => v);
 
   /* Every field the window always had, now under four headings. Within a
      heading the rows with an answer come first and the empty ones ("—") last,
@@ -288,7 +250,7 @@ export default function ChildDrawer({ child, upcoming = [], canEdit, canTerminat
         // question that is half answered: it only withdraws the question, and
         // the next one closes the window. The replace question is its own
         // dialog and has its own way out.
-        dismissible={!pendingSlot && !pendingReplace}
+        dismissible={!pendingSlot && !replacing}
         onDismissBlocked={() => { if (pendingSlot && !bookingBusy) setPendingSlot(null); }}
         footer={footer}
       >
@@ -424,35 +386,10 @@ export default function ChildDrawer({ child, upcoming = [], canEdit, canTerminat
             <span className="racco-cd-fvalue">
               {hasReferral ? (
                 <>
-                  {/* One row per document, because duplicates happen - an
-                      upload that looked like it failed and was tried again
-                      leaves two, and you cannot tidy what you cannot see. */}
-                  {(referrals || []).map((row) => (
-                    <div key={row.id} style={{ display: 'flex', alignItems: 'center', gap: 9, padding: '10px 13px', borderRadius: 'var(--radius-lg)', background: 'var(--success-50, var(--ink-50))', border: '1px solid var(--border)', flexWrap: 'wrap' }}>
-                      <Icon name="check-circle" size={17} style={{ color: 'var(--success-600)', flex: 'none' }} />
-                      <button
-                        type="button"
-                        onClick={() => openReferral(row)}
-                        title="Open this file"
-                        className="racco-btn"
-                        style={{ all: 'unset', cursor: 'pointer', flex: 1, minWidth: 0, fontFamily: 'var(--font-sans)', fontSize: 14, fontWeight: 700, color: 'var(--text-link)', textDecoration: 'underline', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
-                      >
-                        {row.original_filename || 'Case referral'}
-                      </button>
-                      <span className="racco-cd-small" style={{ whiteSpace: 'nowrap' }}>
-                        {row.uploaded_by_name || '—'} · {(row.created_at || '').slice(0, 10)}
-                      </span>
-                      {canEdit && (
-                        <Button
-                          variant="ghost" size="sm" disabled={refBusy}
-                          onClick={() => { setReplacing(row); referralFileRef.current?.click(); }}
-                          iconLeft={<Icon name="refresh-cw" size={14} />}
-                        >
-                          Replace
-                        </Button>
-                      )}
-                    </div>
-                  ))}
+                  {/* The current referral in full, older ones folded away: the
+                      shared list every screen uses. */}
+                  <CaseReferralList referrals={referrals || []} onOpen={openReferral}
+                    onReplace={canEdit ? (row) => setReplacing(row) : undefined} />
                   {referrals === null && (
                     <span className="racco-cd-small">On file. Loading the document…</span>
                   )}
@@ -460,7 +397,7 @@ export default function ChildDrawer({ child, upcoming = [], canEdit, canTerminat
               ) : (
                 <div style={{ display: 'flex', alignItems: 'center', gap: 9, padding: '10px 13px', borderRadius: 'var(--radius-lg)', background: 'var(--amber-50, var(--ink-50))', border: '1px solid var(--amber-300, var(--border))', flexWrap: 'wrap' }}>
                   <Icon name="alert-triangle" size={17} style={{ color: 'var(--amber-600, var(--text-muted))', flex: 'none' }} />
-                  <span style={{ fontSize: 14, fontWeight: 700, color: 'var(--text-strong)' }}>Not uploaded</span>
+                  <span style={{ fontSize: 14, fontWeight: 700, color: 'var(--text-strong)' }}>Not on file</span>
                   <span className="racco-cd-small" style={{ flex: 1, minWidth: 0 }}>
                     No sessions can be booked until it is.
                   </span>
@@ -470,7 +407,7 @@ export default function ChildDrawer({ child, upcoming = [], canEdit, canTerminat
                       onClick={() => navigate(`/reports?upload=1&child=${child.id}`)}
                       iconLeft={<Icon name="upload" size={14} />}
                     >
-                      Upload
+                      Add
                     </Button>
                   )}
                 </div>
@@ -482,15 +419,6 @@ export default function ChildDrawer({ child, upcoming = [], canEdit, canTerminat
               )}
             </span>
           </div>
-          <input
-            ref={referralFileRef} type="file" accept=".pdf,.doc,.docx" style={{ display: 'none' }}
-            onChange={(e) => {
-              const f = e.target.files?.[0];
-              e.target.value = '';
-              if (f && replacing) setPendingReplace({ row: replacing, file: f });
-            }}
-          />
-
           <div className="racco-cd-fact">
             <span className="racco-cd-flabel">Social worker</span>
             <span className="racco-cd-fvalue">
@@ -523,7 +451,7 @@ export default function ChildDrawer({ child, upcoming = [], canEdit, canTerminat
                 line says what is in the way. */}
             <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
               {!hasReferral && (
-                <p className="racco-cd-small" style={{ margin: 0 }}><strong>Upload the case referral first.</strong> No session can be booked until it is on file.</p>
+                <p className="racco-cd-small" style={{ margin: 0 }}><strong>File the case referral first</strong> (upload it or type who referred the child). No session can be booked until it is on file.</p>
               )}
               {!hasPsychologist && asking && (
                 <p className="racco-cd-small" style={{ margin: 0 }}>Waiting on {asking.psychologist_name} to accept. Times show here once they do.
@@ -609,22 +537,24 @@ export default function ChildDrawer({ child, upcoming = [], canEdit, canTerminat
                   </div>
                 </div>
               )}
-              {hasRecommendationContent && (
-                <div>
-                  <div className="racco-cd-h" style={{ marginBottom: 4 }}>Recommendation</div>
-                  <p style={TYPED_TEXT}>{child.recommendation}</p>
-                </div>
-              )}
               {child.referral_reason && (
                 <div>
                   <div className="racco-cd-h" style={{ marginBottom: 6 }}>Referral reason</div>
                   <p style={TYPED_TEXT}>{child.referral_reason}</p>
                 </div>
               )}
-              {child.medical_notes && (
-                <div>
-                  <div className="racco-cd-h" style={{ marginBottom: 6 }}>Medical notes</div>
-                  <p style={TYPED_TEXT}>{child.medical_notes}</p>
+              {oldForm.length > 0 && (
+                <div className="racco-cd-group" role="group" aria-label="From the old form">
+                  <div className="racco-cd-h">From the old form</div>
+                  <span className="racco-cd-hint" style={{ marginTop: 0, marginBottom: 8 }}>
+                    These two boxes are no longer on the record form. What was written is kept here, read only.
+                  </span>
+                  {oldForm.map(([k, v]) => (
+                    <div key={k} style={{ marginBottom: 10 }}>
+                      <div className="racco-cd-h" style={{ marginBottom: 4 }}>{k}</div>
+                      <p style={TYPED_TEXT}>{v}</p>
+                    </div>
+                  ))}
                 </div>
               )}
             </div>
@@ -632,36 +562,9 @@ export default function ChildDrawer({ child, upcoming = [], canEdit, canTerminat
         </div>
       </Drawer>
 
-      {pendingReplace && (
-        <ConfirmDialog
-          onClose={() => { setPendingReplace(null); setReplacing(null); }}
-          onConfirm={replaceReferral}
-          busy={refBusy}
-          tone="danger"
-          icon={<Icon name="refresh-cw" size={19} />}
-          title="Replace the case referral?"
-          confirmLabel="Replace it" cancelLabel="Keep the current one"
-        >
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-            <div style={{ padding: '10px 12px', borderRadius: 'var(--radius-md)', background: 'var(--ink-50)', border: '1px solid var(--border)' }}>
-              <div className="racco-eyebrow" style={{ fontSize: 10, marginBottom: 3 }}>Removed</div>
-              <div style={{ fontSize: 13, color: 'var(--text-strong)', wordBreak: 'break-all' }}>
-                {pendingReplace.row.original_filename || 'Case referral'}
-              </div>
-            </div>
-            <div style={{ padding: '10px 12px', borderRadius: 'var(--radius-md)', background: 'var(--blue-50)', border: '1px solid var(--blue-200)' }}>
-              <div className="racco-eyebrow" style={{ fontSize: 10, marginBottom: 3 }}>Uploaded in its place</div>
-              <div style={{ fontSize: 13, color: 'var(--text-strong)', wordBreak: 'break-all' }}>{pendingReplace.file.name}</div>
-            </div>
-          </div>
-          {/* The order is deliberate and worth saying: nothing is removed
-              until the new file is safely up, because a child with no
-              referral on file cannot be booked at all. */}
-          <Alert tone="info" icon={<Icon name="info" size={18} />}>
-            The new file uploads first. The old one is only removed once that
-            has worked.
-          </Alert>
-        </ConfirmDialog>
+      {replacing && (
+        <UploadDrawer kind="case_referral" child={child} replacing={replacing}
+          onClose={() => setReplacing(null)} onUploaded={() => { setReplacing(null); loadReferrals(); }} />
       )}
     </>
   );

@@ -1466,6 +1466,11 @@ none of the real ones has been seen.
   Casework), both through `components/UploadDrawer.jsx`. The check before
   filing lives in that component, so it cannot be on one screen and missing
   from the other - keep it that way rather than copying the form.
+  **A case referral has two modes** (21 Dec 2026): `UploadDrawer kind="case_referral"`
+  opens with "Upload the file" / "Type the details" (a `Segmented` choice), so every door
+  (record window, child page, Results & Reports `?upload=1`, header search) gets both
+  from the one component; `replacing` swaps a referral out. Report mode is unchanged.
+
 - **A record stays with the child it was filed for** - the owner's decision,
   24 Sep 2026. An update that changes `child` is refused for everyone,
   administrators included (`_ChildScopedClinicalViewSet.perform_update`, all
@@ -1570,6 +1575,23 @@ middle name, a date found, and every question that applies made mandatory.
   Notes and Recommendation left the form; their columns and API fields stay, the form
   never sends them (an edit cannot wipe an old value), and a record that holds them
   shows them read-only under "From the old form".
+  **The screens** (21 Dec 2026): step 3 holds the attach button (moved from
+  Assignment) and "Or type who referred the child" (`TypedReferralFields`, state
+  `refer_name/_role/_on/_office`, kept in the draft, never sent with the child):
+  once any is typed, name and role are in `needed`, so Save is held like any other
+  blank; the date is checked against today and the birth date. `Children.jsx save()`
+  files the referral after the child exists (multipart: file and/or typed) and the
+  end dialog says "The case referral was not saved" when either fails. On an edit
+  step 3 lists the existing referrals (`CaseReferralList`) and a new one filed there
+  is added, not swapped. `medical_notes` and `recommendation` are deleted from the
+  payload; the record window and the child's page show them in a "From the old form"
+  group under "Show all details", and the printed report still prints them.
+  **`components/CaseReferralList.jsx` is the one list** (record window, child page
+  Casework, Results & Reports, edit step 3): the newest referral in full (a file link,
+  or a card "Maria Santos · SW (Social Worker) · MSWDO Agoo · Referred Dec 21, 2026"),
+  older ones under a closed "Earlier referrals (N)" with no Replace. Replace opens
+  `UploadDrawer` with `replacing=<row>`: the new one is filed (file or typed), then
+  the old one deleted. `config/referral.js` holds roles, labels and the typed checks.
 - **The rules live in `children/intake.py`**, the browser's copy in
   `config/caseData.js`, and `children/tests/test_intake.py` pins the two
   together. Change one and not the other and that test fails, which is the

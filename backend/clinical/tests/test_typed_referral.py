@@ -61,6 +61,11 @@ class CreateTest(TypedBase):
         self.assertEqual(("", None), (row.extracted_text, row.ai_summary))
         self.assertEqual(self.staff, row.uploaded_by)
 
+    def test_the_drawer_sends_a_null_date_and_an_empty_office(self):
+        res = self.typed(referred_on=None, referrer_office="")
+        self.assertEqual(201, res.status_code, res.data)
+        self.assertIsNone(res.data["referred_on"])
+
     def test_the_officer_and_the_isa_may(self):
         self.assertEqual(201, self.typed(self.officer).status_code)
         self.assertEqual(201, self.typed(self.admin).status_code)

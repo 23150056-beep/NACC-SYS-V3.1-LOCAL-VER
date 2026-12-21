@@ -14,6 +14,9 @@ import {
 import { agencyToday, clock, shortDate, timeAgo } from '../../utils/time';
 import { writtenAddress } from '../../utils/child';
 import { PolishBar, usePolish } from '../../components/PolishWriting';
+import CaseReferralList from '../../components/CaseReferralList';
+import TypedReferralFields from '../../components/TypedReferralFields';
+import { TYPED_KEYS, typedAny, typedFromForm, typedProblems } from '../../config/referral';
 import CustodianFields from './CustodianFields';
 import PsychologistPicker from './PsychologistPicker';
 import PreferredSession from './PreferredSession';
@@ -44,7 +47,7 @@ const localIsoDay = (d) => [d.getFullYear(), String(d.getMonth() + 1).padStart(2
 /* "Present Environment" was "Address" until 29 Sep 2026 (owner): where the
  * child lives now AND with whom - the address, the custodian and their
  * contact number - so the step that asks for all three is named for both. */
-const FORM_STEPS = ['Child\u2019s Profile', 'Present Environment', 'Recommendation', 'Assignment'];
+const FORM_STEPS = ['Child\u2019s Profile', 'Present Environment', 'Case Referral', 'Assignment'];
 
 /* Where each field lives, and what the "still needed" line calls it. */
 const FIELD_INFO = {
@@ -64,7 +67,8 @@ const FIELD_INFO = {
   psgc_barangay: [2, 'barangay'], psgc_municipality: [2, 'municipality'], psgc_province: [2, 'province'],
   referral_source: [3, 'referral source'], referral_reason: [3, 'referral reason'],
   education_level: [1, 'educational placement'],
-  medical_notes: [3, 'medical notes'], recommendation: [3, 'recommendation'],
+  refer_name: [3, 'full name of who referred the child'], refer_role: [3, 'role of who referred the child'],
+  refer_on: [3, 'date of the referral'], refer_office: [3, 'office or agency'],
   psychologist: [4, 'psychologist'],
   social_worker: [4, 'social worker'],
 };
@@ -92,6 +96,7 @@ const SHOWS_ERROR = [
   'health_condition', 'special_needs', 'current_placement', 'alias',
   'type_of_adoption', ADMISSION, PLACEMENT, 'custodian_name', 'custodian_contact',
   'house_number', 'street', 'province', 'municipality', 'barangay', 'landmark', 'referral_source',
+  'refer_name', 'refer_role', 'refer_on', 'refer_office',
 ];
 
 /* A refusal is about the answers it was given. Once the field - or an answer
@@ -158,17 +163,13 @@ export default function ChildForm({ form, setForm, draftKey, psychologists, soci
      because the draft lands after an await, by which time `form` has moved on. */
   const setField = (key) => (text) => setForm((f) => ({ ...f, [key]: text }));
   const polishReason = usePolish(form.referral_reason, setField('referral_reason'));
-  const polishMedical = usePolish(form.medical_notes, setField('medical_notes'));
-  const polishRecommendation = usePolish(form.recommendation, setField('recommendation'));
   /* Told the outcome only once the record is really saved: `onSubmit` resolves
      false on every failed or cancelled save, so a refused save keeps the draft
      and "Revert to my text" where they were. */
   const submit = async (e) => {
-    const saved = { reason: form.referral_reason, medical: form.medical_notes, recommendation: form.recommendation };
+    const saved = { reason: form.referral_reason };
     if (!(await onSubmit(e))) return;
     polishReason.settle(saved.reason);
-    polishMedical.settle(saved.medical);
-    polishRecommendation.settle(saved.recommendation);
   };
   // Reopening the form for a different record starts at the beginning again.
   useEffect(() => { setStep(1); }, [form.id]);
@@ -186,6 +187,16 @@ export default function ChildForm({ form, setForm, draftKey, psychologists, soci
   }, [step]);
   useEffect(() => { setLeft(new Set()); prevStep.current = 1; }, [form.id]);
   const referralInput = useRef(null);
+  // The referrals an existing record already has, shown on step 3 of an edit.
+  const [existingReferrals, setExistingReferrals] = useState([]);
+  useEffect(() => {
+    if (!form.id || isPsych) { setExistingReferrals([]); return undefined; }
+    let live = true;
+    api.get(`/case-referrals/?child=${form.id}`)
+      .then((r) => { if (live) setExistingReferrals(r.data); })
+      .catch(() => { if (live) setExistingReferrals([]); });
+    return () => { live = false; };
+  }, [form.id, isPsych]);
   const [needOpen, setNeedOpen] = useState(false);
   const [focusReq, setFocusReq] = useState(null);
   /* The draft on this computer (new records only): when it was last written,
@@ -439,7 +450,14 @@ export default function ChildForm({ form, setForm, draftKey, psychologists, soci
   const missingFields = requiredFields(form.case_type, form.type_of_adoption, form.health_condition)
     .filter((f) => !String(form[f] ?? '').trim())
     .filter((f) => !(isEdit && NAME_FIELDS.includes(f)));
-  const needed = missingFields.filter(refusedIfBlank);
+  /* The case referral typed instead of attached (21 Dec 2026): once any detail
+   * is typed, the name and the role are both needed - the server's rule
+   * (CaseReferralSerializer.validate). Part of `needed`, so Save is held by the
+   * same list that holds it for every other answer. */
+  const typedNow = typedFromForm(form);
+  const typedIssues = typedProblems(typedNow, { todayIso, birthDate: form.birth_date });
+  const referralNeeded = [typedIssues.name && 'refer_name', typedIssues.role && 'refer_role'].filter(Boolean);
+  const needed = [...missingFields.filter(refusedIfBlank), ...referralNeeded];
   const oldBlanks = missingFields.filter((f) => !refusedIfBlank(f));
 
   /* The server's checks on the dates and the pairing (ChildSerializer
@@ -488,6 +506,8 @@ export default function ChildForm({ form, setForm, draftKey, psychologists, soci
     && CASE_CATEGORY_OPTIONS[form.case_type] && !CASE_CATEGORY_OPTIONS[form.case_type].includes(form.case_category)) {
     problems.case_category = `${form.case_category} is not a category for ${form.case_type} cases.`;
   }
+
+  if (typedIssues.on) problems.refer_on = typedIssues.on;
 
   // The server's refusal, while the answers it refused are still the ones here.
   const serverMessage = (name) => {
@@ -955,8 +975,10 @@ export default function ChildForm({ form, setForm, draftKey, psychologists, soci
 
           {step === 3 && (
           <section>
-            <div className="racco-eyebrow" style={{ fontSize: 10, marginBottom: 4 }}>Recommendation</div>
-            <div style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)', marginBottom: 10 }}>Details beyond the agency&apos;s intake interview.</div>
+            <div className="racco-eyebrow" style={{ fontSize: 10, marginBottom: 4 }}>Case Referral</div>
+            <div style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)', marginBottom: 10 }}>
+              Who referred the child, and why. Either the referral file or the details typed below is enough for sessions to be booked.
+            </div>
             <div className="racco-case-grid">
               {/* A pick since 24 Sep 2026. */}
               <F name="referral_source" label={optional('Referral Source')} error={shown('referral_source')}
@@ -966,20 +988,85 @@ export default function ChildForm({ form, setForm, draftKey, psychologists, soci
                   {withRetired(REFERRAL_SOURCES, form.referral_source, form._record?.referral_source).map((v) => <option key={v} value={v}>{optionLabel(REFERRAL_SOURCES, v)}</option>)}
                 </Select>
               </F>
+
+              {/* The referral itself. It belongs on the form because no session
+                  can be booked without one: left off, the record saves fine and
+                  then refuses every booking, with the only way to fix it on a
+                  different screen. Filed after the record is created, because a
+                  referral belongs to a child and there is no id until then. */}
+              {!isPsych && (
+                <div style={{ gridColumn: '1 / -1', display: 'flex', flexDirection: 'column', gap: 14 }}>
+                  <div style={{ fontFamily: 'var(--font-sans)', fontWeight: 700, fontSize: 'var(--text-sm)', color: 'var(--text-strong)' }}>
+                    Case referral
+                  </div>
+                  {isEdit && existingReferrals.length > 0 && (
+                    <div>
+                      <CaseReferralList referrals={existingReferrals} compact />
+                      <p style={{ margin: '6px 0 0', fontSize: 12.5, color: 'var(--text-muted)' }}>
+                        Replace a file or a typed referral from the child&apos;s record. Filing one here adds a newer referral; this one then moves under Earlier referrals.
+                      </p>
+                    </div>
+                  )}
+                  <F
+                    label={optional('Upload the file')}
+                    /* The visible control is the button; the file input is
+                       hidden and opened by it. */
+                    htmlFor="case-referral-button"
+                    hint={isEdit ? undefined : 'Needed before any session can be booked, unless you type the details below. You can also add it later.'}
+                  >
+                    <div id="case-referral-row" className="racco-attach-row">
+                      {/* The form holds the chosen file, and this row reads it
+                          from there, so it is still here when the step is left
+                          and reopened (each step unmounts). */}
+                      <input
+                        id="case-referral-file" ref={referralInput} type="file" hidden
+                        /* Exactly what CaseReferralSerializer.validate_file
+                           accepts. Offering a .png in the picker and then
+                           refusing it on the server is the screen lying. */
+                        accept=".pdf,.doc,.docx"
+                        onChange={(e) => {
+                          const file = e.target.files?.[0] || null;
+                          // Emptied so choosing the same file again is a change.
+                          e.target.value = '';
+                          if (file) setForm({ ...form, referralFile: file });
+                        }}
+                      />
+                      {form.referralFile ? (
+                        <span className="racco-attached">
+                          <Icon name="file-text" size={16} />
+                          <span className="racco-attached-name" title={form.referralFile.name}>{form.referralFile.name}</span>
+                          <Button type="button" variant="ghost" size="sm" aria-label={`Remove ${form.referralFile.name}`}
+                            onClick={() => setForm({ ...form, referralFile: null })}>Remove</Button>
+                        </span>
+                      ) : (
+                        <Button id="case-referral-button" type="button" variant="secondary"
+                          onClick={() => referralInput.current?.click()} iconLeft={<Icon name="paperclip" size={15} />}>
+                          Attach the case referral (PDF or Word)
+                        </Button>
+                      )}
+                    </div>
+                  </F>
+                  <div>
+                    <div style={{ fontFamily: 'var(--font-sans)', fontWeight: 700, fontSize: 'var(--text-sm)', color: 'var(--text-strong)', marginBottom: 2 }}>
+                      Or type who referred the child <span style={{ fontWeight: 500, color: 'var(--text-muted)', fontSize: 12 }}>(optional)</span>
+                    </div>
+                    <div style={{ fontSize: 12.5, color: 'var(--text-muted)', marginBottom: 8 }}>
+                      Full name and role are both needed once any detail is typed. This counts as the case referral on file.
+                    </div>
+                    <TypedReferralFields values={typedNow} prefix="rf-" requiredNow={typedAny(typedNow)}
+                      min={form.birth_date || undefined} max={todayIso}
+                      errors={{ name: shown('refer_name'), role: shown('refer_role'), on: shown('refer_on'), office: shown('refer_office') }}
+                      onChange={(k, v) => setForm((f) => ({ ...f, [TYPED_KEYS[k]]: v }))} />
+                  </div>
+                </div>
+              )}
+
               {/* Each of these holds two children (the box and its polish bar), so
                   FormField cannot inject the id into the box: the textarea gets
                   its own and the label points at it, or the label detaches. */}
               <F label={optional('Referral Reason')} htmlFor="child-referral-reason" style={{ gridColumn: '1 / -1' }}>
                 <textarea id="child-referral-reason" value={form.referral_reason || ''} onChange={(e) => setForm({ ...form, referral_reason: e.target.value })} rows={3} style={textarea} />
                 <PolishBar polisher={polishReason} value={form.referral_reason} />
-              </F>
-              <F label={optional('Medical Notes')} htmlFor="child-medical-notes" style={{ gridColumn: '1 / -1' }}>
-                <textarea id="child-medical-notes" value={form.medical_notes || ''} onChange={(e) => setForm({ ...form, medical_notes: e.target.value })} rows={3} style={textarea} />
-                <PolishBar polisher={polishMedical} value={form.medical_notes} />
-              </F>
-              <F label={optional('Recommendation')} htmlFor="child-recommendation" hint="Follow-ups, referrals, and notes outside the intake timeline." style={{ gridColumn: '1 / -1' }}>
-                <textarea id="child-recommendation" value={form.recommendation || ''} onChange={(e) => setForm({ ...form, recommendation: e.target.value })} rows={3} style={textarea} />
-                <PolishBar polisher={polishRecommendation} value={form.recommendation} />
               </F>
             </div>
           </section>
@@ -988,59 +1075,6 @@ export default function ChildForm({ form, setForm, draftKey, psychologists, soci
           {step === 4 && (
           <section>
             <div className="racco-eyebrow" style={{ fontSize: 10, marginBottom: 10 }}>Assignment</div>
-
-            {/* The referral belongs on this step because this is the step where
-                somebody hands the child to a psychologist, and no session can
-                be booked without it. Without the field here the record saves
-                fine and then refuses every booking, with the only way to fix it
-                on a different screen — a dead end somebody has to be told about
-                rather than shown. Uploaded after the record is created, because
-                a referral belongs to a child and there is no id until then. */}
-            {!isPsych && (
-              <F
-                label="Case referral"
-                /* The visible control is the button; the file input is
-                   hidden and opened by it. */
-                htmlFor="case-referral-button"
-                style={{ marginBottom: 24 }}
-                hint={form.id
-                  ? 'Already on file? Add or replace it from the child’s record.'
-                  : 'Needed before any session can be booked. You can also add it later.'}
-              >
-                <div id="case-referral-row" className="racco-attach-row">
-                  {/* The form holds the chosen file, and this row reads it
-                      from there, so it is still here when the step is left
-                      and reopened (each step unmounts). The browser's own box
-                      said "No file chosen" after exactly that. */}
-                  <input
-                    id="case-referral-file" ref={referralInput} type="file" hidden
-                    /* Exactly what CaseReferralSerializer.validate_file
-                       accepts. Offering a .png in the picker and then
-                       refusing it on the server is the screen lying. */
-                    accept=".pdf,.doc,.docx"
-                    onChange={(e) => {
-                      const file = e.target.files?.[0] || null;
-                      // Emptied so choosing the same file again is a change.
-                      e.target.value = '';
-                      if (file) setForm({ ...form, referralFile: file });
-                    }}
-                  />
-                  {form.referralFile ? (
-                    <span className="racco-attached">
-                      <Icon name="file-text" size={16} />
-                      <span className="racco-attached-name" title={form.referralFile.name}>{form.referralFile.name}</span>
-                      <Button type="button" variant="ghost" size="sm" aria-label={`Remove ${form.referralFile.name}`}
-                        onClick={() => setForm({ ...form, referralFile: null })}>Remove</Button>
-                    </span>
-                  ) : (
-                    <Button id="case-referral-button" type="button" variant="secondary"
-                      onClick={() => referralInput.current?.click()} iconLeft={<Icon name="paperclip" size={15} />}>
-                      Attach the case referral (PDF or Word)
-                    </Button>
-                  )}
-                </div>
-              </F>
-            )}
 
             {isPsych ? (
               <F label="Assigned Psychologist" hint="Reassignment is done by admin/staff.">

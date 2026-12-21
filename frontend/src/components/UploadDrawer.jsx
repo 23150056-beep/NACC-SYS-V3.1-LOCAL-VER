@@ -6,7 +6,11 @@ import { REPORT_TYPES } from '../config/caseData';
 import PdfFrame from './PdfFrame';
 import ReportText from './ReportText';
 import { pdfObjectUrl } from '../utils/pdf';
-import { Alert, Button, Drawer, FileUpload, FormField, Icon, Input, Select } from '../ui';
+import TypedReferralFields from './TypedReferralFields';
+import { typedProblems, referrerLine } from '../config/referral';
+import { agencyToday, shortDate } from '../utils/time';
+import { firstError } from '../utils/errors';
+import { Alert, Button, Drawer, FileUpload, FormField, Icon, Input, Segmented, Select } from '../ui';
 
 /**
  * Filing a psychological report or a case referral. One form, used by the
@@ -15,8 +19,13 @@ import { Alert, Button, Drawer, FileUpload, FormField, Icon, Input, Select } fro
  *
  * `child` fixes the child (the record page already knows whose it is);
  * otherwise `childOptions` fills a picker, starting on `initialChild` if given.
+ *
+ * A case referral is a file OR the typed details of who referred the child
+ * (a choice at the top, 21 Dec 2026): every door that files one gets both
+ * from here. `replacing` is the referral row being swapped out: the new one is
+ * filed first and the old one deleted only after that worked.
  */
-export default function UploadDrawer({ kind, child = null, childOptions = [], initialChild = '', onClose, onUploaded }) {
+export default function UploadDrawer({ kind, child = null, childOptions = [], initialChild = '', replacing = null, onClose, onUploaded }) {
   const toast = useToast();
   const confirm = useConfirm();
   const referral = kind === 'case_referral';
@@ -25,6 +34,9 @@ export default function UploadDrawer({ kind, child = null, childOptions = [], in
     report_type: 'progress', coverage: '', fileObj: null, check: null,
   });
   const [busy, setBusy] = useState(null); // 'uploading'
+  const [mode, setMode] = useState('file'); // referral only: 'file' | 'typed'
+  const [typed, setTyped] = useState({ name: '', role: '', on: '', office: '' });
+  const [typedErrors, setTypedErrors] = useState({});
   const [error, setError] = useState('');
   const [opened, setOpened] = useState(false); // "I opened this file and it is the right one"
   const [warned, setWarned] = useState(false); // the findings were shown; the next press files it
@@ -69,11 +81,75 @@ export default function UploadDrawer({ kind, child = null, childOptions = [], in
   const tickText = cannotPreview && !isPdf
     ? `I checked this file outside NACC SYS and it is the right ${referral ? 'referral' : 'report'} for ${childName}.`
     : `I opened this file and it is the right ${referral ? 'referral' : 'report'} for ${childName}.`;
-  const blocked = !form.child || !fileObj || checking || !opened;
+  const typedMode = referral && mode === 'typed';
+  const childRow = child || childOptions.find((c) => String(c.id) === String(form.child)) || null;
+  const todayIso = agencyToday();
+  const typedIssues = typedProblems(typed, { todayIso, birthDate: childRow?.birth_date });
+  const blocked = typedMode
+    ? !form.child || !typed.name.trim() || !typed.role || !!typedIssues.on
+    : !form.child || !fileObj || checking || !opened;
+  const replaceNote = replacing
+    ? ` The current referral (${replacing.kind === 'typed' ? referrerLine(replacing) : replacing.original_filename || 'a file'}) is removed only after this one is filed.`
+    : '';
+
+  // The refusal of a request, under the box it is about where there is one.
+  const refused = (err, fallback) => {
+    const data = err.response?.data;
+    const map = { referrer_name: 'name', referrer_role: 'role', referred_on: 'on', referrer_office: 'office' };
+    const per = {};
+    if (data && typeof data === 'object') {
+      for (const [k, v] of Object.entries(data)) {
+        if (map[k]) per[map[k]] = Array.isArray(v) ? String(v[0]) : String(v);
+      }
+    }
+    setTypedErrors(per);
+    setError(Object.keys(per).length ? '' : firstError(data, fallback));
+  };
+
+  const finish = async (made) => {
+    if (replacing) {
+      try {
+        await api.delete(`/case-referrals/${replacing.id}/`);
+        toast.success('Case referral replaced');
+      } catch {
+        toast.error('The new referral is filed, but the old one could not be removed.');
+      }
+    } else {
+      toast.success(made);
+    }
+    onUploaded?.();
+    onClose();
+  };
+
+  const submitTyped = async () => {
+    setTypedErrors({});
+    if (!form.child) { setError('Choose a child.'); return; }
+    if (Object.keys(typedIssues).length) { setTypedErrors(typedIssues); return; }
+    const ok = await confirm({
+      description: `This files the case referral on ${childName}'s record, from the details you typed.${replaceNote} `
+        + 'Once filed it stays with that child.',
+      confirmLabel: replacing ? 'Yes, replace the referral' : 'Yes, file the referral',
+      details: [['Child', childName], ['Referred by', typed.name.trim()], ['Role', referrerLine({ referrer_role: typed.role })],
+        ['Office or agency', typed.office.trim() || null], ['Date of referral', typed.on ? shortDate(typed.on) : null]],
+    });
+    if (!ok) return;
+    setBusy('uploading');
+    try {
+      await api.post('/case-referrals/', {
+        child: form.child, referrer_name: typed.name.trim(), referrer_role: typed.role,
+        referred_on: typed.on || null, referrer_office: typed.office.trim(),
+      });
+      await finish('Case referral filed');
+    } catch (err) {
+      setBusy(null);
+      refused(err, 'The case referral was not saved.');
+    }
+  };
 
   const submit = async (e) => {
     e.preventDefault();
     setError('');
+    if (typedMode) { await submitTyped(); return; }
     if (!form.child || !fileObj) { setError('Choose a child and a file.'); return; }
     if (!opened) { setShowHint(true); return; }
     if (checking) return;
@@ -85,8 +161,8 @@ export default function UploadDrawer({ kind, child = null, childOptions = [], in
     // filing it under the wrong child cannot be undone by an edit.
     const ok = await confirm({
       description: `This files the ${referral ? 'case referral' : 'report'} on ${childName}'s record. `
-        + 'Once filed it stays with that child — a file put on the wrong child is filed again on the right one.',
-      confirmLabel: referral ? 'Yes, upload the referral' : 'Yes, file the report',
+        + `${referral ? replaceNote : ''} Once filed it stays with that child — a file put on the wrong child is filed again on the right one.`,
+      confirmLabel: referral ? (replacing ? 'Yes, replace the referral' : 'Yes, upload the referral') : 'Yes, file the report',
       details: [['Child', childName], ['File', fileObj.name],
         ['Report type', referral ? null : REPORT_TYPES.find((t) => t.v === form.report_type)?.label]],
     });
@@ -104,26 +180,30 @@ export default function UploadDrawer({ kind, child = null, childOptions = [], in
     try {
       await api.post(referral ? '/case-referrals/' : '/report-files/',
         fd, { headers: { 'Content-Type': 'multipart/form-data' } });
-      toast.success(referral ? 'Case referral uploaded' : 'Report uploaded');
-      onUploaded?.();
-      onClose();
+      if (referral) {
+        await finish('Case referral uploaded');
+      } else {
+        toast.success('Report uploaded');
+        onUploaded?.();
+        onClose();
+      }
     } catch (err) {
       setBusy(null);
-      setError(JSON.stringify(err.response?.data || 'Upload failed'));
+      setError(firstError(err.response?.data, 'Upload failed'));
     }
   };
 
   return (
     <Drawer
       as="form" onSubmit={submit} noValidate
-      title={referral ? 'Upload Case Referral' : 'Upload Psychological Report'}
+      title={referral ? (replacing ? 'Replace Case Referral' : 'Add Case Referral') : 'Upload Psychological Report'}
       subtitle={child ? child.fullname : null}
       // A request in flight is not abandoned by a stray click on the backdrop.
       dismissible={!busy}
       onClose={onClose}
       footer={
         <>
-          {fileObj && !opened && (
+          {!typedMode && fileObj && !opened && (
             <p id="upload-tick-hint" role={showHint ? 'alert' : undefined}
                style={{ margin: '0 0 8px', fontSize: 12.5, color: showHint ? 'var(--danger-700)' : 'var(--text-muted)' }}>
               Tick the box above to confirm you opened this file and it is the right one.
@@ -131,10 +211,10 @@ export default function UploadDrawer({ kind, child = null, childOptions = [], in
           )}
           <Button type="submit" variant="primary" fullWidth
                   disabled={busy === 'uploading'} aria-disabled={blocked || undefined}
-                  aria-describedby={fileObj && !opened ? 'upload-tick-hint' : undefined}
-                  iconLeft={<Icon name="file-up" size={16} />}>
-            {busy === 'uploading' ? 'Uploading…' : checking ? 'Opening the file…'
-              : warned && findings.length ? 'Upload anyway' : 'Upload'}
+                  aria-describedby={!typedMode && fileObj && !opened ? 'upload-tick-hint' : undefined}
+                  iconLeft={<Icon name={typedMode ? 'check' : 'file-up'} size={16} />}>
+            {busy === 'uploading' ? (typedMode ? 'Saving…' : 'Uploading…') : typedMode ? 'File the referral'
+              : checking ? 'Opening the file…' : warned && findings.length ? 'Upload anyway' : 'Upload'}
           </Button>
         </>
       }
@@ -148,6 +228,23 @@ export default function UploadDrawer({ kind, child = null, childOptions = [], in
           </Select>
         </FormField>
       )}
+      {referral && (
+        <div style={{ marginBottom: 12 }}>
+          <Segmented label="How to file the referral" value={mode} onChange={(m) => { setMode(m); setError(''); }}
+                     options={[{ value: 'file', label: 'Upload the file' }, { value: 'typed', label: 'Type the details' }]} />
+        </div>
+      )}
+      {typedMode && (
+        <>
+          <p style={{ margin: '0 0 12px', fontSize: 13, color: 'var(--text-muted)' }}>
+            No file to hand? Type who referred the child. This counts as the case referral on file, so sessions can be booked.
+          </p>
+          <TypedReferralFields values={typed} errors={typedErrors} prefix="ud-"
+            max={todayIso} min={childRow?.birth_date || undefined}
+            onChange={(k, v) => { setTyped((t) => ({ ...t, [k]: v })); setTypedErrors((e) => ({ ...e, [k]: undefined })); }} />
+        </>
+      )}
+      {!typedMode && (<>
       <FormField label={referral ? 'Case referral file (PDF / Word)' : 'Report file (PDF / Word)'} required
                  hint={referral ? "The child's official case referral document." : 'Your own report, in your own format.'}>
         <FileUpload file={form.fileObj} accept=".pdf,.doc,.docx"
@@ -204,6 +301,7 @@ export default function UploadDrawer({ kind, child = null, childOptions = [], in
         <Input value={form.coverage} onChange={(e) => setForm({ ...form, coverage: e.target.value })}
                placeholder={referral ? 'e.g. Intake case referral' : 'e.g. Sessions 1-3, Jan-Mar 2026'} />
       </FormField>
+      </>)}
     </Drawer>
   );
 }

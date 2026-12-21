@@ -67,7 +67,7 @@ function actionsFor(role) {
   ] : [
     { key: 'a-add', label: 'Add a record', icon: 'user-plus', to: '/children?openCreate=1', keywords: 'new child intake create register' },
     { key: 'a-book', label: 'Book an appointment', icon: 'calendar-plus', to: '/schedule?book=1', keywords: 'session schedule new' },
-    { key: 'a-upload', label: 'Upload a case referral', icon: 'upload', to: '/reports?upload=1', keywords: 'file document attach' },
+    { key: 'a-upload', label: 'Add a case referral', icon: 'upload', to: '/reports?upload=1', keywords: 'file document attach' },
   ];
   // The assistant is one more thing to DO from here, not a place: choosing it
   // opens the panel (go() below), it does not navigate.
@@ -252,7 +252,7 @@ export default function GlobalSearch({ open, onOpenChange }) {
     }
     if (active && keepsRecords) {
       items.push({
-        key: 'x-referral', label: 'Upload a case referral', icon: 'upload', to: `/reports?upload=1&child=${c.id}`,
+        key: 'x-referral', label: 'Add a case referral', icon: 'upload', to: `/reports?upload=1&child=${c.id}`,
         meta: c.has_case_referral ? null : 'Needed before a session can be booked',
       });
     }

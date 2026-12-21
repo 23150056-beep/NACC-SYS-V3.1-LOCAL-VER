@@ -16,6 +16,7 @@ import { KEEPS_RECORDS } from '../config/roles';
 import ReportCheckNote from '../components/ReportCheckNote';
 import ReportSeenBy from '../components/ReportSeenBy';
 import UploadDrawer from '../components/UploadDrawer';
+import CaseReferralList from '../components/CaseReferralList';
 import { hasCheckNote } from '../utils/reportCheck';
 import { loadAll } from '../utils/load';
 import './report.css';
@@ -119,6 +120,16 @@ export default function Report() {
     .filter(matches)
     .sort(newestFirst), [caseReferrals, matches]);
 
+  // Referrals per child, newest first within each (the list is newest first).
+  const referralsByChild = useMemo(() => {
+    const map = new Map();
+    for (const f of visibleCaseReferrals) {
+      if (!map.has(f.child)) map.set(f.child, { child: f.child, child_name: f.child_name, rows: [] });
+      map.get(f.child).rows.push(f);
+    }
+    return [...map.values()];
+  }, [visibleCaseReferrals]);
+
   const grouped = useMemo(() => {
     const map = new Map();
     for (const e of visibleEntries) {
@@ -192,7 +203,7 @@ export default function Report() {
         {tab === 'results' && <Button variant="secondary" onClick={exportCsv} iconLeft={<Icon name="download" size={17} />}>Export CSV</Button>}
         <Button variant="secondary" onClick={() => window.print()} iconLeft={<Icon name="printer" size={17} />}>Print</Button>
         {isPsych && <Button variant="primary" onClick={() => openReportUpload()} iconLeft={<Icon name="upload" size={18} />}>Upload report</Button>}
-        {isStaffOrAdmin && <Button variant="primary" onClick={() => openReferralUpload()} iconLeft={<Icon name="folder-heart" size={18} />}>Upload case referral</Button>}
+        {isStaffOrAdmin && <Button variant="primary" onClick={() => openReferralUpload()} iconLeft={<Icon name="folder-heart" size={18} />}>Add case referral</Button>}
       </PageHeader>
 
       <KindTiles active={tab} onChange={setTab} counts={counts} />
@@ -289,39 +300,36 @@ export default function Report() {
           ))
         ) : (
           visibleCaseReferrals.length === 0 ? (
-            emptyFor('folder-heart', 'No case referrals yet', 'Social workers upload the official case referral at intake.')
+            emptyFor('folder-heart', 'No case referrals yet', 'Social workers file the case referral at intake: the file, or who referred the child.')
           ) : (
             <>
-              {visibleCaseReferrals.map((f) => (
-                <div key={f.id} className="racco-rep-row">
-                  <div className="racco-rep-line">
-                    <Avatar name={f.child_name} size={40} />
+              {/* One block per child: the current referral in full, older ones
+                  folded (the list every screen shares). */}
+              {referralsByChild.map((g) => (
+                <div key={g.child} className="racco-rep-row">
+                  <div className="racco-rep-line" style={{ marginBottom: 8 }}>
+                    <Avatar name={g.child_name} size={40} />
                     <span style={{ flex: 1, minWidth: 160 }}>
-                      <span className="racco-rep-name" style={{ display: 'block' }}>{f.child_name} <span className="racco-rep-sub">· {caseRef(f.child)}</span></span>
-                      <span className="racco-rep-title" style={{ display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{f.original_filename}</span>
-                      <span className="racco-rep-sub" style={{ display: 'block' }}>
-                        {f.description || 'No description given'} · by {f.uploaded_by_name || '—'} · {shortDate(f.created_at)}
-                      </span>
+                      <span className="racco-rep-name" style={{ display: 'block' }}>{g.child_name} <span className="racco-rep-sub">· {caseRef(g.child)}</span></span>
                     </span>
-                    {fileButton('download', 'Download', `Download ${f.original_filename}`, () => downloadCaseReferral(f))}
                   </div>
-                  {f.ai_summary && (
-                    <div style={{ marginTop: 8, marginLeft: phone ? 0 : 54, padding: '10px 12px', borderRadius: 'var(--radius-sm)', background: 'var(--blue-50)', border: '1px solid var(--blue-100)' }}>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 4 }}>
-                        <Icon name="sparkles" size={12} style={{ color: 'var(--blue-600)' }} />
-                        <span style={{ fontSize: 'var(--text-3xs)', fontWeight: 800, letterSpacing: '0.05em', textTransform: 'uppercase', color: 'var(--blue-700)' }}>
-                          AI summary {f.ai_summary_confirmed ? '· confirmed' : '· draft (unconfirmed)'}
-                        </span>
-                      </div>
-                      <p style={{ fontSize: 14, color: 'var(--text-body)', margin: 0, lineHeight: 1.5, whiteSpace: 'pre-wrap' }}>{f.ai_summary}</p>
-                    </div>
-                  )}
+                  <div style={{ marginLeft: phone ? 0 : 54 }}>
+                    <CaseReferralList referrals={g.rows} onOpen={downloadCaseReferral}
+                      onReplace={isStaffOrAdmin ? (row) => setUpload({ kind: 'case_referral', child: String(row.child), replacing: row }) : undefined}
+                      renderExtra={(f) => (f.ai_summary ? (
+                        <div style={{ marginTop: 8, padding: '10px 12px', borderRadius: 'var(--radius-sm)', background: 'var(--blue-50)', border: '1px solid var(--blue-100)' }}>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 4 }}>
+                            <Icon name="sparkles" size={12} style={{ color: 'var(--blue-600)' }} />
+                            <span style={{ fontSize: 'var(--text-3xs)', fontWeight: 800, letterSpacing: '0.05em', textTransform: 'uppercase', color: 'var(--blue-700)' }}>
+                              AI summary {f.ai_summary_confirmed ? '· confirmed' : '· draft (unconfirmed)'}
+                            </span>
+                          </div>
+                          <p style={{ fontSize: 14, color: 'var(--text-body)', margin: 0, lineHeight: 1.5, whiteSpace: 'pre-wrap' }}>{f.ai_summary}</p>
+                        </div>
+                      ) : null)} />
+                  </div>
                 </div>
               ))}
-              <Note icon="send">
-                A referral records that a case left this office for someone else&rsquo;s desk. The child&rsquo;s
-                record stays active here until the receiving office confirms, so nobody falls between two agencies.
-              </Note>
             </>
           )
         )}
@@ -329,7 +337,7 @@ export default function Report() {
       </div>
       {upload && (
         <UploadDrawer
-          kind={upload.kind} childOptions={children} initialChild={upload.child}
+          kind={upload.kind} childOptions={children} initialChild={upload.child} replacing={upload.replacing || null}
           onClose={() => setUpload(null)} onUploaded={load}
         />
       )}
