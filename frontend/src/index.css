@@ -1108,6 +1108,11 @@ input::-ms-clear {
 .rbc-time-content > * + * > * { border-color: var(--divider-row); }
 .rbc-current-time-indicator { background: var(--red-500); }
 
+/* Contrast fixes. The library's stylesheet arrives with the lazy calendar
+   chunk, after this one, so these start with `html` to outrank it. */
+html .rbc-toolbar button.rbc-active { color: var(--text-strong); }
+html .rbc-off-range { color: var(--text-muted); }
+
 /* A tab panel on a screen that is also a document.
  *
  * The child's progress report is printed and filed, and splitting it into tabs

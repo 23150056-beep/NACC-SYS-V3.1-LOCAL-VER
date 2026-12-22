@@ -93,7 +93,7 @@ export default function TodayTab({
         <Button variant="ghost" size="sm" onClick={onBackToToday} iconLeft={<Icon name="arrow-left" size={15} />}>Back to today</Button>
       )}
       <div>
-        <h3 className="racco-panel-h">{heading}</h3>
+        <h2 className="racco-panel-h">{heading}</h2>
         <div className="racco-panel-sub">
           {isToday ? `${weekdayDate(iso)} · ` : ''}{items.length} {items.length === 1 ? 'session' : 'sessions'}
         </div>

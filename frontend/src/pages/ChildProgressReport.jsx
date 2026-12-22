@@ -727,7 +727,7 @@ export default function ChildProgressReport() {
         <div className="racco-cp-head">
           <Avatar name={child.fullname} size={62} style={{ alignSelf: 'flex-start' }} />
           <div style={{ flex: 1, minWidth: 200 }}>
-            <h2 className="racco-cp-name">{child.fullname}</h2>
+            <h1 className="racco-cp-name">{child.fullname}</h1>
             <div className="racco-cp-sub">
               <span className="racco-mono">{caseRef(child.id)}</span>{subLine ? ` · ${subLine}` : ''}
             </div>
@@ -814,7 +814,7 @@ export default function ChildProgressReport() {
         <section className="racco-cp-next racco-no-print" aria-labelledby="cp-next-h">
           <Icon name="info" size={20} style={{ color: 'var(--blue-600)', flex: 'none' }} />
           <div style={{ flex: 1, minWidth: 180 }}>
-            <h3 id="cp-next-h" className="racco-cp-next-h">What to do next</h3>
+            <h2 id="cp-next-h" className="racco-cp-next-h">What to do next</h2>
             <div className="racco-cp-next-text">{nextStep.text}</div>
           </div>
           {nextStep.link && <Button variant="primary" size="sm" onClick={() => navigate(nextStep.link)}>Go there</Button>}
@@ -882,7 +882,7 @@ export default function ChildProgressReport() {
               <div id="cp-details">
                 {detailGroups.map(([h, rows], gi) => (
                   <div key={h} role="group" aria-labelledby={`cp-g${gi}`} style={{ marginTop: 10 }}>
-                    <h4 id={`cp-g${gi}`} className="racco-cp-h">{h}</h4>
+                    <h3 id={`cp-g${gi}`} className="racco-cp-h">{h}</h3>
                     {rows.map((f) => (
                       <div key={f.k} className="racco-cp-row">
                         <span className="racco-cp-label">{f.k}</span>
@@ -1003,7 +1003,7 @@ export default function ChildProgressReport() {
         {data.pre_assessments.length === 0 ? (
           <div style={{ padding: 18, fontSize: 14, color: 'var(--text-muted)' }}>No pre-assessments yet.</div>
         ) : (
-          <div className="racco-scroll" style={{ overflowX: 'auto' }}>
+          <div className="racco-scroll" tabIndex={0} role="region" aria-label="Pre-assessment log" style={{ overflowX: 'auto' }}>
             <table style={{ width: '100%', minWidth: 640, borderCollapse: 'collapse' }}>
               <thead><tr style={{ background: 'var(--ink-50)', borderBottom: '1px solid var(--border)' }}>
                 {['Date', 'Status', 'Consent', 'Interview', 'Instrument Titles', 'Psychologist'].map((h) => (

@@ -134,9 +134,9 @@ export default function Dashboard() {
       {/* Greeting + the things you came here to do. */}
       <div style={{ ...cardStyle, padding: '12px 14px', display: 'flex', flexDirection: 'column', gap: 11 }}>
         <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}>
-          <h2 style={{ fontFamily: 'var(--font-sans)', fontWeight: 800, fontSize: 16, lineHeight: 1.2, letterSpacing: '-0.01em', color: 'var(--text-strong)' }}>
+          <h1 style={{ fontFamily: 'var(--font-sans)', fontWeight: 800, fontSize: 16, lineHeight: 1.2, letterSpacing: '-0.01em', color: 'var(--text-strong)' }}>
             {greeting()}, {firstName}
-          </h2>
+          </h1>
           <span style={{ fontWeight: 600, fontSize: 12, color: 'var(--text-muted)' }}>{today}</span>
         </div>
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
@@ -190,7 +190,7 @@ export default function Dashboard() {
       {isStaff ? <CensusCard wide /> : (
       <div style={{ ...cardStyle, border: '1px solid var(--blue-200)' }}>
         <div style={{ background: 'var(--blue-50)' }}>
-          <CardHead icon="hourglass" tone="warning" title="Pre-assessments waiting on someone" meta={`${paCounts.notFinished} open`} />
+          <CardHead level={2} icon="hourglass" tone="warning" title="Pre-assessments waiting on someone" meta={`${paCounts.notFinished} open`} />
         </div>
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 1, background: 'var(--divider)' }}>
           {[
@@ -219,7 +219,7 @@ export default function Dashboard() {
       {isStaff && <TodayCard wide />}
       {!isPsych && !isStaff && perPsych.length > 0 && (
         <div style={cardStyle}>
-          <CardHead title="Clinical team this range" meta="completed pre-assessments" />
+          <CardHead level={2} title="Clinical team this range" meta="completed pre-assessments" />
           <div style={{ padding: '12px 14px', display: 'flex', flexDirection: 'column', gap: 10 }}>
             {perPsych.map((p) => (
               <div key={p.name} style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
@@ -310,7 +310,7 @@ export default function Dashboard() {
         <div style={{ padding: '12px 14px 0', display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}>
           <div>
             <div className="racco-eyebrow" style={{ fontSize: 'var(--text-3xs)', marginBottom: 3 }}>Census</div>
-            <h3 style={{ fontFamily: 'var(--font-sans)', fontWeight: 800, fontSize: 16, lineHeight: 1.2, letterSpacing: '-0.01em', color: 'var(--text-strong)' }}>Intake vs. termination</h3>
+            <h2 style={{ fontFamily: 'var(--font-sans)', fontWeight: 800, fontSize: 16, lineHeight: 1.2, letterSpacing: '-0.01em', color: 'var(--text-strong)' }}>Intake vs. termination</h2>
           </div>
           <Segmented options={RANGES} value={range} onChange={setRange} label="Census range" />
         </div>

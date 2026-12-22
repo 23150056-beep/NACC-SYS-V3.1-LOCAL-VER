@@ -130,10 +130,10 @@ export default function MyProfile() {
           <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between',
                         gap: 12, flexWrap: 'wrap' }}>
             <div style={{ minWidth: 0 }}>
-              <div style={{ fontFamily: 'var(--font-display)', fontWeight: 800, fontSize: 22,
-                            lineHeight: 1.15, color: 'var(--text-strong)', overflowWrap: 'anywhere' }}>
+              <h1 style={{ fontFamily: 'var(--font-display)', fontWeight: 800, fontSize: 22,
+                           lineHeight: 1.15, color: 'var(--text-strong)', overflowWrap: 'anywhere' }}>
                 {user?.fullname || user?.username}
-              </div>
+              </h1>
               <div className="racco-mono" style={{ fontSize: 12.5, color: 'var(--text-muted)',
                                                    marginTop: 3, overflowWrap: 'anywhere' }}>
                 {user?.email}

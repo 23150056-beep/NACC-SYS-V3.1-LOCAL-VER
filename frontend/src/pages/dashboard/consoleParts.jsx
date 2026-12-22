@@ -28,11 +28,13 @@ export const cardStyle = {
   borderRadius: 'var(--radius-card)', boxShadow: 'var(--shadow-card)', overflow: 'hidden',
 };
 
-export function CardHead({ icon, tone, title, meta, children }) {
+// level 3 sits under DeskHeader's h2; a card outside a desk passes 2.
+export function CardHead({ icon, tone, title, meta, children, level = 3 }) {
+  const Heading = `h${level}`;
   return (
     <div style={{ padding: '12px 14px', display: 'flex', alignItems: 'center', gap: 10, borderBottom: '1px solid var(--divider)' }}>
       {icon && <IconChip icon={icon} tone={tone} />}
-      <h3 style={{ flex: 1, fontFamily: 'var(--font-sans)', fontWeight: 800, fontSize: 15, letterSpacing: '-0.01em', color: 'var(--text-strong)' }}>{title}</h3>
+      <Heading style={{ flex: 1, fontFamily: 'var(--font-sans)', fontWeight: 800, fontSize: 15, letterSpacing: '-0.01em', color: 'var(--text-strong)' }}>{title}</Heading>
       {meta && <span style={{ fontWeight: 600, fontSize: 12, color: 'var(--text-muted)' }}>{meta}</span>}
       {children}
     </div>

@@ -184,9 +184,9 @@ export default function AssignmentRequests({ onChanged }) {
           <div style={{ padding: '11px 14px', display: 'flex', alignItems: 'center', gap: 10, background: 'var(--amber-50)', borderBottom: '1px solid var(--divider)' }}>
             <IconChip icon="user-plus" tone="warning" />
             <span style={{ flex: 1, minWidth: 0 }}>
-              <h3 id="assignment-requests-title" style={{ fontFamily: 'var(--font-sans)', fontWeight: 800, fontSize: 14.5, color: 'var(--text-strong)', margin: 0 }}>
+              <h2 id="assignment-requests-title" style={{ fontFamily: 'var(--font-sans)', fontWeight: 800, fontSize: 14.5, color: 'var(--text-strong)', margin: 0 }}>
                 Waiting for your answer{requests.length > 0 ? ` (${requests.length})` : ''}
-              </h3>
+              </h2>
               <span style={{ display: 'block', fontSize: 12, color: 'var(--text-muted)' }}>
                 A child joins your records only once you accept. Declining asks you why, for the social worker.
               </span>

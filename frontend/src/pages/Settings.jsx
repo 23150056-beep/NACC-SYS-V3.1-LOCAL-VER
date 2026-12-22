@@ -407,7 +407,7 @@ export default function Settings() {
 
         {metrics && (
           <Card eyebrow="Assistant" title={`Usage — last ${metrics.window_days} days`} padding="16px">
-            <div style={{ overflowX: 'auto' }}>
+            <div tabIndex={0} role="region" aria-label="Assistant usage" style={{ overflowX: 'auto' }}>
               <table style={{ width: '100%', borderCollapse: 'collapse' }}>
                 <thead>
                   <tr style={THEAD_ROW}>
@@ -460,7 +460,7 @@ export default function Settings() {
                   answers with nothing, or someone marks not helpful will collect here.
                 </p>
               ) : (
-                <div style={{ overflowX: 'auto' }}>
+                <div tabIndex={0} role="region" aria-label="Unanswered questions" style={{ overflowX: 'auto' }}>
                   <table style={{ width: '100%', borderCollapse: 'collapse' }}>
                     <thead>
                       <tr style={THEAD_ROW}>

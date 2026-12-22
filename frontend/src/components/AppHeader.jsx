@@ -16,6 +16,7 @@ import { screenIdFor, screensFor, tabIsActive, topTabsFor } from '../config/nav'
 import { ACTION_META, eventDestination, eventText } from '../utils/activity';
 import UserAvatar from './UserAvatar';
 import { timeAgo } from '../utils/time';
+import { initialsOf } from '../utils/child';
 import GlobalSearch from './GlobalSearch';
 import './header-phone.css';
 
@@ -53,7 +54,14 @@ function Popover({ open, onClose, width, children, label }) {
   useEffect(() => {
     if (!open) return undefined;
     const onDoc = (e) => { if (ref.current && !ref.current.contains(e.target)) onClose(); };
-    const onKey = (e) => { if (e.key === 'Escape') onClose(); };
+    const onKey = (e) => {
+      if (e.key !== 'Escape') return;
+      // Back to the trigger (the first button here), unless the focus has
+      // already gone somewhere else on the page.
+      const at = document.activeElement;
+      if (at === document.body || ref.current?.contains(at)) ref.current?.querySelector('button')?.focus();
+      onClose();
+    };
     document.addEventListener('mousedown', onDoc);
     document.addEventListener('keydown', onKey);
     return () => { document.removeEventListener('mousedown', onDoc); document.removeEventListener('keydown', onKey); };
@@ -64,7 +72,7 @@ function Popover({ open, onClose, width, children, label }) {
       {children[0]}
       {open && (
         <div
-          role="menu"
+          role="group"
           aria-label={label}
           style={{
             // On a phone the menu hangs from the bar's foot at the screen's own
@@ -183,7 +191,7 @@ function AssistantDoor({ showButton, onOpen }) {
 function MenuRow({ icon, label, sub, tone = 'neutral', onClick }) {
   return (
     <button
-      type="button" role="menuitem" onClick={onClick}
+      type="button" onClick={onClick}
       style={{
         width: '100%', display: 'flex', alignItems: 'center', gap: 11, padding: '8px 9px',
         borderRadius: 'var(--radius-sm)', border: 'none', background: 'transparent',
@@ -261,6 +269,7 @@ export default function AppHeader() {
   const [moreOpen, setMoreOpen] = useState(false);
   const [notifTab, setNotifTab] = useState('all');
   const [logoutOpen, setLogoutOpen] = useState(false);
+  const accountRef = useRef(null);
 
   // Self-service password change — every role, not just administrators.
   const [pwOpen, setPwOpen] = useState(false);
@@ -333,6 +342,15 @@ export default function AppHeader() {
   const badgeFor = (id) => (id === 'records' ? pendingAssignments : 0);
   const overflowWaiting = overflow.reduce((n, s) => n + badgeFor(s.id), 0);
   const roleDot = (ROLE_META[role] || ROLE_META.Staff).color;
+  const roleShort = ROLE_META[role]?.short || roleLabel(role);
+  // The account button's accessible name starts with the text it shows. A
+  // nameless account's first name is its email address, which is left out.
+  const accountText = [
+    !user?.photo_version && (initialsOf(user?.fullname || user?.username || user?.email || 'User') || '?').toUpperCase(),
+    layout.identityOn && !firstName.includes('@') && firstName,
+    layout.identityOn && roleShort,
+  ].filter(Boolean).join(' ');
+  const accountLabel = accountText ? `${accountText}, your account` : 'Your account';
 
   return (
     <header
@@ -471,7 +489,7 @@ export default function AppHeader() {
                   const meta = ACTION_META[n.action] || ACTION_META.created;
                   return (
                     <button
-                      key={n.id ?? i} type="button" role="menuitem"
+                      key={n.id ?? i} type="button"
                       onClick={() => { setNotifOpen(false); navigate(eventDestination(n, role)); }}
                       style={{ width: '100%', textAlign: 'left', display: 'flex', gap: 11, padding: '11px 16px', borderBottom: i < shownEvents.length - 1 ? '1px solid var(--divider-row)' : 'none', border: 'none', background: 'transparent', cursor: 'pointer', fontFamily: 'var(--font-sans)' }}
                       onMouseEnter={(e) => { e.currentTarget.style.background = 'var(--blue-50)'; }}
@@ -489,7 +507,7 @@ export default function AppHeader() {
                 })}
               </div>
               <button
-                type="button" role="menuitem" className="racco-btn"
+                type="button" className="racco-btn"
                 onClick={() => { setNotifOpen(false); navigate('/activity'); }}
                 style={{ width: '100%', padding: '9px 13px', textAlign: 'center', background: 'var(--ink-25)', border: 'none', borderTop: '1px solid var(--divider)', cursor: 'pointer', fontFamily: 'var(--font-sans)', fontWeight: 700, fontSize: 12, color: 'var(--blue-600)' }}
               >
@@ -532,8 +550,8 @@ export default function AppHeader() {
 
         <Popover open={menuOpen} onClose={() => setMenuOpen(false)} width={290} label="Your account">
           <button
-            type="button" onClick={() => openOnly(menuOpen ? null : 'menu')}
-            aria-label="Your account" aria-expanded={menuOpen}
+            ref={accountRef} type="button" onClick={() => openOnly(menuOpen ? null : 'menu')}
+            aria-label={accountLabel} aria-expanded={menuOpen}
             style={{
               display: 'flex', alignItems: 'center', gap: 9, height: 38, padding: '0 10px 0 4px',
               border: 'none', borderRadius: 'var(--radius-pill)', background: 'var(--chrome-fill)',
@@ -545,9 +563,11 @@ export default function AppHeader() {
             <UserAvatar user={user} size={30} fallbackStyle={AMBER_CHIP} />
             {layout.identityOn && (
               <>
+                {' '}
                 <span style={{ lineHeight: 1.1, textAlign: 'left' }}>
                   <span style={{ display: 'block', fontFamily: 'var(--font-sans)', fontWeight: 700, fontSize: 12.5, color: 'var(--chrome-ink)', whiteSpace: 'nowrap' }}>{firstName}</span>
-                  <span style={{ display: 'block', fontFamily: 'var(--font-sans)', fontWeight: 700, fontSize: 9.5, letterSpacing: '0.06em', textTransform: 'uppercase', whiteSpace: 'nowrap', color: 'var(--chrome-ink-soft)' }}>{ROLE_META[role]?.short || roleLabel(role)}</span>
+                  {' '}
+                  <span style={{ display: 'block', fontFamily: 'var(--font-sans)', fontWeight: 700, fontSize: 9.5, letterSpacing: '0.06em', textTransform: 'uppercase', whiteSpace: 'nowrap', color: 'var(--chrome-ink-soft)' }}>{roleShort}</span>
                 </span>
                 <Icon name="chevron-down" size={17} style={{ color: 'var(--chrome-ink-soft)' }} />
               </>
@@ -574,7 +594,7 @@ export default function AppHeader() {
             </div>
             <div style={{ height: 1, background: 'var(--divider)' }} />
             <div style={{ padding: 6 }}>
-              <MenuRow icon="log-out" label="Log out" tone="danger" onClick={() => { setMenuOpen(false); setLogoutOpen(true); }} />
+              <MenuRow icon="log-out" label="Log out" tone="danger" onClick={() => { accountRef.current?.focus(); setMenuOpen(false); setLogoutOpen(true); }} />
             </div>
           </>
         </Popover>

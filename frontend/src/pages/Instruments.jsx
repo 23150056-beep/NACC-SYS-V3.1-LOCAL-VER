@@ -164,7 +164,7 @@ export default function Instruments() {
             <div className="racco-scroll" style={{ overflowX: 'auto' }}>
               <table style={{ width: '100%', borderCollapse: 'collapse' }}>
                 <thead><tr style={THEAD_ROW}>
-                  {['Instrument title', 'Publisher', 'Category', 'Age range', ...(isAdmin ? ['Owner'] : []), ''].map((h, i) => <th key={h || i} scope="col" style={TH}>{h}</th>)}
+                  {['Instrument title', 'Publisher', 'Category', 'Age range', ...(isAdmin ? ['Owner'] : []), ''].map((h, i) => <th key={h || i} scope="col" style={{ ...TH, position: 'relative' }}>{h || <span className="racco-sr-only">Actions</span>}</th>)}
                 </tr></thead>
                 <tbody>
                   {instruments.map((i) => (
@@ -193,7 +193,7 @@ export default function Instruments() {
             <div className="racco-scroll" style={{ overflowX: 'auto' }}>
               <table style={{ width: '100%', borderCollapse: 'collapse' }}>
                 <thead><tr style={THEAD_ROW}>
-                  {['Form title', 'Type', 'Fields', 'Version', ...(isAdmin ? ['Owner'] : []), ''].map((h, i) => <th key={h || i} scope="col" style={TH}>{h}</th>)}
+                  {['Form title', 'Type', 'Fields', 'Version', ...(isAdmin ? ['Owner'] : []), ''].map((h, i) => <th key={h || i} scope="col" style={{ ...TH, position: 'relative' }}>{h || <span className="racco-sr-only">Actions</span>}</th>)}
                 </tr></thead>
                 <tbody>
                   {templates.map((t) => (

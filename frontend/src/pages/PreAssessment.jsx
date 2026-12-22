@@ -353,19 +353,19 @@ export default function PreAssessment() {
         {child ? (
           <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
             <Avatar name={child.fullname} tone="brand" size={38} />
-            <span style={{ flex: 1, minWidth: 160 }}>
-              <span style={{ display: 'block', fontWeight: 800, fontSize: 15.5, color: 'var(--text-strong)' }}>{child.fullname}</span>
+            <div style={{ flex: 1, minWidth: 160 }}>
+              <h1 style={{ display: 'block', fontFamily: 'inherit', lineHeight: 'inherit', fontWeight: 800, fontSize: 15.5, color: 'var(--text-strong)' }}>{child.fullname}</h1>
               <span style={{ display: 'block', fontWeight: 600, fontSize: 12, color: 'var(--text-muted)' }}>
                 {caseRef(child.id)} · {child.case_type || 'No case type'} · {child.psychologist_name || 'unassigned'}
               </span>
-            </span>
+            </div>
             <Badge tone={step >= PA_DONE_INDEX ? 'success' : 'warning'} size="md">
               {step >= PA_DONE_INDEX ? 'Complete' : `In progress · step ${Math.min(step + 1, STEPS.length)} of ${STEPS.length}`}
             </Badge>
           </div>
         ) : (
           <div>
-            <h2 style={{ fontFamily: 'var(--font-sans)', fontWeight: 800, fontSize: 17, lineHeight: 1.2, letterSpacing: '-0.01em', color: 'var(--text-strong)' }}>Pre-Assessment</h2>
+            <h1 style={{ fontFamily: 'var(--font-sans)', fontWeight: 800, fontSize: 17, lineHeight: 1.2, letterSpacing: '-0.01em', color: 'var(--text-strong)' }}>Pre-Assessment</h1>
             <p style={{ fontSize: 12.5, color: 'var(--text-muted)', marginTop: 2 }}>Six steps: consent, interview, instrument titles, presenting problems, then close the flow.</p>
           </div>
         )}
@@ -399,7 +399,7 @@ export default function PreAssessment() {
                     type="button" onClick={() => reachable && goToStep(i)} aria-disabled={!reachable && !now}
                     tabIndex={reachable || now ? 0 : -1}
                     title={now ? `${s} — current step` : reachable ? `Go to ${s}` : `${s} — not reached yet`}
-                    aria-current={now ? 'step' : undefined} aria-label={`${s}${done ? ', done' : now ? ', current step' : reachable ? '' : ', not reached yet'}`}
+                    aria-current={now ? 'step' : undefined} aria-label={`${i + 1} ${s}${done ? ', done' : now ? ', current step' : reachable ? '' : ', not reached yet'}`}
                     style={{
                       width: 28, height: 28, flex: 'none', borderRadius: '50%', boxSizing: 'border-box',
                       display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
@@ -792,7 +792,7 @@ function ConsentStep({ child, consents, templates, onLinked, onRefresh, setError
           <div className="racco-scroll" style={{ overflowX: 'auto' }}>
             <table style={{ width: '100%', minWidth: 640, borderCollapse: 'collapse' }}>
               <thead><tr style={{ background: 'var(--ink-50)', borderBottom: '1px solid var(--border)' }}>
-                {['Accomplished by', 'Relationship', 'Template', 'Date', 'Status', 'File', ''].map((h, i) => <th key={i} style={th}>{h}</th>)}
+                {['Accomplished by', 'Relationship', 'Template', 'Date', 'Status', 'File', <span key="actions" className="racco-sr-only">Actions</span>].map((h, i) => <th key={i} style={{ ...th, position: 'relative' }}>{h}</th>)}
               </tr></thead>
               <tbody>
                 {consents.map((c) => (

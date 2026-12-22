@@ -68,7 +68,7 @@ export default function NeedsBookingTab({ list, onPick }) {
   return (
     <div className="racco-today">
       <div>
-        <h3 className="racco-panel-h">Needs booking</h3>
+        <h2 className="racco-panel-h">Needs booking</h2>
         <div className="racco-panel-sub">Children with no session to come, or a follow-up overdue.</div>
       </div>
       {error && (
@@ -96,7 +96,7 @@ export default function NeedsBookingTab({ list, onPick }) {
       )}
       {blocked.length > 0 && (
         <section aria-labelledby="racco-needs-blocked-h">
-          <h4 id="racco-needs-blocked-h" className="racco-needs-sub">Can&apos;t book yet</h4>
+          <h3 id="racco-needs-blocked-h" className="racco-needs-sub">Can&apos;t book yet</h3>
           <ul className="racco-today-list">
             {blocked.map((r) => {
               const w = whyNot(r);

@@ -348,14 +348,14 @@ export default function Children() {
       { key: 'child', label: 'Child' }, { key: 'type', label: 'Case type' },
       { key: 'on', label: 'Terminated on' }, { key: 'reason', label: 'Reason' },
       { key: 'by', label: 'Terminated by' }, { key: 'note', label: 'Note' },
-      { key: 'act', label: '' },
+      { key: 'act', label: <span className="racco-sr-only">Actions</span> },
     ]
     : [
       { key: 'child', label: 'Child' },
       ...(layout.recordsPsychCol ? [{ key: 'psych', label: 'Psychologist' }] : []),
       { key: 'next', label: 'Next session' },
       { key: 'status', label: 'Status' },
-      { key: 'act', label: '', right: true },
+      { key: 'act', label: <span className="racco-sr-only">Actions</span>, right: true },
     ];
 
   // Whatever the fold dropped is appended under the child's name, so a narrow
@@ -1192,7 +1192,7 @@ export default function Children() {
               <thead>
                 <tr style={THEAD_ROW}>
                   {columns.map((h) => (
-                    <th key={h.key} scope="col" style={{ ...TH, fontSize: 12.5, padding: '10px 14px', textAlign: h.right ? 'right' : 'left' }}>{h.label}</th>
+                    <th key={h.key} scope="col" style={{ ...TH, position: 'relative', fontSize: 12.5, padding: '10px 14px', textAlign: h.right ? 'right' : 'left' }}>{h.label}</th>
                   ))}
                 </tr>
               </thead>

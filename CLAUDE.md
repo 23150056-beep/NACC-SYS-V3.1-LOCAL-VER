@@ -742,10 +742,9 @@ psychologist and the ISA on 2 Oct 2026):
 - The "Away" tag in a month cell becomes a dot under 640px (`.racco-away-tag`):
   the cell is ~50px wide and the word showed as a lone "A".
 - Refusals read as sentences (`firstError`), never `{"end_time": [...]}`.
-- axe-core on `/schedule`: one `aria-required-children` violation remains, on
-  react-big-calendar's own "+n more" button inside its row (and the contrast
-  of its `.rbc-active`; see "Accessibility"). It is identical on
-  the unmodified page; the drawers and the availability page audit clean.
+- axe-core on `/schedule`: what remains is react-big-calendar's own Week/Day
+  markup (`aria-required-children`/`-parent`, the unfocusable `.rbc-time-content`);
+  see "Accessibility". The drawers and the availability page audit clean.
 
 ## Removed: the adoption tracker and SAMD readiness
 
@@ -3998,9 +3997,36 @@ Every screen has now been audited with real axe-core, `/reports` and
 `/report/child/:id` included — both clean on WCAG A/AA. Check the page
 actually rendered before believing a clean result: an empty shell has no
 violations either, so the audit records element and text counts beside the
-verdict. Known violations remain, all predating the Officer: on `/schedule`
-react-big-calendar's own `role="rowgroup"` markup and the colour contrast of
-its `.rbc-active` (found unchanged by WP5, 2 Dec 2026).
+verdict. Known violations remain: on `/schedule` react-big-calendar's own
+Week/Day markup; the Records tiles' `label-content-name-mismatch` (an axe false
+positive: it joins the tile's spans with no space, the words match). Older ones
+not yet fixed: closed-record rows on `/children?status=inactive` (3.51:1), an
+unlabelled select in Add instrument, no h1 or main on `/survey/` and on the
+child-not-found page.
+
+**The signed-in sweep** (22 Dec 2026, every screen as all four roles at 1440
+and 390, ~400 runs, screenshots compared with the commit before):
+- **The calendar's contrast was ours, not the library's.** `react-big-calendar.css`
+  comes with the lazy calendar chunk, so it loads AFTER index.css and wins
+  every tie: the active view button lost our blue and kept our white text
+  (1.24:1), and off-range day numbers stayed #999. Two colour-only rules start
+  with `html` to outrank it. Do NOT prefix the other `.rbc-*` overrides: doing
+  so restyled the whole calendar and cut the weekday names to "S…" on phones.
+  The rest of index.css's `.rbc-*` rules lose that tie today and nobody misses
+  them.
+- **One h1 per screen**: `PageHeader`, the Dashboard greeting, the child's name,
+  My Profile's name, the Pre-assessment title. Section titles are h2 (`Card`,
+  the Calendar panel headings, "What to do next"); `CardHead` takes `level`,
+  3 under a desk's h2, 2 on the Dashboard. A new screen title is an h1, a new
+  section under it an h2 - axe `heading-order` fails a skipped level.
+- **Header popovers are `role="group"`**, not menus (they held headings and
+  filter buttons, with no arrow keys), and Escape puts the focus back on the
+  button that opened them. The account button's name starts with what it
+  shows (initials, first name, role; never an email address).
+- **A `Drawer` with `as="form"` keeps its dialog panel a div** and wraps the
+  contents in a `display: contents` form: `role="dialog"` on a form is not
+  allowed. Sideways-scrolling tables are focusable named regions; empty
+  actions headers carry a `racco-sr-only` "Actions".
 
 **A `Button` shows where the keyboard is** (`.racco-btn:focus-visible` in
 index.css). `Button` sets its own `box-shadow` inline (none for the plain and

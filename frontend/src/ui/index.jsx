@@ -197,7 +197,7 @@ export function Card({ children, title = null, eyebrow = null, actions = null, f
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, padding: '12px 15px', borderBottom: '1px solid var(--divider)' }}>
           <div style={{ minWidth: 0 }}>
             {eyebrow && <div className="racco-eyebrow" style={{ fontSize: 'var(--text-3xs)', marginBottom: 3 }}>{eyebrow}</div>}
-            {title && <h3 style={{ fontFamily: 'var(--font-sans)', fontSize: 14.5, fontWeight: 800, color: 'var(--text-strong)', margin: 0, letterSpacing: '-0.005em' }}>{title}</h3>}
+            {title && <h2 style={{ fontFamily: 'var(--font-sans)', fontSize: 14.5, fontWeight: 800, color: 'var(--text-strong)', margin: 0, letterSpacing: '-0.005em' }}>{title}</h2>}
           </div>
           {actions && <div style={{ flex: 'none', display: 'flex', alignItems: 'center', gap: 8 }}>{actions}</div>}
         </div>
@@ -780,28 +780,33 @@ export function Drawer({ open = true, onClose, title, subtitle = null, avatar = 
   const ref = useDialogBehaviour({ active: open, onClose: close });
   const titleId = useId();
   if (!open) return null;
-  const Panel = as;
+  const isForm = as === 'form';
+  const content = (
+    <>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '16px 20px', borderBottom: '1px solid var(--border)' }}>
+        {avatar}
+        <div style={{ flex: 1, minWidth: 0 }}>
+          <h2 id={titleId} style={{ fontFamily: 'var(--font-display)', fontWeight: 800, fontSize: 17, color: 'var(--text-strong)', margin: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{title}</h2>
+          {subtitle && <div style={{ fontSize: 12.5, color: 'var(--text-muted)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{subtitle}</div>}
+        </div>
+        <button type="button" onClick={close} aria-label="Close" {...hoverLift({ lift: -1, shadow: 'var(--shadow-md)' })} style={iconBtn('var(--text-muted)')}><Icon name="x" size={17} /></button>
+      </div>
+      <div className="racco-scroll" style={{ flex: 1, overflowY: 'auto', padding: 20, display: 'flex', flexDirection: 'column', gap: 15 }}>{children}</div>
+      {footer && <div style={{ padding: 16, borderTop: '1px solid var(--border)', display: 'flex', gap: 10 }}>{footer}</div>}
+    </>
+  );
   return createPortal(
     <div
       onMouseDown={(e) => { if (e.target === e.currentTarget) close(); }}
       style={{ position: 'fixed', inset: 0, background: 'rgba(14,19,29,0.32)', display: 'flex', justifyContent: 'flex-end', zIndex: 80, animation: 'racco-fade-in var(--dur-base) var(--ease-out)' }}
     >
-      <Panel
+      <div
         ref={ref} role="dialog" aria-modal="true" aria-labelledby={titleId} tabIndex={-1}
         style={{ width, maxWidth: '94%', height: '100%', background: 'var(--surface)', boxShadow: 'var(--shadow-xl)', display: 'flex', flexDirection: 'column', animation: 'racco-slide-left var(--dur-slow) var(--ease-out)' }}
-        {...rest}
+        {...(isForm ? {} : rest)}
       >
-        <div style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '16px 20px', borderBottom: '1px solid var(--border)' }}>
-          {avatar}
-          <div style={{ flex: 1, minWidth: 0 }}>
-            <h2 id={titleId} style={{ fontFamily: 'var(--font-display)', fontWeight: 800, fontSize: 17, color: 'var(--text-strong)', margin: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{title}</h2>
-            {subtitle && <div style={{ fontSize: 12.5, color: 'var(--text-muted)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{subtitle}</div>}
-          </div>
-          <button type="button" onClick={close} aria-label="Close" {...hoverLift({ lift: -1, shadow: 'var(--shadow-md)' })} style={iconBtn('var(--text-muted)')}><Icon name="x" size={17} /></button>
-        </div>
-        <div className="racco-scroll" style={{ flex: 1, overflowY: 'auto', padding: 20, display: 'flex', flexDirection: 'column', gap: 15 }}>{children}</div>
-        {footer && <div style={{ padding: 16, borderTop: '1px solid var(--border)', display: 'flex', gap: 10 }}>{footer}</div>}
-      </Panel>
+        {isForm ? <form style={{ display: 'contents' }} {...rest}>{content}</form> : content}
+      </div>
     </div>,
     document.body,
   );
@@ -980,7 +985,7 @@ export function PageHeader({ title, subtitle = null, children = null, style = {}
   return (
     <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap', ...style }}>
       <div style={{ minWidth: 0 }}>
-        <h2 style={{ fontFamily: 'var(--font-sans)', fontWeight: 800, fontSize: 19, lineHeight: 1.2, letterSpacing: '-0.015em', color: 'var(--text-strong)' }}>{title}</h2>
+        <h1 style={{ fontFamily: 'var(--font-sans)', fontWeight: 800, fontSize: 19, lineHeight: 1.2, letterSpacing: '-0.015em', color: 'var(--text-strong)' }}>{title}</h1>
         {subtitle && <p style={{ fontSize: 12.5, color: 'var(--text-muted)', marginTop: 2 }}>{subtitle}</p>}
       </div>
       <span style={{ flex: 1 }} />
