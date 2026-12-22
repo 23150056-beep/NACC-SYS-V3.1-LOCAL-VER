@@ -1052,8 +1052,15 @@ screen with no tabs.
     password manager does not, drop `inert` and keep `aria-hidden` plus
     `tabIndex={-1}`.
   - Verified 21 Dec 2026 in Playwright with the API mocked, at 1440 and 390,
-    and live on the demo (bundle `index-DHQItpc9.js`). axe-core was not run on
-    it.
+    and live on the demo (bundle `index-DHQItpc9.js`).
+  - **axe-core is clean on it** (22 Dec 2026): nine views (email, empty-email
+    error, password, wrong password, remembered password, code, wrong code,
+    setup, forgot-password code) at 1440 and 390, WCAG A/AA plus
+    best-practice, no violations. The two it had, `landmark-one-main` and
+    `region`, came from `AuthLayout.jsx`: the form panel is now `<main>` and
+    the brand panel `<section aria-label="About NACC">` (not `aside`/`header`,
+    which index.css hides in print). Screenshots before and after are
+    pixel-identical.
 - **The ISA has a way back: the server reset key** (owner, 16 Dec 2026; design
   `docs/superpowers/specs/2026-12-16-isa-recovery-and-officer-emails-design.md`,
   `accounts/isa_recovery.py`). `ISA_RECOVERY_PASSWORD` (12+ characters) is

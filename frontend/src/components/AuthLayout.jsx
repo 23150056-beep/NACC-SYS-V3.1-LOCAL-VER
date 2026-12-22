@@ -45,7 +45,7 @@ export default function AuthLayout({ heading, subheading, children, footer = nul
         {/* Brand panel. Flat chrome navy, not a gradient: this is the same
             surface the signed-in header uses, so signing in reads as walking
             into the building rather than arriving somewhere else. */}
-        <div className="racco-login-brand" style={{ background: 'var(--chrome)', color: '#fff' }}>
+        <section className="racco-login-brand" aria-label="About NACC" style={{ background: 'var(--chrome)', color: '#fff' }}>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
             <img src="/racco-seal.webp" alt="NACC seal" width="72" height="72" className="racco-auth-seal"
                  style={{ borderRadius: '50%', objectFit: 'cover',
@@ -69,11 +69,11 @@ export default function AuthLayout({ heading, subheading, children, footer = nul
                style={{ fontWeight: 600, fontSize: 13, lineHeight: 1.5, color: '#fff', borderLeft: '3px solid var(--amber-400)', paddingLeft: 14 }}>
             Every child in our care is known by name, not by number.
           </div>
-        </div>
+        </section>
 
         {/* Form panel. Scrolls inside itself on a window too short for the
             form, so the submit button is always reachable. */}
-        <div className="racco-auth-panel racco-scroll">
+        <main className="racco-auth-panel racco-scroll">
           <h1 style={{ fontFamily: 'var(--font-display)', fontWeight: 800, color: 'var(--text-strong)' }}>
             {heading}
           </h1>
@@ -91,7 +91,7 @@ export default function AuthLayout({ heading, subheading, children, footer = nul
               {footer}
             </div>
           )}
-        </div>
+        </main>
       </div>
     </div>
   );
