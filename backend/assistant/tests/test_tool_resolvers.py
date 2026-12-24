@@ -608,10 +608,11 @@ class ChildNameMatchingTest(ResolverTestBase):
 
     def test_a_wrong_surname_still_finds_them_by_first_name(self):
         # Observed shape: the record says "Maria Santos", the user types a
-        # surname from memory. One exact substring finds nothing at all.
+        # surname from memory. One exact substring finds nothing at all. She is
+        # offered, not answered about: "Maria Reyes" may be somebody else.
         out = self._resolve(self.psy, "get_child_summary", {"name": "Maria Reyes"})
-        self.assertEqual(out["match"], "one")
-        self.assertEqual(out["child"]["name"], "Maria Santos")
+        self.assertEqual((out["match"], out["near"]), ("several", True))
+        self.assertEqual([i["name"] for i in out["items"]], ["Maria Santos"])
 
     def test_a_short_name_is_not_discarded(self):
         # _search_words drops anything under 4 characters, which would throw

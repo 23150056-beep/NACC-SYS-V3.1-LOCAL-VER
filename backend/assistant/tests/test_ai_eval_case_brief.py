@@ -92,12 +92,16 @@ class EvalFixture(TestCase):
 
     def _run(self, *args, model=model_that_writes_a_clean_brief, feature="case_brief",
              real_probe=False, **options):
-        """Run the command with the model faked. The up-front check of the runtime
+        """Run the command with the model faked. Tool picking is always faked
+        as down, so no test can reach a runtime that happens to be running. The
+        up-front check of the runtime
         is faked too unless `real_probe`, or it would be one more call to `model`
         (which answers case briefs) and one more in every count; it has its own
         tests below."""
         out = StringIO()
         with patch.object(services.OllamaClient, "generate", side_effect=model) as generate, \
+                patch.object(services.OllamaClient, "choose_tool",
+                             side_effect=services.AIUnavailable("down")), \
                 patch("assistant.management.commands.ai_eval.probe_runtime",
                       **({"wraps": services.probe_runtime} if real_probe
                          else {"return_value": 0})):

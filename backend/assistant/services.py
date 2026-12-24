@@ -78,6 +78,39 @@ class NullClient:
         raise AIUnavailable(self.reason, self.code)
 
 
+def _as_arguments(args):
+    """A tool's arguments as a dict, also when written as a JSON string.
+    Anything else a model sends ([], a list, a bare word) is no arguments, and
+    the validator says what is missing."""
+    if isinstance(args, str):
+        try:
+            args = json.loads(args)
+        except (ValueError, RecursionError):
+            return {}
+    return args if isinstance(args, dict) else {}
+
+
+def recover_tool_call(text):
+    """(name, args) from a tool call written out as text, else (None, {}).
+
+    The runtime drops a whole reply it cannot parse, such as
+    `<tool_call>{"name": "get_statistics", "arguments": []}</tool_call>`, which
+    names the right tool. Never raises; the closing tag is optional.
+    """
+    _, tag, rest = str(text or "").partition("<tool_call>")
+    brace = rest.find("{")
+    if not tag or brace < 0:
+        return None, {}
+    try:
+        call, _end = json.JSONDecoder().raw_decode(rest, brace)
+    except (ValueError, RecursionError):
+        return None, {}
+    name = call.get("name")
+    if not isinstance(name, str) or not name:
+        return None, {}
+    return name, _as_arguments(call.get("arguments"))
+
+
 class OllamaClient:
     available = True
 
@@ -126,17 +159,24 @@ class OllamaClient:
         if system:
             messages.append({"role": "system", "content": system})
         messages.append({"role": "user", "content": question})
+        # logprobs gives back the reply's own tokens, for the calls the
+        # runtime's parser drops. Not an option, so nothing is reloaded, and a
+        # runtime that does not know it ignores it.
         payload = {"model": self.model, "messages": messages,
-                   "tools": tool_payload, "stream": False}
+                   "tools": tool_payload, "stream": False, "logprobs": True}
         data = self._post("/api/chat", payload)
 
         calls = (data.get("message") or {}).get("tool_calls") or []
         if not calls:
-            # Prose instead of a tool call. Not an error — the caller treats it
-            # as "nothing I can do", which is a real answer.
-            return None, {}
+            # A call the runtime could not parse, or prose. Prose is not an
+            # error — the caller treats it as "nothing I can do".
+            tokens = data.get("logprobs")
+            if not isinstance(tokens, list):
+                return None, {}
+            return recover_tool_call("".join(
+                str(t.get("token") or "") for t in tokens if isinstance(t, dict)))
         fn = calls[0].get("function") or {}
-        return fn.get("name"), fn.get("arguments") or {}
+        return fn.get("name"), _as_arguments(fn.get("arguments"))
 
 
 def hosted_model_configured():
@@ -382,12 +422,4 @@ class OpenAICompatibleClient:
             # would be worse than declining.
             return None, {}
         fn = calls[0].get("function") or {}
-        args = fn.get("arguments")
-        if isinstance(args, str):
-            try:
-                args = json.loads(args)
-            except ValueError:
-                # The validator downstream reports a missing argument; raising
-                # here would turn a recoverable turn into an error page.
-                args = {}
-        return fn.get("name"), (args or {})
+        return fn.get("name"), _as_arguments(fn.get("arguments"))

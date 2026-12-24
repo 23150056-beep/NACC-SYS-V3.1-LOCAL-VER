@@ -324,7 +324,13 @@ function Summary({ result, onNavigate }) {
   if (result.match === 'several') {
     return (
       <>
-        <Line muted>Several children match - which one?</Line>
+        {/* `near`: a guess from part of the name, so never answered as if
+            it were the child asked for. */}
+        <Line muted>
+          {result.near
+            ? `No child of yours is named “${result.name}”. Did you mean:`
+            : 'Several children match - which one?'}
+        </Line>
         <Items>
           {result.items.map((c) => (
             <Row key={c.id}>

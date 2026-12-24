@@ -63,6 +63,47 @@ _QUESTION_WORDS = frozenset({
     "mayroon", "walang", "kahapon", "bukas", "ngayon", "linggo", "buwan", "taon",
 })
 
+# Words that can stand just before a last name without being part of a name:
+# particles, honorifics, function words, the verbs people type and the plain
+# words for a child. A word not listed here is taken to belong to the name
+# typed; a wrong guess only costs a "Did you mean". "may" and "will" are left
+# out: both are first names. So is a capitalised "Kay" (see `_typed_name`).
+# Single letters are handled there too, as middle initials.
+_NOT_A_NAME = frozenset("""
+si ni kay kina sina ang yung iyong mr ms mrs sir maam ma dr atty po ho opo
+a an the of for on in at to by from with about and or but if is are was were be
+compare
+has have had do does did can could would should i me my we our us you your he
+him his she her they them their it its this that these those re ll ve abt
+what who whom how why when where which give get see view look up check find
+show open tell summarize summarise summary record records case cases file
+history progress report info details status update updates regarding please
+pls child children kid kids new also just only not no any all
+baby girl boy patient client minor student named called surname need want
+see seeing session sessions visit appointment last next had got
+hello hi hey ok okay thanks thank kumusta kamusta musta salamat
+mga na ng sa ay at o ba din rin daw raw pa naman lang nga kasi kung kapag
+ano sino saan kailan bakit paano meron wala tungkol kaso batang pakita ipakita
+buksan tingnan patingin ako ko mo ka ikaw siya niya nila namin natin kami tayo
+ito iyan iyon yan yun dito doon
+""".split())
+# Endings that are part of a name, and ordinary words that often follow one
+# ("how is ulep doing"), on top of the lists above.
+_NAME_ENDINGS = frozenset({"jr", "sr", "ii", "iii", "iv"})
+_AFTER_NAME = frozenset("""
+doing done feeling been lately now currently yet still so far again too there
+here schedule scheduled appointment appointments consent consents flag flags
+flagged report reports survey surveys referral medical psychologist follow
+followup up seen booked booking latest recent profile age birthday address
+custodian plan treatment notes remarks problem problems concern concerns needs
+free available ready said says sana visit attend attended come coming came
+missing due overdue ngayong ulit muna may monday tuesday wednesday thursday
+friday saturday sunday lunes martes miyerkules huwebes biyernes sabado
+""".split())
+# What may sit between two words of one name.
+_NAME_GAP = " \t\r\n-.'\u2019"
+_APOSTROPHES = ("'", "\u2019")
+
 
 def fold(text):
     """`text` as the duplicate check sees it, accents removed as well.
@@ -111,11 +152,19 @@ class Masker:
         self._phrases = {}           # words -> pks of the children it names
         self._between = {}           # first words -> {last words -> pks}
         self._fullname = {}          # pk -> the recorded full name
+        self._lasts = set()          # phrases that are a last name only
+        self._fuller = set()         # phrases that say more than that
+        self._own = {}               # pk -> every word of that child's name
+        self._middle = {}            # pk -> the recorded middle name's words
         self._longest = 1
         self._load(request)
         self._first_lens = sorted({len(first) for first in self._between})
         self._tokens = {}            # (kind, identity) -> token
         self.mapping = {}            # token -> what goes back in its place
+        self._before = {}            # identity -> words typed before the token
+        self._prefixes = {}          # token -> the same
+        self._behind = {}            # identity -> words typed after the token
+        self._suffixes = {}          # token -> the same
 
     def _load(self, request):
         rows = visible_children(request).values_list(
@@ -128,6 +177,12 @@ class Masker:
                 # A record that holds only the composed name (older records,
                 # and every test fixture).
                 first, last = full[:1], full[-1:]
+            self._own[pk] = set(full + first + middle + last)
+            self._middle[pk] = middle
+            self._lasts.add(last)
+            self._fuller.update((first + middle + last, first + last, last + first))
+            if full != last:
+                self._fuller.add(full)
             # Recorded as written, with and without the middle name, the way
             # a list prints it ("Reyes, Ana"), and the last name alone.
             for phrase in (full, first + middle + last, first + last,
@@ -150,6 +205,10 @@ class Masker:
         other.__dict__.update(self.__dict__)
         other._tokens = {}
         other.mapping = {}
+        other._before = {}
+        other._prefixes = {}
+        other._behind = {}
+        other._suffixes = {}
         return other
 
     # --- finding ----------------------------------------------------------
@@ -177,6 +236,9 @@ class Masker:
                     end += 1       # a decomposed accent belongs to its letter
                 tokens.append((m.group(), start, end))
             words = [t[0] for t in tokens]
+            # The last name found standing alone just before: (the token after
+            # it, j, k) as `_typed_name` returns them.
+            alone = None
             i = 0
             while i < len(tokens):
                 n, pks = self._longest_at(words, i)
@@ -184,7 +246,49 @@ class Masker:
                                  for s, e in taken):
                     start, end = tokens[i][1], tokens[i + n - 1][2]
                     typed = text[start:end]
-                    if len(pks) == 1:
+                    phrase = tuple(words[i:i + n])
+                    j = k = i
+                    lone = phrase in self._lasts and phrase not in self._fuller
+                    if lone:
+                        if (alone and alone[0] == i and not
+                                text[tokens[i - 1][2]:start].strip(_NAME_GAP)):
+                            # Two last names in a row are one typed name, not
+                            # two children.
+                            _, j, k = alone
+                            found.pop()
+                            taken.pop()
+                            own = set().union(*(self._own[pk] for pk in pks))
+                            if all(w in own or len(w) == 1 for w in words[k:i]):
+                                start, k = tokens[j][1], j
+                                typed, j = text[start:end], i
+                        else:
+                            j, k = self._typed_name(text, tokens, i, pks, taken)
+                        alone = (i + n, j, k)
+                    else:
+                        # Before a fuller name ("Kim Genoveva Ulep") only
+                        # capitalised words in mid-sentence count.
+                        j, _ = self._typed_name(text, tokens, i, pks, taken)
+                        k = j
+                    # Words after the name: `after` ends the ones that join the
+                    # span, `tail` the ones that stay in the text but go back
+                    # with the name ("ana reyes cruz").
+                    after, tail = self._words_after(
+                        text, tokens, i + n, pks, lone=lone, first=k == i)
+                    if k < i or tail > i + n:
+                        # "Kim Ulep" or "Ana Reyes Cruz" where only an Ulep or
+                        # an Ana Reyes is on record: somebody else may be
+                        # meant, so what was typed goes back and the lookup
+                        # says it is not an exact match.
+                        start, end = tokens[j][1], tokens[after - 1][2]
+                        identity = ("typed", tuple(words[k:tail]))
+                        restore = text[tokens[k][1]:tokens[tail - 1][2]]
+                        if k < j:
+                            self._before[identity] = text[tokens[k][1]:start].strip()
+                        if tail > after:
+                            self._behind[identity] = text[end:tokens[tail - 1][2]].strip(" ,-")
+                    elif not self._middle_agrees(phrase, pks):
+                        identity, restore = ("typed", phrase), typed
+                    elif len(pks) == 1:
                         # One child: the same child whichever way it was
                         # written, and the recorded name goes back.
                         (pk,) = pks
@@ -193,11 +297,111 @@ class Masker:
                         identity, restore = tuple(words[i:i + n]), typed
                     found.append((start, end, CHILD, identity, restore))
                     taken.append((start, end))
-                    i += n
+                    i = after
                 else:
                     i += 1
 
         return sorted(found)
+
+    def _typed_name(self, text, tokens, i, pks, taken):
+        """For a last name found alone at tokens[i]: (j, k), where tokens[j:i]
+        are capitalised words that belong to the name as typed, and tokens[k:j]
+        reaches back to one more that probably does (typed in lower case, or
+        the first word of the text) and so stays where it is. (i, i) where
+        every word before it is the child's own, or not part of a name."""
+        own = set().union(*(self._own[pk] for pk in pks))
+        # In a question typed all in capitals, capitals say nothing.
+        caps = not any(c.islower() for c in text)
+
+        def part(n):
+            word, start, end = tokens[n]
+            if (text[end:tokens[n + 1][1]].strip(_NAME_GAP) or not word.isalpha()
+                    or any(start < e and s < end for s, e in taken)):
+                return False
+            if word in own:
+                return True
+            if len(word) == 1:
+                # A middle initial, unless it is the tail of "What's".
+                return n > 0 and text[start - 1:start] not in _APOSTROPHES
+            if word == "kay" and n > 0 and not caps and text[start].isupper():
+                return True     # the first name Kay, not the particle
+            return word not in _NOT_A_NAME and word not in _QUESTION_WORDS
+
+        def foreign(n):
+            return len(tokens[n][0]) > 1 and tokens[n][0] not in own
+
+        j = i
+        while (not caps and j > 1 and part(j - 1)
+               and text[tokens[j - 1][1]].isupper()):
+            j -= 1
+        m = j - 1
+        while m >= 0 and part(m) and not foreign(m):
+            m -= 1
+        k = j
+        # The first word of the text counts only when no other first name was
+        # taken in before it ("Discuss Kim Ulep" opens with a verb), and a
+        # word after "the" is describing the child.
+        if (m >= 0 and part(m)
+                and not (m == 0 and any(foreign(n) for n in range(j, i)))
+                and not (m and tokens[m - 1][0] in ("the", "a", "an")
+                         and not text[tokens[m][1]].isupper())):
+            k = m
+        if not any(foreign(n) for n in range(k, i)):
+            return i, i
+        return j, k
+
+    def _words_after(self, text, tokens, n, pks, *, lone, first):
+        """(after, tail) for the words that follow a name ending at tokens[n].
+
+        More of a name: "Ana Reyes Cruz", "Genoveva Ulep Jr.", and after a
+        last name alone "Ulep Kim" or "Ulep, Kim" (`first`: nothing typed
+        before it was taken). Capitalised ones join the span; in lower case
+        they stay in the text and only go back with the name.
+        """
+        own = set().union(*(self._own[pk] for pk in pks))
+        words = [t[0] for t in tokens]
+        caps = not any(c.islower() for c in text)
+        after = end = n
+        while end < len(tokens):
+            word, start, _ = tokens[end]
+            gap = text[tokens[end - 1][2]:start].strip(" \t\r\n-")
+            comma = gap == "," and end == n and lone and first
+            if ((gap and not comma) or not word.isalpha() or len(word) < 2
+                    or word in own):
+                break
+            if word not in _NAME_ENDINGS:
+                if (word in _NOT_A_NAME or word in _QUESTION_WORDS
+                        or word in _AFTER_NAME):
+                    break
+                size, _ = self._longest_at(words, end)
+                # Another child's last name right after a whole name is that
+                # name going on; any other recorded name is its own.
+                if size and (lone or tuple(words[end:end + size]) not in self._lasts):
+                    break
+            end += 1
+            if word in _NAME_ENDINGS or (not caps and text[start].isupper()) or (
+                    end - 1 > n and after == end - 1):
+                after = end
+        return after, end
+
+    def _middle_agrees(self, phrase, pks):
+        """False where the middle word typed is not any of these children's
+        recorded middle name or its initial: that is somebody else."""
+        if phrase in self._phrases:
+            return True
+
+        def agrees(pk):
+            recorded = self._middle[pk]
+            firsts = self._own[pk]
+            if not recorded:
+                return True
+            return any(
+                w == r or (len(r) == 1 and w.startswith(r))
+                or (len(w) == 1 and r.startswith(w))
+                for w in phrase[1:-1] if w not in firsts - set(recorded)
+                for r in recorded)
+
+        return any(agrees(pk) for pk in pks)
 
     def _longest_at(self, words, i):
         """(length, pks) of the longest name that starts at words[i], or
@@ -224,6 +428,10 @@ class Masker:
             token = kind if (whole == 1 and not known) else f"{kind} {known + 1}"
             self._tokens[(kind, identity)] = token
             self.mapping[token] = restore
+            if identity in self._before:
+                self._prefixes[token] = self._before[identity]
+            if identity in self._behind:
+                self._suffixes[token] = self._behind[identity]
         return token
 
     # --- masking ----------------------------------------------------------
@@ -268,7 +476,13 @@ class Masker:
             if whole == token.casefold():
                 return original
         for token in sorted(self.mapping, key=len, reverse=True):
-            value = re.sub(rf"(?<!\w){re.escape(token)}(?!\w)",
+            # "kim CHILD" goes back as "kim ulep", not "kim kim ulep", and
+            # "CHILD cruz" likewise.
+            before = self._prefixes.get(token)
+            lead = rf"(?:(?i:{re.escape(before)})[\s.'\-]+)?" if before else ""
+            behind = self._suffixes.get(token)
+            trail = rf"(?:[\s,\-]+(?i:{re.escape(behind)})(?!\w))?" if behind else ""
+            value = re.sub(rf"(?<!\w){lead}{re.escape(token)}(?!\w){trail}",
                            lambda _m, o=self.mapping[token]: o, value)
         return value
 

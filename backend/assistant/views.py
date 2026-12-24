@@ -20,7 +20,7 @@ from accounts.permissions import (IsAdministrator, KeepsRecords, is_admin_or_ass
 from assistant import evaluation, guards, prompts, retention, summary_state, tools
 from assistant.brief_facts import brief_facts, brief_kind
 from assistant.models import AssistantJob, AssistantSetting
-from assistant.redact import Masker
+from assistant.redact import CHILD, Masker
 from assistant.runtime import record_runtime_change
 from assistant.serializers import AssistantSettingSerializer
 from assistant.services import (AIUnavailable, DISCLAIMER,
@@ -1110,7 +1110,14 @@ class AssistantAskView(AssistantBaseView):
         if not name:
             name, raw_args = "answer_directly", {"reason": "unsupported"}
 
-        call = tools.validate(name, masker.restore(raw_args))
+        raw_args = masker.restore(raw_args)
+        call = tools.validate(name, raw_args)
+        # Where the question says the period, breakdown or subject outright,
+        # that beats what the model made of it.
+        call = tools.correct_from_words(
+            question, call, raw_args,
+            children=[name for token, name in masker.mapping.items()
+                      if token.startswith(CHILD)])
         # The three guards below read the question as typed: they run on this
         # machine, and a masked "CHILD" would read as the word "child" to the
         # first of them. Only the model and the log get the masked text.

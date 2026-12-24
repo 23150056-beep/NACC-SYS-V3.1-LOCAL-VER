@@ -1357,6 +1357,36 @@ Built 26 Aug 2026. A docked panel on every protected screen, backed by
   The stored question and tool call are the masked ones. CHAT_SYSTEM's
   examples are in the token form; that change needs the owner's
   `ai_eval --feature chat`.
+- **A reply the runtime drops is read from its tokens** (`recover_tool_call`
+  in `services.py`): the local model writes `"arguments": []`, Ollama's parser
+  rejects the whole call, and the user was told "I can't answer". `choose_tool`
+  asks for `logprobs` (top level, so nothing reloads) and reads the call from
+  them only when `tool_calls` is empty. Arguments that are not an object are
+  `{}` in both clients.
+- **A name that only partly matches is offered, never answered about**. A
+  stranger's "Kim Ulep" used to show the asker's Genoveva Ulep: the masker now
+  keeps the typed words around a name (`Masker._typed_name` before it,
+  `_words_after` behind it: "Kim Ulep", "Ulep Kim", "Ana Reyes Cruz", "Jr.";
+  a typed middle name the record contradicts too), and
+  `get_child_summary` answers `near: true` ("No child of yours is named ...
+  Did you mean") when the record lacks a word of the name asked for, even for
+  one child.
+- **The words typed settle what the model left out or misread**
+  (`tools.correct_from_words`, after `validate`, before the guards, in the
+  view and `ai_eval`): the period, "by/per/kada" breakdown and measure said
+  outright, and a few re-routes (every tool is read-only and scoped by
+  `request.user`), among them: one child named, nothing picked and the wording
+  asks about somebody ("how is", "kumusta", "tell me about"; never a request
+  to change something, a how-to or `general_knowledge`) is about that child, a
+  plain breakdown only the children have is not closures, and a missing
+  follow-up is a care gap. A re-route that could take a right call away is
+  kept to a list of plain words. "Today" never narrows flags the asker still
+  has to read. Literal words only; a question that needs
+  guessing gets no rule, and a range, a negation or a longer phrase ("the day
+  after tomorrow", "not closed", "bukas pang slot", "as of today") keeps what
+  the model sent. Measured by replaying recorded replies of the local 3B; the
+  hosted model was not measured. `CHAT_SYSTEM` and the tool payload are
+  unchanged.
 - **The model runtime stays on this machine**: `ollama_url` must be loopback
   unless `ASSISTANT_ALLOW_REMOTE_RUNTIME=true`, checked by the Settings API,
   the Django admin AND `get_ai_client()`, so an address saved any other way is
@@ -1390,9 +1420,8 @@ Built 26 Aug 2026. A docked panel on every protected screen, backed by
   **Measured on the owner's PC, 20 Oct 2026** (47 cases x 2, local 3B,
   median 4.2 s): the three to-do cases and both `CHILD` cases 2/2 clean, so
   the masking and the to-do wording hold. `consent tl` 0/2 (unassigned, then
-  concern search) - left as a known limit: the guards only ever DECLINE, and
-  re-routing it would be a guard asserting an answer; the "What do I need to
-  do?" chip answers it without the model. `stats pending tl` went to
+  concern search) - the words now settle it (below); the three guards
+  themselves still only DECLINE. `stats pending tl` went to
   `list_care_gaps` 1/2 - possibly the new wording; watch it on the next run.
   "What did I do last week?" (`get_statistics`) and "Caseload per
   psychologist?" (`count_people`) failed 2/2 before this work too. A runner

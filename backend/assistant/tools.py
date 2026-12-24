@@ -265,7 +265,7 @@ _PEOPLE_WHO_WORK_HERE = (
 
 _ABOUT_CHILDREN = (
     "child", "children", "kid", "kids", "bata", "batang", "case", "cases",
-    "caseload", "ward", "wards", "client", "clients",
+    "caseload", "ward", "wards", "client", "clients", "kaso",
 )
 
 
@@ -300,6 +300,392 @@ def correct_obvious_misroute(question, call):
     return call
 
 
+# --- words that settle an argument ---------------------------------------
+#
+# The model picks the tool; where the question SAYS the period, the breakdown
+# or the subject outright, those words are read here instead of trusted to the
+# model. Literal words only: a rule that needs guessing does not belong here.
+
+# Period words, as typed. A bare "ngayon" counts only when nothing else does.
+_PERIOD_WORDS = {_PUNCT.sub(" ", word): value
+                 for word, value in ALIASES["when"].items()}
+_PERIOD_WORDS.update({f"nung isang {tl}": f"last_{en}" for tl, en in (
+    ("linggo", "week"), ("buwan", "month"), ("taon", "year"))})
+_PERIOD_WORDS.update({f"{now} {word}": f"this_{en}"
+                      for now in ("ngayon", "ngayong")
+                      for word, en in (("linggo", "week"), ("buwan", "month"),
+                                       ("taon", "year"), ("week", "week"),
+                                       ("month", "month"), ("year", "year"))})
+# "So far", not the day: these name no period.
+_SO_FAR = ("as of today", "as of now", "up to today", "until now",
+           "hanggang ngayon", "sa ngayon")
+# A period word next to one of these means another day or a range.
+_RANGE_BEFORE = {"after", "before", "from", "until", "till", "since",
+                 "starting", "except", "but", "not", "hanggang", "simula",
+                 "mula", "bago", "maliban"}
+_RANGE_AFTER = {"until", "till", "hanggang"}
+# "linggo" is left out: it is also "week".
+_WEEKDAYS = ("monday", "tuesday", "wednesday", "thursday", "friday",
+             "saturday", "sunday", "lunes", "martes", "miyerkules",
+             "huwebes", "biyernes", "sabado")
+# "bukas" is also "open": "may bukas pang slot".
+_OPEN_BUKAS = re.compile(r"(?<= may) bukas(?= )|(?<= mga) bukas(?= )"
+                         r"| bukas(?= (?:na|pa|pang) )")
+
+_BREAKDOWN_LEAD = {"by", "per", "each", "every", "kada", "bawat"}
+_BREAKDOWN_WORDS = {
+    "case type": "case_type", "type": "case_type", "age": "age_band",
+    "age group": "age_band", "sex": "sex", "gender": "sex", "kasarian": "sex",
+    "psychologist": "psychologist", "reason": "reason", "month": "month",
+    "buwan": "month",
+}
+_WHY = ("why", "bakit")
+
+_CLOSED_WORDS = ("closed", "closure", "closures", "terminated", "isinara", "naisara")
+_SESSION_WORDS = ("no show", "no shows", "noshow", "noshows", "attendance")
+_INTAKE_WORDS = ("intake", "intakes", "new children", "bagong bata")
+# "came in last month": only with a period, but plain enough to overrule a
+# model that answered with every child on record.
+_ARRIVED_WORDS = ("came in", "new children", "bagong bata")
+# A closures question that says the opposite.
+_NEGATIONS = ("not", "never", "haven t", "hasn t", "isn t", "aren t",
+              "wasn t", "weren t", "hindi", "di", "wala pang")
+
+_CHILD_NOUNS = ("child", "children", "kid", "kids", "case", "cases", "bata",
+                "batang", "kaso")
+_CONSENT_WORDS = ("consent", "consents")
+_ABSENT_WORDS = ("no", "without", "missing", "lack", "lacks", "lacking",
+                 "unsigned", "wala", "walang", "kulang", "hasn t", "haven t",
+                 "needs")
+# Words a plain count of children is made of. One word outside this list
+# ("waiting", "psych", "people") and it is asking something else.
+_PLAIN_COUNT = frozenset((
+    "how many ilan ilang ang na ng mga the a active total all do does i we "
+    "have has my our ko natin namin akin ba po hawak are there is in right "
+    "now currently ngayon assigned to me").split()) | set(_CHILD_NOUNS)
+# What a plain "children by X" is made of. Anything else ("closing", "last
+# year", "left care") may really be about closures.
+_PLAIN_BREAKDOWN = _PLAIN_COUNT | _BREAKDOWN_LEAD | frozenset((
+    "show me list give number of break down type types case age group sex "
+    "gender kasarian psychologist").split())
+# What a plain count of pre-assessments still to do is made of. "Finished",
+# "consent", "psychologist" or "appointment" asks something else.
+_PLAIN_PRE_COUNT = _PLAIN_COUNT | frozenset((
+    "pre assessment assessments pending unfinished incomplete open still not "
+    "yet hindi pa tapos number of count their waiting").split())
+# Consent said to be missing, right next to the word.
+_CONSENT_MISSING = re.compile(
+    r" (?:no|without|missing|lacks?|lacking|unsigned|wala|walang|kulang|needs?"
+    r"|hasn t signed|haven t signed|(?:has|have) not signed)"
+    r"(?: (?:a|an|the|any|signed|valid|pang|pa|ng|na|sa"
+    r"|pirmadong|pirmado|pirma))* consents? ")
+_WHO_WORDS = ("who", "which", "whose", "sino", "sinong", "kanino", "kaninong", "alin",
+              "ilan", "ilang", "how many")
+# A question about the form or the word, not about which children.
+_ASKS_ABOUT = re.compile(
+    r"^ (?:what|where|how(?! many)|is|ano|paano|saan|can|could|may|do|does"
+    r"|should|why|bakit|pwede|kailangan|who (?:signs|can sign)) ")
+# A count of pre-assessments, or of the children with one to do.
+_PRE_COUNT = re.compile(
+    r"(?: (?:how many|ilan|ilang|number of|count of)|^ count)"
+    r"(?: (?:ang|na|ng|mga|of|the|pending|unfinished|open|active))*"
+    r" (?:pre assessments?|child|children|kids?|cases?|bata|batang|kaso) ")
+_OTHER_GAPS = ("follow up", "follow ups", "report", "reports", "overdue")
+_DURATION_WORDS = ("how long", "gaano katagal")
+# A report that is late, said together: "overdue for a report", "report is
+# missing". "Due to" is a reason, not lateness.
+_REPORT_LATE = re.compile(
+    r" (?:overdue|missing|due(?! to ))(?: (?:for|on|a|an|the|their|my|"
+    r"psych|psychological))* reports? "
+    r"| reports? (?:overdue|(?:is|are) (?:missing|due(?! to ))|(?:is|are) overdue) ")
+# Any of these and the flags may really be what was asked about.
+_SELF_REPORT_WORDS = ("flag", "flags", "flagged", "self report", "self reports",
+                      "survey", "surveys", "wrote", "written", "worrying",
+                      "worried", "answers", "answered", "said", "nakababahala",
+                      "sagot")
+_DONE_BY_ME = ("what did i do", "what have i done", "who did i see",
+               "who have i seen", "ano ang ginawa ko", "ano ginawa ko",
+               "ano ang mga ginawa ko", "ano mga ginawa ko",
+               "sino ang nakita ko", "sino nakita ko",
+               "sino ang mga nakita ko", "sino mga nakita ko") + tuple(
+                   # "Which", never "how many": a count stays a count.
+                   f"which {who} {seen}"
+                   for who in ("child", "children", "kid", "kids", "cases")
+                   for seen in ("did i see", "have i seen"))
+# A follow-up that is missing or needed, not one the asker means to do.
+_FOLLOW_UP_GAP = re.compile(
+    r" (?:no|without|needs?|missing|walang|wala|overdue|due|not had"
+    r"|hasn t had|haven t had)(?: (?:a|an|the|any|their|pa|ng|na))*"
+    r" follow ?ups? | follow ?ups? (?:(?:is|are) )?(?:overdue|due|missing) ")
+# Any of these and "not yet assigned" may really be the question.
+_ASSIGNING_WORDS = ("psychologist", "psychologists", "psych", "psikologo",
+                    "psychologo", "counselor", "counselors", "assign",
+                    "assigned", "unassigned", "assignment")
+# Wording that asks about a child, and nothing that asks to change one or how
+# to do something.
+_ABOUT_ONE = re.compile(
+    r"^ (?:(?:and|so|ok|okay|hi|hello|good morning|please|pls|po|paki"
+    r"|can you|could you|pwede mo bang) )*"
+    r"(?:tell me(?: more)? about|how is|how s|how has|what about|what is .* like"
+    r"|kumusta|kamusta|musta|(?:any )?(?:updates?|news) (?:on|about|for)"
+    r"|status of|summary of|summari[sz]e|brief me on|balita kay|ano na si) "
+    r"| (?:status|summary|updates?)(?: please| po)? $")
+# Who the asker will see is their own calendar, not who has a free slot.
+_TO_BE_SEEN_BY_ME = ("who am i seeing", "who will i see") + tuple(
+    f"{see} {me}" for see in ("kikitain", "makikita", "kikitain ba", "makikita ba")
+    for me in ("ako", "ko"))
+# Asking for room in a diary, not for who is already in it.
+_FREE_TIME_WORDS = ("psychologist", "psychologists", "psych", "psikologo",
+                    "book", "magbook", "mag book", "may oras", "opening",
+                    "openings", "free", "available", "slot", "slots", "libre", "bakante",
+                    "bakanteng")
+# "Today" beside one of these says when the asker will read the flags, not
+# which ones: leaving older unread flags out would hide them.
+_TO_READ_WORDS = ("review", "read", "check", "unread", "still", "need",
+                  "should", "have to", "dapat", "basahin", "kailangan")
+# Something missing or late: that half of the question is a care gap.
+_LACKING_WORDS = ("no", "not", "without", "missing", "due", "overdue", "still",
+                  "wala", "walang", "kulang", "hindi")
+_SESSION_NOUNS = ("session", "sessions", "appointment", "appointments")
+_FLAGGED_WORDS = ("been flagged", "who flagged", "anything flagged")
+_NOT_ABOUT_CHILDREN_FLAGS = ("mean", "means", "meaning", "ibig sabihin", "why",
+                             "bakit", "account", "password")
+
+
+def _named(words, phrases):
+    """Whether any of the phrases is in `words` as whole words."""
+    return any(f" {phrase} " in words for phrase in phrases)
+
+
+def _period_named(words):
+    """The one period the question names, or None for none, two different, or
+    one that is part of a longer phrase ("the day after tomorrow")."""
+    for phrase in _SO_FAR:
+        words = words.replace(f" {phrase} ", " | ")
+    words = _OPEN_BUKAS.sub(" |", words)
+    found = set()
+    # Longest first, and a bare "ngayon" last of all: it counts only when
+    # nothing else is named.
+    for phrase in sorted(_PERIOD_WORDS,
+                         key=lambda p: (p != "ngayon", len(p)), reverse=True):
+        if phrase == "ngayon" and found:
+            continue
+        padded = f" {phrase} "
+        while padded in words:
+            before, _, after = words.partition(padded)
+            before = [w for w in before.split() if w != "the"]
+            if (_RANGE_BEFORE.intersection(before[-1:])
+                    or _RANGE_AFTER.intersection(after.split()[:1])):
+                return None
+            found.add(_PERIOD_WORDS[phrase])
+            words = words.replace(padded, " | ", 1)
+    if found <= {"today"} and _named(words, _WEEKDAYS):
+        return None
+    return found.pop() if len(found) == 1 else None
+
+
+def _breakdown_named(words):
+    """The one breakdown asked for with "by", "per", "kada"..., or None."""
+    parts = words.split()
+    found = set()
+    for i, word in enumerate(parts):
+        noun = " ".join(parts[i:i + 2])
+        if noun not in _BREAKDOWN_WORDS:
+            noun = word.removesuffix("s") if word != "sex" else word
+        if not i or noun not in _BREAKDOWN_WORDS:
+            continue
+        # "by" must sit on the noun ("seen by a psychologist" and "by month
+        # end" are no breakdown); "this month" is a period.
+        said = ((parts[i - 1] == "by" and parts[i + 1:i + 2] != ["end"])
+                or (_BREAKDOWN_LEAD - {"by"}).intersection(parts[max(i - 2, 0):i]))
+        if (said and parts[i - 1] not in ("this", "last", "next")
+                and not {"not", "hindi"}.intersection(parts[max(i - 3, 0):i])):
+            found.add(_BREAKDOWN_WORDS[noun])
+    return found.pop() if len(found) == 1 else None
+
+
+def _rerouted(words, call, children):
+    """(tool, args) where the words say the model took the wrong tool."""
+    reason = call.args.get("reason")
+
+    by_psychologist = {"measure": "children", "by": "psychologist"}
+    each = [f"{lead} {who}" for lead in _BREAKDOWN_LEAD - {"by"}
+            for who in ("psychologist", "psychologists")]
+    how_many_psychologists = [
+        f"{count} {who}" for count in ("how many", "ilan", "ilang", "ilan ang",
+                                       "number of", "total", "count of")
+        for who in ("psychologist", "psychologists")]
+    if (call.tool == "count_people" and call.args.get("role") == "psychologist"
+            and not _named(words, how_many_psychologists)
+            and (_named(words, ("caseload", "caseloads"))
+                 or (_named(words, _CHILD_NOUNS) and _named(words, each)))):
+        return "get_statistics", by_psychologist
+
+    # "Cases by type" answered with closures: the breakdown asked for is one
+    # only the children have, and the question says nothing else.
+    if (call.tool == "get_statistics" and call.args.get("measure") == "closures"
+            and _named(words, _CHILD_NOUNS)
+            and _PLAIN_BREAKDOWN.issuperset(words.split())):
+        by = _breakdown_named(words)
+        if by in STAT_BY["children"] - STAT_BY["closures"]:
+            return "get_statistics", {"measure": "children", "by": by}
+
+    # A missing follow-up is a care gap, not a child with no psychologist.
+    if (call.tool == "list_unassigned_children"
+            and _FOLLOW_UP_GAP.search(words)
+            and not _named(words, _ASSIGNING_WORDS)):
+        return "list_care_gaps", {}
+
+    # A plain count of children answered as a count of colleagues, or as the
+    # list of those with no psychologist.
+    if (call.tool in ("count_people", "list_unassigned_children")
+            and _named(words, ("how many", "ilan", "ilang"))
+            and _named(words, _CHILD_NOUNS)
+            and _PLAIN_COUNT.issuperset(words.split())):
+        return "get_statistics", {}
+
+    if (not children and _named(words, _CONSENT_WORDS)
+            and (_CONSENT_MISSING.search(words)
+                 # "no show" is attendance, not an absence.
+                 or (_named(words, _WHO_WORDS)
+                     and _named(words.replace(" no show", " "), _ABSENT_WORDS)))
+            and call.tool not in ("list_care_gaps", "get_child_summary")
+            # "Sessions today with no consent" is the calendar's question.
+            and not (call.tool == "list_my_appointments"
+                     and _named(words, _SESSION_NOUNS) and _period_named(words))
+            and not (call.tool == "search_children_by_concern"
+                     and _named(words, ("without their", "without his", "without her")))
+            and not (call.tool == "answer_directly"
+                     and (reason == "general_knowledge" or _ASKS_ABOUT.search(words)))):
+        return "list_care_gaps", {}
+
+    if (_PRE_COUNT.search(words)
+            and _named(words, ("pre assessment", "pre assessments"))
+            and _PLAIN_PRE_COUNT.issuperset(words.split())
+            # "Tapos" alone is finished; only "hindi pa tapos" is pending.
+            and (_named(words, ("hindi",)) or not _named(words, ("tapos",)))
+            and (call.tool in ("list_unassigned_children", "count_people",
+                               "list_care_gaps")
+                 or (call.tool == "answer_directly" and reason != "general_knowledge"))):
+        return "get_statistics", {"measure": "pre_assessments"}
+
+    period = _period_named(words)
+    if (period in APPOINTMENT_PERIODS and _named(words, _DONE_BY_ME)
+            and (not call.ok or call.tool == "get_statistics"
+                 or (call.tool == "list_care_gaps"
+                     and not _named(words, _LACKING_WORDS)))):
+        return "list_my_appointments", {"when": period}
+    if (period in APPOINTMENT_PERIODS and _named(words, _TO_BE_SEEN_BY_ME)
+            and not _named(words, _FREE_TIME_WORDS)
+            and (not call.ok or call.tool == "find_availability")):
+        return "list_my_appointments", {"when": period}
+
+    if (call.tool == "list_self_report_flags" and _REPORT_LATE.search(words)
+            and not _named(words, _SELF_REPORT_WORDS)):
+        return "list_care_gaps", {}
+
+    if (call.tool == "answer_directly" and reason != "general_knowledge"
+            and _named(words, _FLAGGED_WORDS)
+            and not _named(words, _NOT_ABOUT_CHILDREN_FLAGS)
+            and not words.startswith(" what does ")):
+        # Flags only look back.
+        if period in FUTURE_ONLY or (
+                period == "today" and _named(words, _TO_READ_WORDS)):
+            period = None
+        return "list_self_report_flags", {"period": period} if period else {}
+
+    # One child named, nothing picked and the wording asks about somebody:
+    # the question is about that child. Last, so every rule above has had its
+    # say.
+    if (call.ok and call.tool == "answer_directly" and len(children) == 1
+            and reason != "general_knowledge" and _ABOUT_ONE.search(words)
+            and not _named(words, ("how to",))):
+        return "get_child_summary", {"name": children[0]}
+    return None
+
+
+def correct_from_words(question, call, raw_args, *, children=()):
+    """`call`, with what the question says outright put right.
+
+    Reads the question as typed, on this machine. `children` holds what each
+    child named in it stands for, in the masker's words. `call` may be one validate()
+    refused; it is replaced only by a call validate() accepts. Unlike the
+    guards below, this can send a question to another tool: every tool is
+    read-only and takes its scope from request.user, so no re-route can show
+    anybody anything they could not already ask for.
+    """
+    words = f" {' '.join(_PUNCT.sub(' ', str(question or '').lower()).split())} "
+    other = _rerouted(words, call, children)
+    if other:
+        fixed = validate(*other)
+        return fixed if fixed.ok else call
+
+    spec = REGISTRY.get(call.tool)
+    if spec is None:
+        return call
+    args = {_clean_key(k): v for k, v in (raw_args or {}).items()}
+    changed = False
+    period = _period_named(words)
+
+    if call.tool == "get_statistics":
+        sent = str(args.get("measure") or "").strip().lower()
+        # A breakdown written into `measure` ("sex") is no measure at all.
+        misplaced = (sent not in STAT_MEASURES and sent not in ALIASES["measure"]
+                     and (sent in STAT_BREAKDOWNS or sent in ALIASES["by"])
+                     and _breakdown_named(words))
+        if misplaced:
+            args.pop("measure")
+            changed, sent = True, ""
+        # A breakdown asked for that the new measure does not have keeps the
+        # model's measure: moving it would drop the table.
+        by = validate(call.tool, {"by": args.get("by") or "none"}).args.get("by")
+        wanted = by if by not in (None, "none") else _breakdown_named(words)
+        found = []
+        if sent == "children" and period and _named(words, _ARRIVED_WORDS):
+            found = ["intake"]
+        elif sent in ("", "any", "all"):
+            found = [measure for measure, said in (
+                ("closures", period and _named(words, _CLOSED_WORDS)
+                 and not _named(words, _NEGATIONS)),
+                ("sessions", _named(words, _SESSION_WORDS)),
+                ("intake", _named(words, _INTAKE_WORDS)
+                 or (period and _named(words, _ARRIVED_WORDS)))) if said]
+        if len(found) == 1 and (not wanted or wanted in STAT_BY[found[0]]):
+            args["measure"], changed = found[0], True
+        # The measure as it now stands, before a breakdown or period is added.
+        now = validate(call.tool, {"measure": args.get("measure", "children")})
+        measure = now.args.get("measure")
+        if misplaced or str(args.get("by") or "none").strip().lower() == "none":
+            by = _breakdown_named(words)
+            if measure == "closures" and not by and _named(words, _WHY):
+                by = "reason"
+            if by and by in STAT_BY.get(measure, ()) and args.get("by") != by:
+                args["by"], changed = by, True
+        param = "period" if measure in STAT_DATED else None
+    else:
+        param = next((p for p in ("when", "period") if p in spec["schema"]), None)
+
+    # What is looked back over (flags, dated counts) has no future.
+    if param == "period" and period in FUTURE_ONLY:
+        period = None
+    if (call.tool == "list_self_report_flags" and period == "today"
+            and _named(words, _TO_READ_WORDS)):
+        period = None
+    # A bare "ngayon" is also just "now": it fills a gap, and replaces nothing.
+    if (period == "today" and call.ok and param in call.args
+            and _period_named(words.replace(" ngayon ", " | ")) is None):
+        period = None
+
+    if (param and period in spec["schema"][param]["enum"]
+            and call.args.get(param) != period):
+        args[param], changed = period, True
+
+    if not changed:
+        return call
+    fixed = validate(call.tool, args)
+    return fixed if fixed.ok else call
+
+
 # Imperatives, not topics. "schedule" is absent on purpose — it appears in
 # "what is my schedule today?", which is a question this assistant answers.
 # "send" is deliberately absent. "Send me the list of children needing
@@ -310,6 +696,20 @@ _ACTION_VERBS = (
     "edit", "assign", "reassign", "upload", "approve", "deactivate",
     "magdagdag", "magbook", "burahin", "palitan", "tanggalin", "idagdag",
 )
+
+
+def _leading_word(words):
+    """The first word of the question, where an imperative puts its verb.
+
+    Tagalog forms an imperative by prefixing the verb: "i-reset mo ang
+    password". _PUNCT has already turned that hyphen into a space, so the verb
+    is the second word and "i" is the first - stepping over it covers every i-
+    verb without listing them.
+    """
+    parts = words.split()
+    if parts[:1] == ["i"] and len(parts) > 1:
+        return parts[1]
+    return parts[0] if parts else ""
 
 
 def correct_action_request(question, call):
@@ -331,17 +731,7 @@ def correct_action_request(question, call):
     """
     if not call.ok:
         return call
-    words = _PUNCT.sub(" ", str(question or "").lower()).split()
-    if not words:
-        return call
-    # Tagalog forms an imperative by prefixing the verb: "i-reset mo ang
-    # password". _PUNCT has already turned that hyphen into a space, so the
-    # verb is the second word and "i" is the first — checking the pair covers
-    # every i- verb without listing them.
-    leading = words[0]
-    if leading == "i" and len(words) > 1:
-        leading = words[1]
-    if leading in _ACTION_VERBS:
+    if _leading_word(_PUNCT.sub(" ", str(question or "").lower())) in _ACTION_VERBS:
         return ToolCall(tool="answer_directly",
                         args={"reason": "action_request"}, echo="")
     return call
@@ -1208,9 +1598,8 @@ def _resolve_summary(request, args):
     asker's scope like the name is, so a number that is not theirs is "none".
     """
     from assistant.brief_facts import brief_facts
+    from assistant.redact import fold
     from assistant.views import _brief_only_author, _role
-
-    from django.db.models import Q
 
     child_id = args.get("child_id")
     if child_id is not None:
@@ -1218,33 +1607,57 @@ def _resolve_summary(request, args):
         if not matches:
             return {"kind": "summary", "match": "none", "name": ""}
     else:
-        # The exact phrase first, so a full name keeps matching exactly as
-        # before and nothing gets looser. Only when that finds nothing does the
-        # search widen to any single word - which is what rescues "Maria Reyes"
-        # for a record reading "Maria Santos", and "si Maria" for "Maria".
+        # Names are compared as the masker compares them (case and accents
+        # folded), here rather than in the query: a name typed without its
+        # enye must still find the child.
         #
-        # Before either: a name that is EXACTLY one child's recorded name means
-        # that child, even when it also sits inside another record - "Maria
-        # Santos" inside "Maria Santos-Cruz". Without this, choosing a name from
-        # the "which one?" list asked the same question again. Two children
+        # First, a name that is EXACTLY one child's recorded name means that
+        # child, even when it also sits inside another record - "Maria Santos"
+        # inside "Maria Santos-Cruz". Without this, choosing a name from the
+        # "which one?" list asked the same question again. Two children
         # recorded under the identical name still come back as "several": a
         # name cannot tell them apart, and guessing between them would be worse
         # (the chips tell them apart by number).
-        exact = list(_scope(request).filter(fullname__iexact=args["name"].strip())[:2])
-        matches = (exact if len(exact) == 1 else
-                   list(_scope(request).filter(fullname__icontains=args["name"])[:6]))
-        if not matches:
-            query = Q()
-            for word in _name_words(args["name"]):
-                query |= Q(fullname__icontains=word)
-            if query:
-                matches = list(_scope(request).filter(query)[:6])
+        #
+        # Then whole words: a record holding every word asked for. One that
+        # lacks a word ("Maria Reyes" for "Maria Santos", "Ana" inside
+        # "Mariana") is only a guess: it is offered ("near"), never answered
+        # about as if it were the child named.
+        asked = fold(args["name"])[0].strip()
+        words = set(_name_words(asked))
+        # "Kay" typed with a capital is a first name, not the particle.
+        if re.search(r"\bKay\b", args["name"]):
+            words.add("kay")
+        if not words:
+            return {"kind": "summary", "match": "none", "name": args["name"]}
+        # The middle name is matched too: the full name holds only its initial.
+        records = [(c, fold(c.fullname)[0], fold(c.middle_name)[0])
+                   for c in _scope(request)]
+        exact = [c for c, name, _ in records if name == asked]
+        # Where the record has a middle name, an initial typed must begin one
+        # of its words; where it has none, an initial says nothing.
+        initials = [w for w in re.findall(r"[\w']+", asked) if len(w) == 1]
+
+        def holds(name, middle):
+            said = re.findall(r"[\w']+", f"{name} {middle}")
+            return words <= set(said) and (not middle or all(
+                any(w.startswith(i) for w in said) for i in initials))
+
+        matches = exact if len(exact) == 1 else [
+            c for c, name, middle in records if holds(name, middle)]
+        near = not matches
+        if near:
+            matches = [c for c, name, _ in records if any(w in name for w in words)]
         if not matches:
             return {"kind": "summary", "match": "none", "name": args["name"]}
-        if len(matches) > 1:
-            return {"kind": "summary", "match": "several", "name": args["name"],
-                    "items": [{"id": c.id, "name": c.fullname, "ref": _child_ref(c)}
-                              for c in matches]}
+        matches = matches[:6]
+        if near or len(matches) > 1:
+            several = {"kind": "summary", "match": "several", "name": args["name"],
+                       "items": [{"id": c.id, "name": c.fullname, "ref": _child_ref(c)}
+                                 for c in matches]}
+            if near:
+                several["near"] = True
+            return several
 
     child = matches[0]
     remarks = child.remarks.select_related("author")

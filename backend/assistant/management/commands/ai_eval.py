@@ -22,6 +22,7 @@ If it does not answer the command stops there with the URL and model it tried:
 every draft failing one by one, with a table of zeros after them, reads as "no
 data" when the truth is "the model server was not running".
 """
+import re
 import time
 
 from django.conf import settings
@@ -839,6 +840,10 @@ class Command(BaseCommand):
 
                 found = {}
                 call = tools.validate(tool or "answer_directly", raw)
+                call = tools.correct_from_words(
+                    question, call, raw,
+                    # Here the token is all the name there is.
+                    children=sorted(set(re.findall(r"\bCHILD(?: \d+)?\b", question))))
                 call = tools.correct_obvious_misroute(question, call)
                 call = tools.correct_action_request(question, call)
                 call = tools.correct_greeting(question, call)
