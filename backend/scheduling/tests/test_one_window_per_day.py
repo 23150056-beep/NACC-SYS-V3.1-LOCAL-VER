@@ -162,8 +162,7 @@ class OneOffReplacesWeeklyTest(SchedulingBase):
         self.assertTrue(all("13:00" <= s["start"] < "15:00" for s in day["slots"]))
 
     def test_why_empty_and_free_windows_follow_the_override(self):
-        wins = availability.free_windows(self.psy, self.wed, self.wed + timedelta(days=1),
-                                         now=timezone.localtime() - timedelta(days=30))
+        wins = availability.free_windows(self.psy, self.wed, self.wed + timedelta(days=1))
         self.assertEqual([("13:00", "15:00", 1)],
                          [(w["start"], w["end"], w["remaining"]) for w in wins])
 

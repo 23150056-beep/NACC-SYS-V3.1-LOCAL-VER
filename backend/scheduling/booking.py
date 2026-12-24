@@ -203,11 +203,11 @@ class Diary:
                 return block
         return None
 
-    def _capacity_left(self, block, local_start):
+    def capacity_left(self, block, day):
         """Places left in `block` that date, counted by start time within it.
         `block` comes from blocks_on(), so a dated override's capacity is the
         one that applies and the weekly window it replaces is not added."""
-        taken = sum(1 for s in self._psych_by_day.get(local_start.date(), ())
+        taken = sum(1 for s in self._psych_by_day.get(day, ())
                     if block.start_time <= s.local_start.time() < block.end_time)
         return block.capacity - taken
 
@@ -258,7 +258,7 @@ class Diary:
             if block is None:
                 return {"start": "That time is outside the psychologist's availability "
                                  "window, or the session would run past the end of it."}
-            if self._capacity_left(block, local_start) <= 0:
+            if self.capacity_left(block, day) <= 0:
                 return {"start": "That availability block is fully booked."}
 
         clash = self._clash(self.psych_sessions, start, end)

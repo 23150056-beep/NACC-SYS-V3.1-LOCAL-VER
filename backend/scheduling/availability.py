@@ -1,17 +1,12 @@
-"""Where a psychologist's bookable windows are worked out.
+"""A psychologist's open windows over a range of days, for the assistant.
 
-Extracted so there is one copy of the capacity rule rather than three. It was
-already mirrored between AvailabilityViewSet.next_slots and
-AppointmentViewSet._validate_booking, with a comment in each saying so; the
-chatbot asking "who is free on Friday?" would have been the third, and three
-copies of an arithmetic rule is three chances for the booking screen, the
-booking endpoint and the assistant to disagree about whether a slot exists.
+No rule of its own: the diary and slot grid in scheduling/booking.py decide
+what can be booked (leave, clashes, capacity, past times), so what is offered
+here books.
 """
-from datetime import datetime, time, timedelta
+from datetime import timedelta
 
 from django.utils import timezone
-
-from scheduling.models import Appointment, AvailabilityBlock
 
 
 def blocks_for_day(blocks, day):
@@ -31,49 +26,33 @@ def blocks_for_day(blocks, day):
             and b.weekday == day.weekday()]
 
 
-def free_windows(psychologist, start_date, end_date, now=None):
-    """Bookable windows with spare capacity for one psychologist, [start, end).
+def free_windows(psychologist, start_date, end_date):
+    """Windows with at least one bookable 60-minute start, [start, end).
 
-    Every non-cancelled appointment starting inside a block's time window
-    occupies one of its places — the same arithmetic the booking endpoint
-    applies when it accepts or refuses. What is offered here can therefore
-    always actually be booked.
-
-    A window that has already begun today is not an opening: the appointment
-    serializer refuses a start in the past, so offering it produces a slot
-    that can only ever answer "cannot book an appointment in the past".
+    `remaining` is the places left in the window, counted by the sessions that
+    start inside it. A window already begun today is offered only while a start
+    in it is still ahead.
     """
-    now = now or timezone.localtime()
-    today = now.date()
-    blocks = list(AvailabilityBlock.objects.filter(
-        psychologist=psychologist, active=True))
-    if not blocks:
-        return []
+    from scheduling import booking      # booking imports blocks_for_day
 
-    windows, day = [], start_date
-    while day < end_date:
-        if day < today:                      # the past is never bookable
-            day += timedelta(days=1)
-            continue
-        day_start = timezone.make_aware(datetime.combine(day, time.min))
-        for block in blocks_for_day(blocks, day):
-            if day == today and block.start_time <= now.time():
-                continue
-            taken = (Appointment.objects
-                     .filter(psychologist=psychologist,
-                             start__gte=day_start,
-                             start__lt=day_start + timedelta(days=1))
-                     .exclude(status=Appointment.CANCELLED)
-                     .filter(start__time__gte=block.start_time,
-                             start__time__lt=block.end_time)
-                     .count())
-            remaining = block.capacity - taken
-            if remaining > 0:
+    first = max(start_date, timezone.localdate())      # the past is never bookable
+    last = end_date - timedelta(days=1)
+    if first > last:
+        return []
+    diary = booking.Diary.load(psychologist, None, first, last)
+
+    windows, day = [], first
+    while day <= last:
+        starts = [slot["start"] for slot in booking.slots_on(diary, day)]
+        for block in sorted(diary.blocks_on(day), key=lambda b: b.start_time):
+            opens, closes = f"{block.start_time:%H:%M}", f"{block.end_time:%H:%M}"
+            remaining = diary.capacity_left(block, day)
+            if remaining > 0 and any(opens <= start < closes for start in starts):
                 windows.append({
                     "date": day.isoformat(),
                     "weekday": day.strftime("%A"),
-                    "start": str(block.start_time)[:5],
-                    "end": str(block.end_time)[:5],
+                    "start": opens,
+                    "end": closes,
                     "remaining": remaining,
                 })
         day += timedelta(days=1)
