@@ -1,11 +1,20 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
-import { askAssistant, runFollowup, sendFeedback } from '../api/assistant';
-import { useAssistant } from '../context/AssistantContext';
+import { matchPath, useLocation, useNavigate } from 'react-router-dom';
+import { askAssistant, getBriefFacts, runFollowup, sendFeedback } from '../api/assistant';
+import { WRITE_EVENT } from '../api/client';
+import { DOCK_FROM, useAssistant } from '../context/AssistantContext';
 import { useAuth } from '../context/AuthContext';
+import { useCensus } from '../context/CensusContext';
 import { useLayout } from '../context/LayoutContext';
 import { Icon, LiveStatus } from '../ui';
 import { useDialogBehaviour } from '../ui/useDialogBehaviour';
+import { clock } from '../utils/time';
 import Answer, { Line } from './assistant/Answer';
+import { NowBoard, RecordBoard } from './assistant/NowBoard';
+import { useNowBoard, waitingLabel } from './assistant/useNowBoard';
+import { RunCard } from './assistant/RunCard';
+import { leftWords, useChildRun } from './assistant/useChildRun';
+import './assistant/assistant.css';
 
 /* The chatbot, docked on every protected screen.
  *
@@ -26,15 +35,18 @@ import Answer, { Line } from './assistant/Answer';
  *    more doors to the same panel.
  *  - The panel is a dialog named by its heading. Above 640px it is docked and
  *    leaves the page usable; Esc closes it and focus goes back to whatever
- *    opened it. Below 640px it covers the screen, so it is modal: the shared
+ *    opened it. From 1180 it can be kept beside the page instead: a column of
+ *    the shell and a complementary region, closed by Esc the same way. Below 640px it covers the screen, so it is modal: the shared
  *    dialog behaviour (ui useDialogBehaviour) traps Tab, answers Esc and
  *    returns focus, exactly as a Drawer does.
  *  - The conversation is a polite log. A pending reply is aria-busy, and the
- *    box stays readOnly (not disabled) while it waits, so focus and typing
- *    survive the two to nineteen seconds a model takes.
- *  - Starter questions and "Ask about this child" run through
- *    /assistant/followup/ with NO model, so they answer at once and still work
- *    when the model is stopped.
+ *    box stays readOnly (not disabled) while a typed question waits, so focus
+ *    and typing survive the two to nineteen seconds a model takes.
+ *  - Starter questions, filters and "Ask about this child" run through
+ *    /assistant/followup/ with NO model, so they answer at once, still work
+ *    when the model is stopped, and are never held up by a typed question.
+ *  - With nothing asked yet it shows what is waiting (assistant/NowBoard), or
+ *    on a child's page that record. Neither uses the model.
  */
 
 /* Fallback only. The real list is served per role by
@@ -61,88 +73,103 @@ const UNAVAILABLE = {
 };
 const UNAVAILABLE_DEFAULT = 'The assistant is unavailable right now. Everything else still works.';
 
-/* Three dots, the gesture everyone already reads as "it is working". A real
- * status carrying the words, with the dots left to the eye. */
-function Typing() {
+// Which starter questions come first on which screen. Only reorders what the
+// server offered.
+const FIRST_ON = [
+  [/^\/schedule/, ['list_my_appointments', 'find_availability']],
+  [/^\/(monitoring|reports?)/, ['list_self_report_flags']],
+];
+
+function ordered(examples, path) {
+  const first = FIRST_ON.find(([re]) => re.test(path))?.[1];
+  if (!first) return examples;
+  const rank = (e) => { const i = first.indexOf(e.tool); return i < 0 ? first.length : i; };
+  return [...examples].sort((a, b) => rank(a) - rank(b));
+}
+
+// A 429 says which of the two hourly limits was hit.
+function limitMessage(err, byModel) {
+  const seconds = /available in (\d+) second/.exec(err.response.data?.detail || '')?.[1];
+  const minutes = seconds ? Math.max(1, Math.ceil(seconds / 60)) : 0;
+  const when = minutes ? ` Try again in about ${minutes} minute${minutes === 1 ? '' : 's'}.` : ' Try again later.';
+  return byModel
+    ? `You have reached the hourly limit for typed questions.${when} The buttons are counted separately and still answer.`
+    : `You have reached the hourly limit for the buttons and filters.${when} Typed questions are counted separately.`;
+}
+
+function failureOf(err, byModel) {
+  // 503 is the assistant switched off or the runtime down; the reason is a
+  // fixed code. Neither is an error the user caused.
+  const code = err?.response?.status;
+  if (code === 503) return UNAVAILABLE[err.response.data?.reason] || UNAVAILABLE_DEFAULT;
+  if (code === 429) return limitMessage(err, byModel);
+  return 'Something went wrong on the way to the assistant.';
+}
+
+/* Three dots, the gesture everyone already reads as "it is working". The words
+ * of what is happening are beside them; the live region says them aloud. */
+function Typing({ text }) {
   return (
-    <div role="status" style={{ display: 'flex', gap: 4, alignItems: 'center', padding: '4px 2px' }}>
-      <span className="racco-sr-only">The assistant is answering</span>
-      {[0, 1, 2].map((i) => (
-        <span
-          key={i}
-          aria-hidden="true"
-          className="racco-typing-dot"
-          style={{
-            width: 6, height: 6, borderRadius: '50%',
-            background: 'var(--text-muted)',
-            animationDelay: `${i * 0.16}s`,
-          }}
-        />
-      ))}
+    <div className="as-typing">
+      <span aria-hidden="true" className="as-dots">
+        {[0, 1, 2].map((i) => (
+          <span key={i} className="racco-typing-dot" style={{ animationDelay: `${i * 0.16}s` }} />
+        ))}
+      </span>
+      <span>{text}</span>
     </div>
   );
 }
 
-/* A suggestion pill. One component for the empty panel's example questions
- * and for the follow-ups under an answer, so the two cannot drift apart. The
- * small size is still 26px tall — above WCAG 2.2's 24px target minimum. */
-function Chip({ children, onClick, disabled = false, small = false }) {
+/* A suggestion pill, for the starter questions, a child's and the follow-ups
+ * under an answer, so they cannot drift apart. */
+function Chip({ children, onClick, disabled = false }) {
   return (
-    <button
-      type="button"
-      onClick={onClick}
-      disabled={disabled}
-      style={{
-        cursor: disabled ? 'default' : 'pointer',
-        padding: small ? '5px 11px' : '7px 12px',
-        background: 'var(--surface)',
-        border: '1px solid var(--border-strong)',
-        borderRadius: 'var(--radius-pill)',
-        color: 'var(--text-body)', font: 'inherit', fontSize: 12.5,
-        opacity: disabled ? 0.6 : 1,
-        transition: 'background var(--dur-fast) var(--ease-out)',
-      }}
-      onMouseEnter={(e) => { if (!disabled) e.currentTarget.style.background = 'var(--surface-brand-soft)'; }}
-      onMouseLeave={(e) => { e.currentTarget.style.background = 'var(--surface)'; }}
-    >{children}</button>
+    <button type="button" className="as-chip" onClick={onClick} disabled={disabled}>{children}</button>
   );
 }
 
-function Chips({ children, label, style }) {
+function Chips({ children, label }) {
+  return <div role="group" aria-label={label} className="as-chips">{children}</div>;
+}
+
+/* An answer's arguments that can be changed in place. */
+function Filters({ turn, onChange }) {
+  if (!turn.filters?.length) return null;
   return (
-    <div role="group" aria-label={label} style={{ display: 'flex', flexWrap: 'wrap', gap: 7, ...style }}>
-      {children}
+    <div className="as-filters">
+      {turn.filters.map((f) => {
+        const current = turn.choice?.param === f.param
+          ? turn.choice.index
+          : Math.max(0, f.options.findIndex((o) => o.value === f.value));
+        return (
+          <label key={f.param}>
+            <span>{f.label}</span>
+            <select value={current} onChange={(e) => onChange(turn, f, Number(e.target.value))}>
+              {f.options.map((o, i) => <option key={o.label} value={i}>{o.label}</option>)}
+            </select>
+          </label>
+        );
+      })}
     </div>
   );
 }
-
-// WCAG 2.2 AA target size: 24px square, not the 13px icon inside it.
-const THUMB = {
-  width: 24, height: 24, display: 'inline-flex', alignItems: 'center',
-  justifyContent: 'center', border: '1px solid var(--border)',
-  borderRadius: 'var(--radius-md)', background: 'var(--surface)',
-  color: 'var(--text-muted)', cursor: 'pointer', padding: 0,
-};
 
 /* Did this answer help? The verdict lands on the same log row as the answer,
  * which is what lets an administrator see an answer that LOOKED fine and was
  * not — the one failure no amount of logging on the server can detect. */
 function Feedback({ rated, onRate }) {
-  const row = {
-    display: 'flex', alignItems: 'center', gap: 6, marginTop: 8, paddingTop: 7,
-    borderTop: '1px solid var(--border)', fontSize: 12, color: 'var(--text-muted)',
-  };
   if (rated === 'helpful' || rated === 'not_helpful') {
-    return <div style={row}>Thanks — noted.</div>;
+    return <div className="as-rate">Thanks — noted.</div>;
   }
   return (
-    <div style={row}>
+    <div className="as-rate">
       <span>{rated === 'error' ? "Couldn't save that — try again?" : 'Did this help?'}</span>
-      <button type="button" style={THUMB} aria-label="This answer helped"
+      <button type="button" className="as-thumb" aria-label="This answer helped"
               onClick={() => onRate('helpful')}>
         <Icon name="thumbs-up" size={13} />
       </button>
-      <button type="button" style={THUMB} aria-label="This answer did not help"
+      <button type="button" className="as-thumb" aria-label="This answer did not help"
               onClick={() => onRate('not_helpful')}>
         <Icon name="thumbs-down" size={13} />
       </button>
@@ -150,7 +177,7 @@ function Feedback({ rated, onRate }) {
   );
 }
 
-/* What the header line and the launcher's dot say, from what is known: the
+/* What the header line says, from what is known: the
  * administrator's switch (capabilities), and how the last typed question went.
  * Green means the model answered; nothing else is dressed as working. */
 function statusOf({ enabled, health, hosted }) {
@@ -164,27 +191,9 @@ function statusOf({ enabled, health, hosted }) {
     };
   }
   if (health === 'ok') {
-    return { key: 'ok', text: 'Answers read from your own records', dot: 'var(--success-500)', ink: 'var(--success-700)' };
+    return { key: 'ok', text: 'From your own records', dot: 'var(--success-500)', ink: 'var(--success-700)' };
   }
-  return { key: 'unknown', text: 'Answers read from your own records', dot: 'var(--ink-400)', ink: 'var(--text-muted)' };
-}
-
-const bubble = {
-  background: 'var(--surface)', border: '1px solid var(--border)',
-  borderRadius: '4px 14px 14px 14px', padding: '10px 12px',
-};
-
-function AssistantAvatar() {
-  return (
-    <div aria-hidden="true" style={{
-      width: 24, height: 24, borderRadius: '50%', flex: 'none',
-      background: 'var(--surface-brand-soft)', color: 'var(--brand)',
-      display: 'flex', alignItems: 'center', justifyContent: 'center',
-      marginTop: 2,
-    }}>
-      <Icon name="sparkles" size={12} />
-    </div>
-  );
+  return { key: 'unknown', text: 'From your own records', dot: 'var(--ink-400)', ink: 'var(--text-muted)' };
 }
 
 export default function AssistantPanel() {
@@ -192,41 +201,119 @@ export default function AssistantPanel() {
   // nothing outside the component could reach a useState here.
   const {
     open, closeAssistant, toggleAssistant, caps, enabled, drafting,
-    request, takeRequest,
+    request, takeRequest, record, pinned, setPinned, quiet,
   } = useAssistant();
   const { user } = useAuth();
+  const { refreshAll, refreshIfStale, failed: censusFailed } = useCensus();
   const role = user?.role_name;
-  const narrow = useLayout().width < 640;
+  const firstName = (user?.fullname || user?.username || '').split(' ')[0];
+  const { width, dockOpen: docked } = useLayout();
+  const narrow = width < 640;
+  const { pathname } = useLocation();
+  const navigate = useNavigate();
   const panelId = 'assistant-panel';
   const titleId = useId();
 
   const [question, setQuestion] = useState('');
-  const [busy, setBusy] = useState(false);
   const [turns, setTurns] = useState([]);
   // 'unknown' until a typed question has been tried; then what happened.
   const [health, setHealth] = useState('unknown');
+  const [slow, setSlow] = useState(false);
   const scroller = useRef(null);
+  const form = useRef(null);
   const input = useRef(null);
   const launcher = useRef(null);
   const opener = useRef(null);
   const wasOpen = useRef(false);
+  const boardRef = useRef(null);
+  const nextId = useRef(0);
+  const focusTurn = useRef(null);
+  // The typed question that is out (only a second TYPED one waits), the chips
+  // already running, and the newest request per turn for its filters.
+  const typing = useRef(null);
+  const running = useRef(new Set());
+  const latest = useRef(new Map());
 
+  const typed = turns.find((t) => t.pending && t.byModel);
+  const busy = Boolean(typed);
+  const pending = turns.some((t) => t.pending);
   const hosted = !drafting;
   const status = statusOf({ enabled, health, hosted });
+  const { board, ready, failed, total } = useNowBoard(boardRef);
+
+  // Another person starts with a new conversation; a reply that is still on
+  // its way belongs to a turn that is gone, so it lands nowhere.
+  const userId = user?.id;
+  const clear = useCallback(() => {
+    typing.current = null;
+    running.current.clear();
+    latest.current.clear();
+    setTurns([]);
+    setQuestion('');
+  }, []);
+  useEffect(() => { clear(); setHealth('unknown'); }, [userId, clear]);
 
   // A fresh answer that says it is on again lifts the "switched off" a refused
   // question left behind.
   useEffect(() => { if (enabled) setHealth((h) => (h === 'off' ? 'unknown' : h)); }, [enabled, caps]);
 
-  const toBottom = useCallback(() => {
-    requestAnimationFrame(() => {
-      if (scroller.current) scroller.current.scrollTop = scroller.current.scrollHeight;
-    });
-  }, []);
+  // Honest stages for a typed question: after four seconds, say it is slow.
+  const typedId = typed?.id;
+  useEffect(() => {
+    setSlow(false);
+    if (typedId == null) return undefined;
+    const timer = setTimeout(() => setSlow(true), 4000);
+    return () => clearTimeout(timer);
+  }, [typedId]);
+  const stage = busy
+    ? (slow ? 'Still working. The buttons below answer at once.' : 'Reading your question')
+    : '';
 
-  // Keep the newest turn in view while the dots are showing, not only after
-  // the answer lands.
-  useEffect(() => { if (open) toBottom(); }, [open, turns, busy, toBottom]);
+  // The newest turn starts at the top of the view, so its heading is read
+  // before a long answer.
+  const count = turns.length;
+  const shownCount = useRef(0);
+  const inRun = useRef(false);
+  useEffect(() => {
+    if (!open) { shownCount.current = -1; return undefined; }
+    const toRun = inRun.current && shownCount.current === -1;
+    shownCount.current = count;
+    const frame = requestAnimationFrame(() => {
+      const box = scroller.current;
+      const last = box?.querySelector('[data-turn]:last-of-type');
+      if (box) box.scrollTop = last && !toRun ? last.offsetTop - 10 : 0;
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [open, count, pending]);
+
+  useEffect(() => { if (open) refreshIfStale(); }, [open, refreshIfStale]);
+
+  /* One child at a time. Focus follows the new child only when moving was
+   * pressed in the panel, never because figures arrived. */
+  const run = useChildRun();
+  const runHead = useRef(null);
+  const bar = useRef(null);
+  const wantRunHead = useRef(false);
+  useEffect(() => {
+    if (!wantRunHead.current) return;
+    wantRunHead.current = false;
+    runHead.current?.focus();
+  }, [run.active, run.position, run.atEnd]);
+  const moveRun = (how) => { wantRunHead.current = true; run[how](); };
+  const endRun = () => {
+    run.end();
+    requestAnimationFrame(() => {
+      const box = scroller.current;
+      (box?.querySelector('.as-board') || box || launcher.current)?.focus();
+    });
+  };
+  const showBar = run.active && !open;
+  // The page can still be scrolled clear of the bar.
+  useEffect(() => {
+    if (!showBar) return undefined;
+    document.body.classList.add('as-has-run-bar');
+    return () => document.body.classList.remove('as-has-run-bar');
+  }, [showBar]);
 
   // Whatever had focus when the panel opened gets it back when it closes (the
   // header button, the launcher, the page's own control) - the launcher when
@@ -239,14 +326,19 @@ export default function AssistantPanel() {
     }
   }, [open]);
   useEffect(() => {
-    if (open) {
-      input.current?.focus();
-    } else if (wasOpen.current) {
-      const back = opener.current && document.contains(opener.current) ? opener.current : launcher.current;
+    if (open && !quiet.current) {
+      // On a phone a run opens on the child, not on the keyboard.
+      if (narrow && inRun.current) runHead.current?.focus();
+      else input.current?.focus();
+    } else if (!open && wasOpen.current) {
+      const back = opener.current && document.contains(opener.current)
+        ? opener.current : bar.current || launcher.current;
       back?.focus();
       opener.current = null;
     }
     wasOpen.current = open;
+    // Only the moment of opening or closing moves focus, not a resize.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
 
   // Below 640px the panel is modal: Tab stays inside, Esc closes, and focus
@@ -259,54 +351,123 @@ export default function AssistantPanel() {
     }
   };
 
+  /* The record that is open, until it is set aside or the page changes. */
+  const match = matchPath('/report/child/:id', pathname);
+  const routeId = /^\d+$/.test(match?.params.id ?? '') ? Number(match.params.id) : null;
+  const [dismissed, setDismissed] = useState(false);
+  useEffect(() => { setDismissed(false); }, [pathname]);
+  const followId = dismissed ? null : routeId;
+  const followName = String(record?.id) === String(followId) && record?.name ? record.name : 'This child';
+
+  const [facts, setFacts] = useState({ key: '', data: null, failed: false });
+  const factsKey = followId == null ? '' : `${userId}:${followId}`;
+  const factsSeq = useRef(0);
+  const loadFacts = useCallback(() => {
+    if (!factsKey) return undefined;
+    const mine = ++factsSeq.current;
+    return getBriefFacts(followId)
+      .then((data) => { if (mine === factsSeq.current) setFacts({ key: factsKey, data, failed: false }); })
+      .catch(() => {
+        if (mine !== factsSeq.current) return;
+        setFacts((f) => ({ key: factsKey, data: f.key === factsKey ? f.data : null, failed: true }));
+      });
+  }, [factsKey, followId]);
+  useEffect(() => { if (open) loadFacts(); }, [open, loadFacts]);
+  // And again after a save, once the saves have settled. The old ones stay up.
+  useEffect(() => {
+    if (!open) return undefined;
+    let timer = null;
+    const onWrite = () => { clearTimeout(timer); timer = setTimeout(loadFacts, 1500); };
+    window.addEventListener(WRITE_EVENT, onWrite);
+    return () => { clearTimeout(timer); window.removeEventListener(WRITE_EVENT, onWrite); };
+  }, [open, loadFacts]);
+  const shown = facts.key === factsKey ? facts : { data: null, failed: false };
+
+  const patch = useCallback((id, change) => {
+    setTurns((prev) => prev.map((t) => (t.id === id ? { ...t, ...change } : t)));
+  }, []);
+
   // One path for a typed question, a follow-up chip and a starter: the turn
   // appears at once, the answer replaces the dots, and a failure never breaks
   // the panel. `byModel` is a typed question, the only kind that proves the
   // model is running.
-  const submit = useCallback(async (asked, run, byModel = false) => {
-    if (!asked || busy) return;
-    setBusy(true);
-    // The question appears immediately, the way a message does everywhere
-    // else. Waiting for the round trip to show it makes the app feel broken.
-    setTurns((prev) => [...prev, { asked, pending: true }]);
+  const submit = useCallback(async (asked, run, byModel, key) => {
+    if (!asked || (byModel ? typing.current : running.current.has(key))) return;
+    const id = (nextId.current += 1);
+    if (byModel) typing.current = id;
+    else running.current.add(key);
+    // The box keeps focus for a typed question. A chip must not raise a phone's
+    // keyboard: there the new answer's heading takes focus. On a wide screen
+    // the box takes it only where the pressed chip leaves with the board.
+    const pressed = document.activeElement;
+    const fromBox = form.current?.contains(pressed);
+    if (!fromBox && narrow) focusTurn.current = id;
+    setTurns((prev) => [...prev, { id, asked, byModel, pending: true }]);
+    if (fromBox || (!narrow && boardRef.current?.contains(pressed))) input.current?.focus();
 
     let answered;
     try {
       answered = await run();
       setHealth((h) => (byModel ? 'ok' : h === 'off' ? 'unknown' : h));
     } catch (err) {
-      // 503 is the assistant switched off or the runtime down; the reason is
-      // a fixed code. Neither is an error the user caused, and neither may
-      // break the panel.
       if (err?.response?.status === 503) {
-        const reason = err.response.data?.reason;
-        setHealth(reason === 'switched_off' ? 'off' : 'down');
-        answered = { ok: false, message: UNAVAILABLE[reason] || UNAVAILABLE_DEFAULT };
-      } else {
-        answered = { ok: false, message: 'Something went wrong on the way to the assistant.' };
+        setHealth(err.response.data?.reason === 'switched_off' ? 'off' : 'down');
       }
+      answered = { ok: false, message: failureOf(err, byModel) };
     }
-    // The newest pending turn is the one that was added above; a context card
-    // added meanwhile does not displace it.
-    setTurns((prev) => {
-      const at = prev.map((t) => t.pending).lastIndexOf(true);
-      return prev.map((t, i) => (i === at ? { ...t, ...answered, pending: false } : t));
-    });
-    setBusy(false);
-    input.current?.focus();
-  }, [busy]);
+    if (typing.current === id) typing.current = null;
+    running.current.delete(key);
+    // A conversation cleared meanwhile has no turn of this id.
+    patch(id, { ...answered, pending: false, at: Date.now() });
+    // A follow-up chip leaves once a newer answer lands.
+    if (document.activeElement === document.body) {
+      if (narrow) scroller.current?.querySelector(`[data-id="${id}"] h3`)?.focus({ preventScroll: true });
+      else input.current?.focus();
+    }
+  }, [patch, narrow]);
+  useLayoutEffect(() => {
+    if (focusTurn.current == null) return;
+    scroller.current?.querySelector(`[data-id="${focusTurn.current}"] h3`)?.focus({ preventScroll: true });
+    focusTurn.current = null;
+  }, [turns]);
 
   const send = useCallback((text) => {
     const asked = (text ?? '').trim();
-    if (!asked || busy) return;
+    if (!asked || typing.current) return;
     setQuestion('');
     submit(asked, () => askAssistant(asked), true);
-  }, [busy, submit]);
+  }, [submit]);
 
   // A chip runs the call it was offered, without the model. The user's side of
   // the conversation shows the chip's own words, as if they had typed them —
   // and anything half-typed in the box is left alone.
-  const follow = useCallback((f) => submit(f.label, () => runFollowup(f)), [submit]);
+  const follow = useCallback(
+    (f) => submit(f.label, () => runFollowup(f), false, JSON.stringify([f.tool, f.args])),
+    [submit],
+  );
+
+  // A filter runs the same tool again and replaces that answer where it is,
+  // leaving the old one up until the new one lands.
+  const refine = async (turn, f, index) => {
+    const args = { ...(turn.wanted ?? turn.args) };
+    const { value } = f.options[index];
+    if (value === null) delete args[f.param];
+    else args[f.param] = value;
+    const seq = (latest.current.get(turn.id) || 0) + 1;
+    latest.current.set(turn.id, seq);
+    patch(turn.id, { refreshing: true, wanted: args, choice: { param: f.param, index }, problem: '' });
+    const done = { refreshing: false, wanted: undefined, choice: null };
+    try {
+      const answer = await runFollowup({ tool: turn.tool, args, label: turn.asked });
+      if (latest.current.get(turn.id) !== seq) return;
+      patch(turn.id, answer.ok
+        ? { ...done, ...answer, args: answer.args ?? args, filters: answer.filters ?? [], rated: undefined, at: Date.now() }
+        : { ...done, problem: answer.message });
+    } catch (err) {
+      if (latest.current.get(turn.id) !== seq) return;
+      patch(turn.id, { ...done, problem: failureOf(err, false) });
+    }
+  };
 
   // A door that brings a request (the child's page, the header search): the
   // child's chips, or the typed question the person chose to send.
@@ -314,37 +475,90 @@ export default function AssistantPanel() {
     if (!open || !request) return;
     takeRequest();
     if (request.child) {
-      setTurns((prev) => [...prev, { context: request.child, key: request.at }]);
+      // With nothing asked yet, the record that is open already offers them -
+      // except during a run, which takes the record's place.
+      if (request.child.id === routeId && turns.length === 0 && !run.active) {
+        setDismissed(false);
+        if (scroller.current) scroller.current.scrollTop = 0;
+        input.current?.focus();
+      } else setTurns((prev) => [...prev, { id: (nextId.current += 1), context: request.child }]);
     } else if (request.ask) {
-      if (busy) setQuestion(request.ask.slice(0, MAX_QUESTION));
+      if (typing.current) setQuestion(request.ask.slice(0, MAX_QUESTION));
       else send(request.ask.slice(0, MAX_QUESTION));
     }
-  }, [open, request, takeRequest, busy, send]);
+  }, [open, request, takeRequest, send, routeId, turns.length, run.active]);
 
   // Optimistic: the thanks shows at once, and only a failed save brings the
   // buttons back. Rating is a courtesy the user does us; making them wait on
   // it is how nobody rates anything.
-  const rate = useCallback(async (index, job, verdict) => {
-    setTurns((prev) => prev.map((t, i) => (i === index ? { ...t, rated: verdict } : t)));
+  const rate = useCallback(async (id, job, verdict) => {
+    patch(id, { rated: verdict });
     try {
       await sendFeedback(job, verdict === 'helpful' ? 'accepted' : 'discarded');
     } catch {
-      setTurns((prev) => prev.map((t, i) => (i === index ? { ...t, rated: 'error' } : t)));
+      patch(id, { rated: 'error' });
     }
-  }, []);
+  }, [patch]);
 
   // Below 640px a followed link has to get the panel out of the way.
   const onNavigate = useCallback(() => { if (narrow) closeAssistant(); }, [narrow, closeAssistant]);
+  const go = (to) => { onNavigate(); navigate(to); };
 
   const empty = turns.length === 0;
   const off = status.key === 'off';
-  const examples = caps?.examples ?? SUGGESTIONS;
-  const lastAnswered = turns.map((t) => Boolean(t.asked && !t.pending)).lastIndexOf(true);
+  const examples = ordered(caps?.examples ?? SUGGESTIONS, pathname);
+  const lastAnswered = turns.filter((t) => t.asked && !t.pending).at(-1)?.id;
   const sendable = !busy && !off && question.trim().length > 0;
+  inRun.current = run.active;
+  const [helpShown, setHelpShown] = useState(false);
+  const runName = run.name || 'This child';
+  const barText = run.atEnd
+    ? (run.summary ? `${run.summary.clear} of ${run.summary.total} clear` : 'Last one done')
+    : `${run.position} of ${run.total} · ${runName}${run.loaded ? ` · ${leftWords(run.open)}` : ''}`;
+  let runSaid = '';
+  if (run.active && run.loaded) {
+    runSaid = run.atEnd
+      ? `That was the last one. ${barText}.`
+      : `Child ${run.position} of ${run.total}, ${runName}. ${run.open ? `${run.open} ${run.open === 1 ? 'thing' : 'things'} left.` : 'Nothing left.'}`;
+  }
+
+  const childChips = (child) => (
+    <Chips label="Questions about this child">
+      <Chip disabled={off}
+            onClick={() => follow({ label: 'Tell me about this child', tool: 'get_child_summary', args: { child_id: child } })}>
+        Tell me about this child
+      </Chip>
+      <Chip disabled={off}
+            onClick={() => follow({ label: 'What is left to do for this child?', tool: 'list_care_gaps', args: { child_id: child } })}>
+        What is left to do for this child?
+      </Chip>
+    </Chips>
+  );
+  const starters = !off && (
+    <Chips label="Questions to start with">
+      {examples.map((s) => (typeof s === 'string'
+        ? <Chip key={s} disabled={busy} onClick={() => send(s)}>{s}</Chip>
+        : <Chip key={s.label} onClick={() => follow(s)}>{s.label}</Chip>))}
+    </Chips>
+  );
 
   return (
     <>
-      <button
+      {showBar && (
+        <div className="racco-no-print as-runbar">
+          <button ref={bar} type="button" className="as-runbar-main" aria-expanded={false}
+                  aria-keyshortcuts="Control+/ Meta+/" title="Open the assistant (Ctrl+/)"
+                  onClick={toggleAssistant}>
+            {barText}
+          </button>
+          <button type="button" className="as-amber"
+                  onClick={run.atEnd ? () => { run.end(); requestAnimationFrame(() => launcher.current?.focus()); } : run.next}>
+            {run.atEnd ? 'End' : 'Next'}
+          </button>
+        </div>
+      )}
+      <LiveStatus text={runSaid} />
+      {!showBar && !docked && <button
         ref={launcher}
         type="button"
         onClick={toggleAssistant}
@@ -353,317 +567,208 @@ export default function AssistantPanel() {
         aria-expanded={open}
         aria-controls={panelId}
         aria-keyshortcuts="Control+/ Meta+/"
-        aria-label={`Assistant, ${status.text.charAt(0).toLowerCase()}${status.text.slice(1)}`}
+        aria-label={waitingLabel(total)}
         title="Ask the assistant (Ctrl+/)"
-        style={{
-          position: 'fixed', right: 20, bottom: 20, zIndex: 60,
-          width: 60, height: 60, cursor: 'pointer',
-          display: 'flex', alignItems: 'center', justifyContent: 'center',
-          background: 'var(--brand)', color: 'var(--text-on-brand)',
-          border: 'none', borderRadius: '50%',
-          boxShadow: '0 14px 30px rgba(20,34,94,0.3)',
-          transition: 'transform var(--dur-fast) var(--ease-out), box-shadow var(--dur-fast) var(--ease-out)',
-        }}
-        onMouseEnter={(e) => {
-          e.currentTarget.style.transform = 'translateY(-2px)';
-          e.currentTarget.style.boxShadow = 'var(--shadow-xl)';
-        }}
-        onMouseLeave={(e) => {
-          e.currentTarget.style.transform = 'none';
-          e.currentTarget.style.boxShadow = 'var(--shadow-lg)';
-        }}
       >
         <Icon name={open ? 'x' : 'message-square'} size={26} aria-hidden="true" />
-        {/* Green only means the model answered when the panel last asked it;
-            grey is "not known" or "off", amber is "not running". The same
-            fact is in the button's name, for anyone who cannot see the dot. */}
-        <span aria-hidden="true" style={{ position: 'absolute', top: 0, right: 0, width: 14, height: 14, borderRadius: '50%', background: status.dot, border: '2.5px solid var(--bg-app)' }} />
-      </button>
+        {total > 0 && <span aria-hidden="true" className="as-count">{total > 99 ? '99+' : total}</span>}
+      </button>}
 
       {open && (
         <section
           ref={dialogRef}
           id={panelId}
-          role="dialog"
-          aria-modal={narrow ? 'true' : 'false'}
+          role={docked ? 'complementary' : 'dialog'}
+          aria-modal={docked ? undefined : narrow ? 'true' : 'false'}
           aria-labelledby={titleId}
           tabIndex={-1}
           onKeyDown={onKeyDown}
-          className="racco-no-print racco-assistant-panel"
-          style={{
-            zIndex: 61,
-            display: 'flex', flexDirection: 'column',
-            background: 'var(--surface)',
-            border: '1px solid var(--border-strong)',
-            overflow: 'hidden',
-            animation: 'racco-chat-panel-in var(--dur-base) var(--ease-out) both',
-          }}
+          className={`racco-no-print racco-assistant-panel${docked ? ' is-docked' : ''}`}
         >
-          {/* Header */}
-          <div style={{
-            display: 'flex', alignItems: 'center', gap: 10,
-            padding: '11px 13px',
-            borderBottom: '1px solid var(--divider)',
-            background: 'var(--surface)',
-          }}>
-            <div aria-hidden="true" style={{
-              width: 32, height: 32, borderRadius: 10,
-              background: 'var(--blue-50)', color: 'var(--blue-600)',
-              display: 'flex', alignItems: 'center', justifyContent: 'center',
-              flex: 'none',
-            }}>
-              <Icon name="sparkles" size={18} />
-            </div>
-            <div style={{ flex: 1, minWidth: 0 }}>
-              <h2 id={titleId} style={{
-                fontFamily: 'var(--font-sans)', fontWeight: 800,
-                fontSize: 14, color: 'var(--text-strong)', lineHeight: 1.2, margin: 0,
-              }}>Assistant</h2>
-              <div style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontWeight: 600, fontSize: 12, color: status.ink }}>
-                <span aria-hidden="true" style={{ width: 7, height: 7, borderRadius: '50%', background: status.dot, flex: 'none' }} />
+          <div className="as-head">
+            <span aria-hidden="true" className="as-mark"><Icon name="sparkles" size={18} /></span>
+            <div className="as-head-text">
+              <h2 id={titleId}>Assistant</h2>
+              <div className="as-status" style={{ color: status.ink }}>
+                <span aria-hidden="true" style={{ background: status.dot }} />
                 {busy ? 'Answering…' : status.text}
               </div>
             </div>
-            {turns.length > 0 && (
-              <button
-                type="button"
-                onClick={() => { setTurns([]); input.current?.focus(); }}
-                aria-label="Clear this conversation"
-                title="Clear"
-                style={{
-                  background: 'none', border: 'none', cursor: 'pointer',
-                  color: 'var(--text-muted)', display: 'flex', padding: 5,
-                  borderRadius: 'var(--radius-sm)',
-                }}
-              >
-                <Icon name="eraser" size={15} />
+            {empty && !run.active && followId != null && (
+              <button type="button" className="as-context" aria-label={`${followName}, back to my day`}
+                      title="Back to my day" onClick={() => { setDismissed(true); input.current?.focus(); }}>
+                <span>{followName}</span>
+                <Icon name="x" size={13} aria-hidden="true" />
               </button>
             )}
-            <button
-              type="button"
-              onClick={closeAssistant}
-              aria-label="Close the assistant"
-              style={{
-                background: 'none', border: 'none', cursor: 'pointer',
-                color: 'var(--text-muted)', display: 'flex', padding: 5,
-                borderRadius: 'var(--radius-sm)',
-              }}
-            >
+            {!empty && (
+              <button type="button" className="as-headbtn" aria-label="New conversation"
+                      onClick={() => { clear(); input.current?.focus(); }}>
+                New
+              </button>
+            )}
+            {width >= DOCK_FROM && (
+              <button type="button" className="as-headbtn"
+                      aria-label={pinned ? 'Float again' : 'Keep beside the page'}
+                      title={pinned ? 'Float again' : 'Keep beside the page'}
+                      onClick={() => setPinned(!pinned)}>
+                <Icon name={pinned ? 'pin-off' : 'pin'} size={16} />
+              </button>
+            )}
+            <button type="button" className="as-headbtn" onClick={closeAssistant} aria-label="Close the assistant">
               <Icon name="x" size={16} />
             </button>
           </div>
 
-          {/* Conversation. A polite log: what is added is read out, and the
-              pending reply inside it says so while it waits. Focusable so the
-              scrolling is reachable from the keyboard. */}
-          <div
-            ref={scroller}
-            role="log"
-            aria-live="polite"
-            aria-relevant="additions text"
-            aria-label="Conversation"
-            tabIndex={0}
-            className="racco-scroll"
-            style={{
-              flex: 1, minHeight: 0, overflowY: 'auto', padding: '14px 13px',
-              display: 'flex', flexDirection: 'column', gap: 15,
-              background: 'var(--ink-25)',
-            }}
-          >
-            {/* Said once, at the top of the conversation, where the model is
-                hosted: the typed question leaves this machine, and nothing
-                else does. */}
+          {/* Focusable so the scrolling is reachable from the keyboard. */}
+          <div ref={scroller} className="as-scroll racco-scroll" tabIndex={0} role="group" aria-label="Assistant content">
+            {/* Said once, at the top, where the model is hosted: the typed
+                question leaves this machine, and nothing else does. */}
             {hosted && (
-              <div style={{ display: 'flex', gap: 9, padding: '10px 12px', background: 'var(--surface)', borderLeft: '3px solid var(--warning-500)', borderRadius: '0 8px 8px 0' }}>
-                <Icon name="shield-alert" size={16} aria-hidden="true" style={{ color: 'var(--warning-700)', flex: 'none', marginTop: 1 }} />
-                <p style={{ margin: 0, fontSize: 12.5, lineHeight: 1.55, color: 'var(--text-body)' }}>
+              <div className="as-hosted">
+                <Icon name="shield-alert" size={16} aria-hidden="true" />
+                <p>
                   On this deployment a question you type goes to an outside service to be understood.
                   The names of children in your records, phone numbers and email addresses are masked
-                  before it leaves. The starter questions and buttons below do not use it.
+                  before it leaves. The starter questions and buttons here do not use it.
                 </p>
               </div>
             )}
 
+            {run.active && (
+              <RunCard run={run} headingRef={runHead} failed={censusFailed} onCheck={refreshAll}
+                       onMove={moveRun} onEnd={endRun} onNavigate={onNavigate} />
+            )}
+
             {empty && (
-              <div className="racco-chat-turn">
-                <div style={bubble}>
-                  <Line muted>
-                    {/* Served, not hardcoded: this sentence and the assistant's
-                        own refusal text read one source, so they cannot drift
-                        apart — and it names what THIS role can reach. */}
-                    {caps ? caps.can_ask : 'I answer from your own records.'}
-                    {' '}English or Tagalog, whichever you prefer.
-                  </Line>
-                </div>
-                {off ? (
-                  <p style={{ margin: '12px 0 0', fontSize: 13, lineHeight: 1.55, color: 'var(--text-body)' }}>
+              <div ref={boardRef}>
+                {off && (
+                  <p className="as-off">
                     The assistant is switched off by the ISA. Everything else in the system still works.
                   </p>
-                ) : (
-                  <Chips label="Questions to start with" style={{ marginTop: 12 }}>
-                    {examples.map((s) => (typeof s === 'string'
-                      ? <Chip key={s} onClick={() => send(s)}>{s}</Chip>
-                      : <Chip key={s.label} onClick={() => follow(s)}>{s.label}</Chip>))}
-                  </Chips>
                 )}
-                <div style={{ display: 'flex', gap: 9, marginTop: 12, padding: '10px 12px', background: 'var(--surface)', borderLeft: '3px solid var(--border-strong)', borderRadius: '0 8px 8px 0' }}>
-                  <Icon name="lock" size={16} aria-hidden="true" style={{ color: 'var(--text-muted)', flex: 'none', marginTop: 1 }} />
-                  <p style={{ margin: 0, fontStyle: 'italic', fontSize: 12.5, lineHeight: 1.6, color: 'var(--text-muted)' }}>
-                    It looks things up &mdash; it cannot book, edit or approve anything. Every answer is read from your
-                    own records, under your own access.
+                {run.active ? (
+                  <>
+                    {!off && <p className="as-ask">Ask</p>}
+                    {starters}
+                  </>
+                ) : followId != null ? (
+                  <>
+                    <RecordBoard name={followName} childId={followId} facts={shown.data} failed={shown.failed}
+                                 onRetry={loadFacts} onGo={go} onNavigate={onNavigate} />
+                    {!off && childChips(followId)}
+                  </>
+                ) : (
+                  <>
+                    <NowBoard name={firstName} board={board} ready={ready} failed={failed}
+                              greetingOnly={role === 'Administrator'}
+                              onRetry={refreshAll} onNavigate={onNavigate}
+                              runCount={run.waiting} onRun={() => moveRun('start')} />
+                    {!off && <p className="as-ask">Ask</p>}
+                    {starters}
+                  </>
+                )}
+                <p className="as-lock">
+                  <Icon name="lock" size={14} aria-hidden="true" />
+                  <span>It looks things up under your own access. It cannot book, edit or approve anything.</span>
+                </p>
+                <button type="button" className="as-help" aria-expanded={helpShown}
+                        onClick={() => setHelpShown((v) => !v)}>
+                  What can I ask?
+                </button>
+                {helpShown && (
+                  /* Served, not hardcoded: it names what THIS role can reach. */
+                  <p className="as-help-text">
+                    {caps ? caps.can_ask : 'I answer from your own records.'} English or Tagalog.
                   </p>
-                </div>
+                )}
               </div>
             )}
 
-            {turns.map((t, i) => (t.context ? (
-              /* "Ask about this child": chips for that child, nothing typed.
-                 The name is shown here, on the screen it came from; what is
-                 sent is the child's number, and the label says "this child". */
-              <div key={t.key} className="racco-chat-turn" style={{ display: 'flex', gap: 8, alignItems: 'flex-start' }}>
-                <AssistantAvatar />
-                <div style={{ ...bubble, flex: 1, minWidth: 0 }}>
-                  <Line>Ask about <strong>{t.context.name || 'this child'}</strong>. These look the child up in your records; nothing is typed or sent to the model.</Line>
-                  <Chips label="Questions about this child" style={{ marginTop: 8 }}>
-                    <Chip small disabled={busy || off}
-                          onClick={() => follow({ label: 'Tell me about this child', tool: 'get_child_summary', args: { child_id: t.context.id } })}>
-                      Tell me about this child
-                    </Chip>
-                    <Chip small disabled={busy || off}
-                          onClick={() => follow({ label: 'What is left to do for this child?', tool: 'list_care_gaps', args: { child_id: t.context.id } })}>
-                      What is left to do for this child?
-                    </Chip>
-                  </Chips>
-                </div>
-              </div>
-            ) : (
-              <div key={i} className="racco-chat-turn"
-                   style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                {/* What was asked — a bubble on the user's side, as everywhere. */}
-                <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
-                  <div style={{
-                    maxWidth: '85%',
-                    background: 'var(--brand)', color: 'var(--text-on-brand)',
-                    borderRadius: '14px 14px 4px 14px',
-                    padding: '8px 12px', fontSize: 13.5, lineHeight: 1.45,
-                    wordBreak: 'break-word',
-                  }}><span className="racco-sr-only">You asked: </span>{t.asked}</div>
-                </div>
-
-                {/* The reply, on the assistant's side. */}
-                <div style={{ display: 'flex', gap: 8, alignItems: 'flex-start' }}>
-                  <AssistantAvatar />
-                  <div
-                    aria-busy={t.pending ? 'true' : undefined}
-                    style={{ ...bubble, flex: 1, minWidth: 0 }}
-                  >
-                    {t.pending ? <Typing /> : (
-                      <>
-                        <span className="racco-sr-only">The assistant answered: </span>
-                        {/* What the system understood, above the answer it gives.
-                            This is the mitigation for a silently dropped filter. */}
-                        {t.echo && (
-                          <div style={{
-                            fontSize: 12, color: 'var(--text-muted)',
-                            marginBottom: 7, paddingBottom: 7,
-                            borderBottom: '1px solid var(--border)',
-                            display: 'flex', alignItems: 'center', gap: 5,
-                          }}>
-                            <Icon name="search" size={12} aria-hidden="true" />
-                            {t.echo}
-                          </div>
-                        )}
-                        {t.ok
-                          ? <Answer result={t.result} role={role} onNavigate={onNavigate} />
-                          : <Line muted>{t.message}</Line>}
-                        {t.ok && t.job && t.result?.reason !== 'greeting_or_closing' && (
-                          <Feedback rated={t.rated} onRate={(v) => rate(i, t.job, v)} />
-                        )}
-                      </>
-                    )}
+            {/* A polite log: what is added is read out. */}
+            <div role="log" aria-live="polite" aria-relevant="additions text" aria-label="Conversation"
+                 className="as-log">
+              {turns.map((t) => (t.context ? (
+                /* "Ask about this child": chips for that child, nothing typed.
+                   The name is shown here, on the screen it came from; what is
+                   sent is the child's number. */
+                <div key={t.id} data-turn className="as-turn racco-chat-turn">
+                  <div className="as-card">
+                    <Line>Ask about <strong>{t.context.name || 'this child'}</strong>. These look the child up in your records; nothing is typed or sent to the model.</Line>
+                    {childChips(t.context.id)}
                   </div>
                 </div>
-
-                {/* Refinements of the latest answer. Offered by the server, run
-                    without the model — they cannot misroute, and they answer at
-                    once. Only under the newest answer: that is where refining
-                    happens. */}
-                {i === lastAnswered && !t.pending && t.ok && t.followups?.length > 0 && (
-                  <Chips label="Follow-up questions" style={{ marginLeft: 32, gap: 6 }}>
-                    {t.followups.map((f) => (
-                      <Chip key={f.label} small disabled={busy} onClick={() => follow(f)}>
-                        {f.label}
-                      </Chip>
-                    ))}
-                  </Chips>
-                )}
-              </div>
-            )))}
+              ) : (
+                <div key={t.id} data-turn data-id={t.id} className="as-turn racco-chat-turn">
+                  <h3 className="as-asked" tabIndex={-1}><span className="racco-sr-only">You asked: </span>{t.asked}</h3>
+                  {t.pending ? (
+                    <div className="as-card" aria-busy="true">
+                      <Typing text={t.byModel ? stage : 'Looking it up'} />
+                    </div>
+                  ) : (
+                    <>
+                      {/* What the system understood, above the answer it gives.
+                          This is the mitigation for a silently dropped filter. */}
+                      {t.echo && <p className="as-echo">{t.echo}</p>}
+                      {t.ok && <Filters turn={t} onChange={refine} />}
+                      {t.problem && <p className="as-problem" role="alert">{t.problem}</p>}
+                      <div aria-busy={t.refreshing ? 'true' : undefined} className="as-answer">
+                        {t.ok
+                          ? <Answer result={t.result} role={role} onNavigate={onNavigate} />
+                          : <div className="as-card"><Line muted>{t.message}</Line></div>}
+                      </div>
+                      {t.ok && t.result?.kind !== 'message' && (
+                        <p className="as-read">Read from your records at {clock(new Date(t.at))}</p>
+                      )}
+                      {t.ok && t.job && t.result?.reason !== 'greeting_or_closing' && (
+                        <Feedback rated={t.rated} onRate={(v) => rate(t.id, t.job, v)} />
+                      )}
+                    </>
+                  )}
+                  {/* Refinements of the latest answer. Offered by the server,
+                      run without the model. */}
+                  {t.id === lastAnswered && t.ok && t.followups?.length > 0 && (
+                    <Chips label="Follow-up questions">
+                      {t.followups.map((f) => <Chip key={f.label} onClick={() => follow(f)}>{f.label}</Chip>)}
+                    </Chips>
+                  )}
+                </div>
+              )))}
+            </div>
           </div>
 
-          {/* Composer. readOnly, not disabled, while an answer is on its way:
-              a disabled box drops focus and the typing with it. */}
-          <form
-            onSubmit={(e) => { e.preventDefault(); send(question); }}
-            style={{
-              display: 'flex', gap: 8, alignItems: 'flex-end',
-              padding: '10px 12px',
-              borderTop: '1px solid var(--border)',
-              background: 'var(--surface)',
-            }}
-          >
-            <div style={{ flex: 1, minWidth: 0, position: 'relative' }}>
-              <input
-                ref={input}
-                value={question}
-                onChange={(e) => setQuestion(e.target.value.slice(0, MAX_QUESTION))}
-                placeholder={off ? 'The assistant is switched off' : 'Ask about your caseload…'}
-                readOnly={busy || off}
-                aria-busy={busy ? 'true' : undefined}
-                aria-label="Ask the assistant"
-                style={{
-                  width: '100%', boxSizing: 'border-box',
-                  padding: '10px 14px',
-                  background: 'var(--surface-sunken)',
-                  border: '1px solid var(--border)',
-                  borderRadius: 'var(--radius-pill)',
-                  color: 'var(--text-body)', font: 'inherit', fontSize: 13.5,
-                  outline: 'none',
-                }}
-                onFocus={(e) => { e.currentTarget.style.boxShadow = 'var(--shadow-focus)'; }}
-                onBlur={(e) => { e.currentTarget.style.boxShadow = 'none'; }}
-              />
-            </div>
+          {!empty && !off && <div className="as-strip">{starters}</div>}
+
+          {/* Composer. readOnly, not disabled, while a typed question is on its
+              way: a disabled box drops focus and the typing with it. */}
+          <form ref={form} className="as-form" onSubmit={(e) => { e.preventDefault(); send(question); }}>
+            <input
+              ref={input}
+              value={question}
+              onChange={(e) => setQuestion(e.target.value.slice(0, MAX_QUESTION))}
+              placeholder={off ? 'The assistant is switched off' : 'Ask in English or Tagalog'}
+              readOnly={busy || off}
+              aria-busy={busy ? 'true' : undefined}
+              aria-label="Ask the assistant"
+            />
             <button
               type="submit"
+              className="as-send"
               aria-disabled={sendable ? undefined : 'true'}
               aria-label="Send"
               onClick={(e) => { if (!sendable) e.preventDefault(); }}
-              style={{
-                flex: 'none', display: 'flex', alignItems: 'center',
-                justifyContent: 'center', width: 38, height: 38,
-                cursor: sendable ? 'pointer' : 'default',
-                opacity: sendable ? 1 : 0.4,
-                background: 'var(--brand)', color: 'var(--text-on-brand)',
-                border: 'none', borderRadius: '50%',
-                transition: 'opacity var(--dur-fast) var(--ease-out)',
-              }}
             >
               <Icon name="arrow-up" size={17} aria-hidden="true" />
             </button>
           </form>
 
           {question.length > MAX_QUESTION - 30 && (
-            <div style={{
-              fontSize: 12, color: 'var(--text-muted)', textAlign: 'right',
-              padding: '0 14px 8px',
-            }}>{MAX_QUESTION - question.length} characters left</div>
+            <div className="as-left">{MAX_QUESTION - question.length} characters left</div>
           )}
 
-          {/* Spoken, never drawn: when the model stops answering or the switch
-              is thrown, the header line changes, and this says so. The panel
-              stays mounted while it is open, so the region is already there
-              when the words arrive. */}
+          {/* Spoken, never drawn: the stages of a typed question, and the header
+              line when the model stops answering or the switch is thrown. */}
+          <LiveStatus text={stage} />
           <LiveStatus text={status.key === 'off' || status.key === 'down' ? status.text : ''} />
         </section>
       )}

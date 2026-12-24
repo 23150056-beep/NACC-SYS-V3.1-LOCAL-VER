@@ -54,7 +54,7 @@ export default function Dashboard() {
   const { user } = useAuth();
   const navigate = useNavigate();
   const layout = useLayout();
-  const { stats, range, setRange, failed } = useCensus();
+  const { stats, range, setRange, loaded, failed } = useCensus();
 
   const role = user?.role_name || 'Staff';
   const isPsych = role === 'Psychologist';
@@ -121,8 +121,9 @@ export default function Dashboard() {
           true instead of for three seconds. */}
       {failed && (
         <Alert tone="danger" icon={<Icon name="alert-triangle" size={18} />}>
-          These figures could not be loaded, so everything below reads as zero.
-          Check your connection and refresh.
+          {loaded
+            ? 'These figures could not be refreshed, so what is below may be out of date. Check your connection and refresh.'
+            : 'These figures could not be loaded, so everything below reads as zero. Check your connection and refresh.'}
         </Alert>
       )}
       {user?.verification_pending && (

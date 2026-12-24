@@ -1,7 +1,7 @@
 import { Link, useNavigate } from 'react-router-dom';
 import { Badge, roleLabel } from '../../ui';
-import { gapMeta, gapTarget } from '../../config/careGaps';
-import { clockRange } from '../../utils/time';
+import { gapButton, gapMeta, gapTarget } from '../../config/careGaps';
+import { agencyDateText, clock, clockRange } from '../../utils/time';
 import BriefFacts from '../BriefFacts';
 
 /* What the assistant answered, drawn from the plain data the server sent.
@@ -119,26 +119,48 @@ function Breakdown({ result, onNavigate }) {
   );
 }
 
+// "2026-12-28" or an ISO moment -> "Mon 28 Dec", on the agency's day.
+const dayLabel = (value) => agencyDateText(value, { weekday: 'short', day: 'numeric', month: 'short' });
+
+function byDay(items, dayOf) {
+  const days = new Map();
+  for (const item of items) {
+    const day = dayOf(item);
+    if (!days.has(day)) days.set(day, []);
+    days.get(day).push(item);
+  }
+  return [...days.entries()];
+}
+
+// A cut-off list must never read as the whole one.
+function Cut({ result, shown, rest }) {
+  return result.total > shown
+    ? <Line muted>Showing {shown} of {result.total}.{rest ? ` ${rest}` : ''}</Line>
+    : null;
+}
+
 function Availability({ result }) {
   if (!result.items.length) return <Line muted>No free slots in that period.</Line>;
   return (
-    <Items>
-      {result.items.map((s, i) => (
-        <Row key={i}>
-          <strong>{s.psychologist}</strong>
-          <span style={{ color: 'var(--text-muted)' }}>
-            {' '}· {s.weekday} {s.date} · {clockRange(s.start, s.end)}
-          </span>
-          {/* Places left, not just "free": a window with one place is a
-              different answer from a window with four. */}
-          <span style={{
-            marginLeft: 6, padding: '1px 6px', borderRadius: 'var(--radius-pill)',
-            fontSize: 12, fontWeight: 700,
-            background: 'var(--ink-50)', color: 'var(--text-muted)',
-          }}>{s.remaining} left</span>
-        </Row>
+    <>
+      {byDay(result.items, (s) => s.date).map(([date, list]) => (
+        <section key={date} className="as-day">
+          <h4>{dayLabel(date)}</h4>
+          <ul style={NO_LIST}>
+            {list.map((s, i) => (
+              <li key={i} className="as-slot">
+                <strong>{s.psychologist}</strong>
+                <span>{clockRange(s.start, s.end)}</span>
+                {/* Places left, not just "free": a window with one place is a
+                    different answer from a window with four. */}
+                <span className="as-pill">{s.remaining} left</span>
+              </li>
+            ))}
+          </ul>
+        </section>
       ))}
-    </Items>
+      <Cut result={result} shown={result.items.length} />
+    </>
   );
 }
 
@@ -159,7 +181,7 @@ function PeopleCount({ result }) {
   );
 }
 
-function Appointments({ result }) {
+function Appointments({ result, onNavigate }) {
   if (!result.items.length) {
     // "Nothing scheduled" is the wrong sentence for "who did I see
     // yesterday?" - nothing was scheduled is not nothing happened.
@@ -170,28 +192,37 @@ function Appointments({ result }) {
   // calendar - said out loud, with whose session each row is, because the same
   // question answers differently for a psychologist.
   const agency = result.scope === 'agency';
+  // An older answer has only `when`, "Wed 30 Sep, 2:00 PM".
+  const dayOf = (a) => (a.start ? dayLabel(a.start) : String(a.when).split(', ')[0]);
+  const timeOf = (a) => (a.start ? clock(a.start) : String(a.when).split(', ')[1]);
   return (
     <>
       {agency && <Line muted>Across the agency:</Line>}
-      <Items>
-        {result.items.map((a, i) => (
-          <Row key={i}>
-            <strong>{a.child}</strong>
-            <span style={{ color: 'var(--text-muted)' }}>
-              {' '}· {a.when} · {a.purpose}{agency && a.psychologist ? ` · ${a.psychologist}` : ''}
-            </span>
-            {a.status && a.status !== 'scheduled' && <Pill>{a.status.replace('_', ' ')}</Pill>}
-          </Row>
-        ))}
-      </Items>
-      {/* A month across the agency is hundreds of rows. A cut-off list must
-          never read as the whole calendar. */}
-      {result.total > result.items.length && (
-        <Line muted>
-          Showing {result.items.length} of {result.total}. Open the Calendar
-          to see the rest.
-        </Line>
-      )}
+      {byDay(result.items, dayOf).map(([day, list]) => (
+        <section key={day} className="as-day">
+          <h4>{day}</h4>
+          <ul style={NO_LIST}>
+            {list.map((a, i) => (
+              <li key={a.id ?? i} className="as-appt">
+                <strong className="as-appt-time">
+                  {a.id ? (
+                    <Link to={`/schedule?appointment=${a.id}`} onClick={onNavigate}
+                          aria-label={`Open the ${timeOf(a)} session`}>{timeOf(a)}</Link>
+                  ) : timeOf(a)}
+                </strong>
+                <div>
+                  <ChildLink id={a.child_id} name={a.child} onNavigate={onNavigate} />
+                  <div className="as-sub">
+                    {a.purpose}{agency && a.psychologist ? ` · ${a.psychologist}` : ''}
+                  </div>
+                  {a.status && a.status !== 'scheduled' && <Pill>{a.status.replace('_', ' ')}</Pill>}
+                </div>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ))}
+      <Cut result={result} shown={result.items.length} rest="Open the Calendar to see the rest." />
     </>
   );
 }
@@ -199,6 +230,7 @@ function Appointments({ result }) {
 function Children({ result, onNavigate }) {
   if (result.items.length) {
     return (
+      <>
       <Items>
         {result.items.map((c) => (
           <li key={c.id} style={{ padding: '3px 0' }}>
@@ -215,6 +247,8 @@ function Children({ result, onNavigate }) {
           </li>
         ))}
       </Items>
+      <Cut result={result} shown={result.items.length} rest="Open Records to see the rest." />
+      </>
     );
   }
   // No match. The tool says what "none" means for the question that was asked
@@ -235,37 +269,33 @@ function Children({ result, onNavigate }) {
 function CareGaps({ result, role, onNavigate }) {
   // A social worker's answer brings its own empty sentence: their rules are
   // not about anything being overdue.
-  if (!result.groups.length) return <Line muted>{result.empty || 'Nobody is overdue.'}</Line>;
+  if (!result.groups.length) return <div className="as-card"><Line muted>{result.empty || 'Nobody is overdue.'}</Line></div>;
   return (
     <>
-      <Items>
+      <ul className="as-cards">
         {result.groups.map((group) => (
-          <li key={group.child_id ?? group.child} style={{ padding: '6px 0', borderBottom: '1px solid var(--ink-50)' }}>
-            <Line>
-              <ChildLink id={group.child_id} name={group.child} onNavigate={onNavigate} />
-            </Line>
-            <Items>
+          <li key={group.child_id ?? group.child} className="as-card">
+            <Line><ChildLink id={group.child_id} name={group.child} onNavigate={onNavigate} /></Line>
+            <ul style={NO_LIST}>
               {group.gaps.map((g) => {
                 const meta = gapMeta(g.type, g.severity, role);
                 return (
-                  <li key={g.type} style={{ padding: '1px 0 1px 10px', fontSize: 13, lineHeight: 1.5, color: 'var(--text-body)' }}>
+                  <li key={g.type} className="as-gap">
                     {/* The sentence the Dashboard shows, not the internal slug. */}
-                    {g.message || g.type}
+                    <span>{g.message || g.type}</span>
                     {group.child_id && (
-                      <>
-                        <span style={{ color: 'var(--text-muted)' }}> · </span>
-                        <Link to={gapTarget({ ...g, child_id: group.child_id }, role)} onClick={onNavigate}
-                              aria-label={`${meta.action}: ${group.child}`}
-                              style={{ fontSize: 12, fontWeight: 600, color: 'var(--brand)' }}>{meta.action}</Link>
-                      </>
+                      <Link to={gapTarget({ ...g, child_id: group.child_id }, role)} onClick={onNavigate}
+                            className="as-open" aria-label={`${gapButton(meta, g.type, role)}: ${group.child}`}>
+                        {gapButton(meta, g.type, role)}
+                      </Link>
                     )}
                   </li>
                 );
               })}
-            </Items>
+            </ul>
           </li>
         ))}
-      </Items>
+      </ul>
       {/* The ISA's list is the whole agency. A cut-off list must never read as
           the whole list. */}
       {result.total > result.groups.length && (
@@ -342,15 +372,12 @@ function Summary({ result, onNavigate }) {
 }
 
 function Flags({ result, onNavigate }) {
-  if (!result.items.length) return <Line muted>No flagged self-reports.</Line>;
+  if (!result.items.length) return <div className="as-card"><Line muted>No flagged self-reports.</Line></div>;
   return (
     <>
       <Items>
         {result.items.map((f, i) => (
-          <li key={i} style={{
-            padding: '10px 12px', borderRadius: 'var(--radius-md)', marginBottom: 10,
-            background: 'var(--amber-50)', border: '1px solid var(--border)',
-          }}>
+          <li key={i} className="as-flag">
             <div style={{ fontWeight: 700, fontSize: 13 }}>
               <ChildLink id={f.child_id} name={f.child} onNavigate={onNavigate} />
               {f.reviewed && <Badge tone="neutral" style={{ marginLeft: 6 }}>reviewed</Badge>}
@@ -381,17 +408,23 @@ function Flags({ result, onNavigate }) {
   );
 }
 
-export default function Answer({ result, role, onNavigate }) {
+function body({ result, onNavigate }) {
   switch (result?.kind) {
     case 'breakdown': return <Breakdown result={result} onNavigate={onNavigate} />;
     case 'availability': return <Availability result={result} />;
     case 'people_count': return <PeopleCount result={result} />;
-    case 'appointments': return <Appointments result={result} />;
+    case 'appointments': return <Appointments result={result} onNavigate={onNavigate} />;
     case 'children': return <Children result={result} onNavigate={onNavigate} />;
-    case 'care_gaps': return <CareGaps result={result} role={role} onNavigate={onNavigate} />;
     case 'summary': return <Summary result={result} onNavigate={onNavigate} />;
-    case 'self_report_flags': return <Flags result={result} onNavigate={onNavigate} />;
     case 'message': return <Line muted>{result.text}</Line>;
     default: return null;
   }
+}
+
+export default function Answer(props) {
+  // These two draw their own cards, one per child and one per flag.
+  const { kind } = props.result || {};
+  if (kind === 'care_gaps') return <CareGaps {...props} />;
+  if (kind === 'self_report_flags') return <Flags {...props} />;
+  return <div className="as-card">{body(props)}</div>;
 }

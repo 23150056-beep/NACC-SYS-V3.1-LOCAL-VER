@@ -1,4 +1,4 @@
-import { caseRef } from '../utils/child';
+import { SOCIAL_WORK } from './roles';
 
 /* Each deterministic care-gap rule, in the words the person acting on it would
  * use, plus where that action happens. The rules themselves live in
@@ -23,7 +23,7 @@ export const GAP_META = {
   repeated_no_show: { chip: 'Missed two sessions in a row', action: 'Open', to: null, tone: 'danger' },
   // A social worker's (backend/clinical/care_gaps.py compute_staff_alerts)
   no_case_referral: { chip: 'No referral', action: 'Upload', to: (id) => `/reports?upload=1&child=${id}`, tone: 'danger' },
-  no_psychologist: { chip: 'Unassigned', action: 'Assign', to: (id) => `/children?q=${caseRef(id)}`, tone: 'warning' },
+  no_psychologist: { chip: 'Unassigned', action: 'Assign', to: (id) => `/children?edit=${id}`, tone: 'warning' },
   no_signed_consent: { chip: 'No consent', action: 'Open', to: null, tone: 'warning' },
   survey_unanswered: { chip: 'Survey waiting', action: 'Resend', to: (id) => `/report/child/${id}?tab=voice`, tone: 'info' },
 };
@@ -40,7 +40,27 @@ export function gapMeta(type, severity, role) {
   if (role !== 'Psychologist' && PSYCHOLOGIST_ONLY.has(type)) {
     return { ...meta, action: 'Open', to: null };
   }
+  // ?upload=1&child= opens the REFERRAL upload for anyone but a psychologist,
+  // so only a psychologist is sent there with the child.
+  if (role === 'Psychologist' && type === 'report_missing') {
+    return { ...meta, to: (id) => `/reports?upload=1&child=${id}` };
+  }
   return meta;
+}
+
+// The panel's buttons have room to say what opens. The Dashboard's chips keep
+// the short words.
+const BUTTON = {
+  no_case_referral: 'Upload referral',
+  report_missing: 'Upload report',
+  self_report_concern: 'Open record',
+  no_signed_consent: 'Open record',
+};
+export function gapButton(meta, type, role) {
+  // Held or missed is the psychologist's to record; the rest open the Calendar.
+  if (type === 'session_unmarked' && SOCIAL_WORK.includes(role)) return 'Open the Calendar';
+  if (meta.action === 'Open') return 'Open record';
+  return BUTTON[type] || meta.action;
 }
 
 /* Where a gap's action goes: its own screen, else the child's page. */

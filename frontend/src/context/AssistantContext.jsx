@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { getAssistantCapabilities } from '../api/assistant';
 import { getAccess } from '../api/session';
 import { useAuth } from './AuthContext';
@@ -27,7 +27,14 @@ const AssistantCtx = createContext({
   open: false, openAssistant: () => {}, closeAssistant: () => {}, toggleAssistant: () => {},
   request: null, takeRequest: () => {},
   caps: null, enabled: true, drafting: true, brief: null,
+  record: null, setRecord: () => {},
+  pinned: false, setPinned: () => {}, quiet: { current: false },
 });
+
+/* Keeping the panel beside the page, on a window wide enough for it. Stored per
+ * user: 'open' or 'closed' while pinned, nothing when it floats. */
+export const DOCK_FROM = 1180;
+const dockKey = (userId) => `nacc-assistant-dock:${userId}`;
 
 // A click handler passes its event as the first argument; only a real request
 // counts.
@@ -42,12 +49,14 @@ export function AssistantProvider({ children }) {
   const [open, setOpen] = useState(false);
   const [caps, setCaps] = useState(null);
   const [request, setRequest] = useState(null);
+  // The name of the child whose record is open, for the panel's screen only.
+  const [record, setRecord] = useState(null);
 
   // A different person gets a different answer. Keyed on the id, not the
   // object: updateUser() replaces the object when someone saves their own
   // profile, and the same person's answer must not flash back to "drafting".
   const userId = user?.id;
-  useEffect(() => { setCaps(null); setRequest(null); }, [userId]);
+  useEffect(() => { setCaps(null); setRequest(null); setRecord(null); }, [userId]);
 
   // Once per user, and again each time the panel opens. Silent on purpose:
   // without it the panel opens without its suggestions and every drafting
@@ -64,13 +73,34 @@ export function AssistantProvider({ children }) {
     return () => { live = false; };
   }, [signedIn, open, loaded]);
 
+  // `quiet` marks a panel that opened by itself on load: it must not take focus.
+  const quiet = useRef(false);
+  const [dock, setDock] = useState({ userId: null, pinned: false });
+  useEffect(() => {
+    let saved = null;
+    try { if (userId != null) saved = localStorage.getItem(dockKey(userId)); } catch { /* floating */ }
+    quiet.current = saved === 'open' && window.innerWidth >= DOCK_FROM;
+    setDock({ userId, pinned: saved !== null });
+    setOpen(quiet.current);
+  }, [userId]);
+  useEffect(() => {
+    // Under the docking width the stored open/closed is left as it was.
+    if (userId == null || dock.userId !== userId) return;
+    try {
+      if (!dock.pinned) localStorage.removeItem(dockKey(userId));
+      else if (window.innerWidth >= DOCK_FROM) localStorage.setItem(dockKey(userId), open ? 'open' : 'closed');
+    } catch { /* not remembered */ }
+  }, [userId, dock, open]);
+  const setPinned = useCallback((pinned) => setDock((d) => ({ ...d, pinned })), []);
+
   const openAssistant = useCallback((options) => {
+    quiet.current = false;
     const next = asRequest(options);
     if (next) setRequest({ ...next, at: Date.now() });
     setOpen(true);
   }, []);
-  const closeAssistant = useCallback(() => setOpen(false), []);
-  const toggleAssistant = useCallback(() => setOpen((v) => !v), []);
+  const closeAssistant = useCallback(() => { quiet.current = false; setOpen(false); }, []);
+  const toggleAssistant = useCallback(() => { quiet.current = false; setOpen((v) => !v); }, []);
   const takeRequest = useCallback(() => setRequest(null), []);
 
   const value = useMemo(() => ({
@@ -89,7 +119,12 @@ export function AssistantProvider({ children }) {
     // next; no model). null until the answer
     // arrives; the screens fall back to the role meanwhile.
     brief: caps?.brief ?? null,
-  }), [open, openAssistant, closeAssistant, toggleAssistant, request, takeRequest, caps]);
+    record,
+    setRecord,
+    pinned: dock.pinned,
+    setPinned,
+    quiet,
+  }), [open, openAssistant, closeAssistant, toggleAssistant, request, takeRequest, caps, record, dock.pinned, setPinned]);
   return <AssistantCtx.Provider value={value}>{children}</AssistantCtx.Provider>;
 }
 

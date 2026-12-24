@@ -633,6 +633,7 @@ def _resolve_appointments(request, args):
     runs to hundreds of rows, and a list cut short without saying so reads as
     the whole schedule. `total` always carries the real count.
     """
+    from django.utils import timezone
     from scheduling.models import Appointment
 
     period = args["when"]
@@ -652,6 +653,11 @@ def _resolve_appointments(request, args):
     appts = appts.select_related("child", "child__social_worker", "psychologist").order_by("start")
 
     total = appts.count()
+    page = list(appts[:APPOINTMENT_PAGE])
+    # A session kept from before a transfer names a child whose record the
+    # psychologist can no longer open.
+    openable = set(visible_children(request).filter(pk__in=[a.child_id for a in page])
+                   .values_list("pk", flat=True))
     return {"kind": "appointments", "when": period,
             "scope": "own" if own else "agency", "total": total, "items": [
                 # The calendar's rule (scheduling/visibility.py). A social
@@ -660,7 +666,13 @@ def _resolve_appointments(request, args):
                  "psychologist": display_name(a.psychologist),
                  "when": _when(a.start),
                  "purpose": a.get_purpose_display(),
-                 "status": a.status} for a in appts[:APPOINTMENT_PAGE]]}
+                 "status": a.status,
+                 "id": a.id,
+                 # None where the row cannot link through.
+                 "child_id": (a.child_id if a.child_id in openable
+                              and visibility.shows_name(request.user, a.child) else None),
+                 "start": timezone.localtime(a.start).isoformat()}
+                for a in page]}
 
 
 # --- statistics -------------------------------------------------------------
@@ -1352,7 +1364,8 @@ def _resolve_availability(request, args):
                 "email": person.email,
                 **window,
             })
-    return {"kind": "availability", "when": args["when"], "items": items[:25]}
+    return {"kind": "availability", "when": args["when"], "total": len(items),
+            "items": items[:25]}
 
 
 def _resolve_count_people(request, args):
@@ -1411,7 +1424,7 @@ def _resolve_unassigned_children(request, args):
     else:
         empty = ""      # a role no branch names gets no claim about the agency
     return {"kind": "children", "concern": "no assigned psychologist",
-            "empty": empty,
+            "empty": empty, "total": qs.count(),
             "items": [{"id": c.id, "name": c.fullname} for c in qs[:40]]}
 
 
@@ -1467,6 +1480,13 @@ def _resolve_direct(request, args):
     else:
         text = capability_text(_role(request))
     return {"kind": "message", "reason": reason, "text": text}
+
+
+def _flags_echo(args):
+    state = "all" if args.get("state") == "all" else "unreviewed"
+    period = args.get("period")
+    when = period.replace("_", " ") if period else "any time"
+    return f"Looking up: {state} flagged self-reports, {when}"
 
 
 REGISTRY = {
@@ -1621,7 +1641,7 @@ REGISTRY = {
             "state": {"enum": ["unreviewed", "all"], "required": False},
             "period": {"enum": list(PERIODS), "required": False},
         },
-        "echo": lambda a: "Looking up: flagged self-reports",
+        "echo": _flags_echo,
         "resolve": _resolve_self_report_flags,
     },
     "answer_directly": {
@@ -1776,6 +1796,68 @@ def followups(call, result, role):
         if len(out) == limit:
             break
     return out
+
+
+def args_used(call, result):
+    """The arguments the answer was really built from. Statistics falls back to
+    the total when asked for a breakdown or period it does not have."""
+    if result.get("kind") != "breakdown":
+        return call.args
+    args = {**call.args, "by": result["by"]}
+    if not result["period"]:
+        args.pop("period", None)
+    return args
+
+
+_PAST_PERIODS = tuple(p for p in PERIODS if p not in FUTURE_ONLY)
+_PERIOD_LABEL = {p: p.replace("_", " ").capitalize() for p in PERIODS}
+_BY_LABEL = {b: f"By {word}" for b, word in _BY_WORDS.items()}
+
+
+def _filter(param, label, current, values, names, blank=None):
+    """One select. `blank` labels the value-null option, which means "leave the
+    argument out"; a value already chosen but not listed is kept selectable."""
+    if current and current not in values:
+        values = (*values, current)
+    options = [{"value": None, "label": blank}] if blank else []
+    options += [{"value": v, "label": names[v]} for v in values]
+    return {"param": param, "label": label, "value": current, "options": options}
+
+
+def filters(call, role):
+    """Which arguments of this answer the screen can change in place: enum
+    arguments of the follow-up tools only, never free text or internal ones.
+    `call.args` must be the arguments the answer used (args_used)."""
+    from accounts.models import Role
+
+    args = call.args
+    if not call.ok or call.tool not in FOLLOWUP_TOOLS:
+        return []
+    out = []
+    if call.tool in ("list_my_appointments", "find_availability"):
+        values = REGISTRY[call.tool]["schema"]["when"]["enum"]
+        out.append(_filter("when", "When", args["when"], tuple(values), _PERIOD_LABEL))
+    elif call.tool == "list_self_report_flags":
+        state = args.get("state")
+        out.append(_filter("state", "Show", "all" if state == "all" else None, ("all",),
+                           {"all": "Including reviewed"}, blank="Not yet reviewed"))
+        out.append(_filter("period", "Period", args.get("period"), _PAST_PERIODS,
+                           _PERIOD_LABEL, blank="Any time"))
+    elif call.tool == "get_statistics":
+        measure = args.get("measure", "children")
+        by = args.get("by", "none")
+        breakdowns = tuple(b for b in _BY_ORDER if b in STAT_BY[measure]
+                           # One row with their own name.
+                           and not (b == "psychologist" and role == Role.PSYCHOLOGIST))
+        out.append(_filter("by", "Break down by", None if by == "none" else by,
+                           breakdowns, _BY_LABEL, blank="Total only"))
+        if measure in STAT_DATED:
+            # Only sessions can be counted ahead of time.
+            periods = PERIODS if measure == "sessions" else _PAST_PERIODS
+            out.append(_filter("period", "Period", args.get("period"), periods,
+                               _PERIOD_LABEL,
+                               blank="Last six months" if by == "month" else "All time"))
+    return [f for f in out if len(f["options"]) > 1]
 
 
 def result_size(result):

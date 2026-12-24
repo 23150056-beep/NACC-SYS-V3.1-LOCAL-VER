@@ -54,8 +54,25 @@ export function holdDuringPasswordWrite(promise) {
   return promise;
 }
 
+// Figures held on screen (context/CensusContext) are asked for again after a
+// save. These posts change nothing they count: sessions, the assistant, the
+// activity feed, export notes, the presence heartbeat, previews that save nothing
+// and the pre-assessment's note of which step is open.
+export const WRITE_EVENT = 'nacc:write';
+const NOT_A_SAVE = /\/auth\/|\/assistant\/|\/activity\/|\/children\/exported\/|\/presence\/|\/report-files\/check\/|\/form-templates\/import\/|-test\/$/;
+
+function announceWrite({ method, url = '', data }) {
+  if (!/^(post|put|patch|delete)$/i.test(method) || NOT_A_SAVE.test(url)) return;
+  if (url.includes('/pre-assessments/') && /^\{"current_step":"[^"]*"\}$/.test(data ?? '')) return;
+  if (url === '/appointments/series/' && /"dry_run":true/.test(data ?? '')) return;
+  window.dispatchEvent(new Event(WRITE_EVENT));
+}
+
 api.interceptors.response.use(
-  (res) => res,
+  (res) => {
+    announceWrite(res.config);
+    return res;
+  },
   async (error) => {
     const original = error.config;
     if (error.response?.status === 401 && !original.passwordWrite) await passwordWrites;

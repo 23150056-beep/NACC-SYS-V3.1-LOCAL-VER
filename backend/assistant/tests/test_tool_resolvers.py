@@ -1004,11 +1004,11 @@ class AvailabilityResolverTest(ResolverTestBase):
 
     def setUp(self):
         # The clock is pinned to a Wednesday morning (Manila), so the class
-        # means the same at any hour of any day. free_windows skips a window
-        # that has already begun today and the chatbot's week runs Sunday to
-        # Saturday: on the real clock a window starting at 23:00 had begun by
-        # the last hour of the day, and late on a Saturday there was nothing
-        # left of the week to offer.
+        # means the same at any hour of any day. free_windows offers today only
+        # while a start is still ahead and the chatbot's week runs Sunday to
+        # Saturday: on the real clock a window could be over by the last hour
+        # of the day, and late on a Saturday there was nothing left of the week
+        # to offer.
         self.now = timezone.make_aware(datetime(2026, 10, 7, 10, 0))
         clock = patch("django.utils.timezone.now", return_value=self.now)
         clock.start()

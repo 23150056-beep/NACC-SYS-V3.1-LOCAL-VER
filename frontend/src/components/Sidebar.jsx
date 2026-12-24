@@ -74,7 +74,7 @@ export default function Sidebar() {
     // child someone else referred - same as the calendar (CLAUDE.md, Names on
     // the schedule). child_name is null for those.
     (stats.today_schedule || []).forEach((a) => push(a.child_id, {
-      id: a.child_id, name: scheduleName(a), initials: a.child_name ? initialsOf(a.child_name) : '#',
+      id: a.child_id, to: a.can_open === false ? '/schedule' : null, name: scheduleName(a), initials: a.child_name ? initialsOf(a.child_name) : '#',
       meta: `${clock(a.time)} · ${PURPOSE_LABEL[a.purpose] || a.purpose}`,
       dot: a.status === 'completed' ? 'var(--success-500)' : 'var(--amber-500)',
     }));
@@ -157,7 +157,7 @@ export default function Sidebar() {
           </div>
           {pinned.map((p) => (
             <button
-              key={p.id} type="button" onClick={() => navigate(`/report/child/${p.id}`)}
+              key={p.id} type="button" onClick={() => navigate(p.to || `/report/child/${p.id}`)}
               title={`${p.name} — ${p.meta}`}
               style={{
                 display: 'flex', alignItems: 'center', gap: 9, width: '100%', padding: '7px 9px',

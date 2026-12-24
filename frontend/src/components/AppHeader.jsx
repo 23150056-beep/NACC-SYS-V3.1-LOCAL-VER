@@ -4,6 +4,7 @@ import { useAuth } from '../context/AuthContext';
 import { useActivity } from '../context/ActivityContext';
 import { useLayout } from '../context/LayoutContext';
 import { useAssistant } from '../context/AssistantContext';
+import { useNowBoard, waitingLabel } from './assistant/useNowBoard';
 import { useCensus } from '../context/CensusContext';
 import {
   Button, Icon, ConfirmDialog, RoleAccessPanel, ROLE_META, roleLabel,
@@ -103,7 +104,7 @@ function UtilityButton({ icon, label, on, badge = 0, onClick, ...rest }) {
       <Icon name={icon} size={19} />
       {badge > 0 && (
         <span className="racco-mono" style={{ position: 'absolute', top: -2, right: -2, minWidth: 17, height: 17, padding: '0 4px', borderRadius: 'var(--radius-pill)', background: 'var(--red-500)', color: '#fff', fontSize: 10, fontWeight: 800, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', border: '2px solid var(--chrome)' }}>
-          {badge}
+          {badge > 99 ? '99+' : badge}
         </span>
       )}
     </button>
@@ -124,6 +125,7 @@ const hintKey = (userId) => `nacc-hint:assistant:${userId}`;
 function AssistantDoor({ showButton, onOpen }) {
   const { user } = useAuth();
   const { open, toggleAssistant, caps, enabled } = useAssistant();
+  const { total } = useNowBoard();
   const [hint, setHint] = useState(false);
   const userId = user?.id;
 
@@ -156,7 +158,7 @@ function AssistantDoor({ showButton, onOpen }) {
   return (
     <div style={{ position: 'relative', flex: 'none' }}>
       <UtilityButton
-        icon="sparkles" label="Assistant" on={open}
+        icon="sparkles" label={waitingLabel(total)} badge={total} on={open}
         aria-controls="assistant-panel" aria-keyshortcuts="Control+/ Meta+/"
         title="Assistant (Ctrl+/)"
         onClick={() => { if (!open) onOpen(); toggleAssistant(); }}

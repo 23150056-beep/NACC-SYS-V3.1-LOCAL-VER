@@ -28,6 +28,8 @@
  * these keys, and two files disagreeing about where the token lives is a bug
  * that looks like a random logout.
  */
+import { RUN_KEY } from '../utils/childRun';
+
 const ACCESS = 'access';
 const REFRESH = 'refresh';
 // Sessions that were signed out, in localStorage: the one place every tab
@@ -51,6 +53,8 @@ export function setTokens(access, refresh) {
 export function clearTokens() {
   sessionStorage.removeItem(ACCESS);
   sessionStorage.removeItem(REFRESH);
+  // The assistant's walk through waiting children goes with the session.
+  sessionStorage.removeItem(RUN_KEY);
   // Tokens used to live in localStorage. Anyone upgrading with a session still
   // sitting there would otherwise keep it until it expired on its own.
   try {

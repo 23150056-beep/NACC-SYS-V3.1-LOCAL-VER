@@ -1376,6 +1376,7 @@ Per-account ceilings stop one visitor spending everyone's:
 
 ```
 ASSISTANT_CHAT_RATE=30/hour     (the chatbot)
+ASSISTANT_LOOKUP_RATE=120/hour  (its buttons and filters; no model)
 ASSISTANT_DRAFT_RATE=20/hour    (briefs, polish, summaries)
 ```
 

@@ -301,6 +301,9 @@ REST_FRAMEWORK = {
     "DEFAULT_THROTTLE_RATES": {
         "assistant_chat": None if _TESTING else os.getenv(
             "ASSISTANT_CHAT_RATE", "30/hour"),
+        # Chips and filters (/assistant/followup/): database reads, no model.
+        "assistant_lookup": None if _TESTING else os.getenv(
+            "ASSISTANT_LOOKUP_RATE", "120/hour"),
         "assistant_draft": None if _TESTING else os.getenv(
             "ASSISTANT_DRAFT_RATE", "20/hour"),
         # The note a screen sends after it saves a list of children to a file

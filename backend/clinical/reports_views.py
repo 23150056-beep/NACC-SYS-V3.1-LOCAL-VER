@@ -547,9 +547,14 @@ class DashboardView(generics.GenericAPIView):
         # The same rule as the calendar (scheduling/visibility.py). Staff see
         # only their own children here, so it names every one of them.
         from scheduling import visibility
+        # A psychologist keeps a session booked before a transfer but cannot
+        # open that child's record.
+        openable = set(scoped_children.filter(pk__in=[a.child_id for a in appts_today])
+                       .values_list("pk", flat=True))
         schedule_strip = [{
             "id": a.id,
             "child_id": a.child_id,
+            "can_open": a.child_id in openable,
             **visibility.who(request.user, a.child),
             "age": age(a.child),
             "time": tz.localtime(a.start).strftime("%H:%M"),

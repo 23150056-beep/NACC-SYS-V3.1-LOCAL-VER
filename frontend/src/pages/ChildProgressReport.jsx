@@ -68,7 +68,7 @@ export default function ChildProgressReport() {
   // False on a hosted deployment, where the server refuses every drafting
   // feature (the chatbot is unaffected). Above the early returns below: a hook
   // under `if (!data) return` crashed this page once already.
-  const { drafting, brief: briefKind, enabled: assistantOn, openAssistant } = useAssistant();
+  const { drafting, brief: briefKind, enabled: assistantOn, openAssistant, setRecord } = useAssistant();
   const isPsych = user?.role_name === 'Psychologist';
   // Which brief this person gets (owner, 8 Oct 2026): the psychologist's is the
   // facts and a written brief; everyone else's is the case facts alone - the
@@ -213,6 +213,14 @@ export default function ChildProgressReport() {
       .then((r) => { if (current()) setData(r.data); })
       .catch(() => { if (current()) setData('error'); });
   };
+
+  // The assistant panel shows this record; the API sends it no name. `data` is
+  // still the last child's until the new one arrives (this component is re-used
+  // between routes).
+  const dataIsThisChild = !!data && data !== 'error' && String(data.child?.id) === String(id);
+  useEffect(() => {
+    if (dataIsThisChild) setRecord({ id: data.child.id, name: data.child.fullname });
+  }, [dataIsThisChild, data, setRecord]);
 
 
   const resolveProblem = async () => {

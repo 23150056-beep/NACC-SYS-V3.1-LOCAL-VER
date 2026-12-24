@@ -1,6 +1,7 @@
 import logging
 import threading
 import time
+from dataclasses import replace
 from datetime import timedelta
 
 from django.db import connection
@@ -1049,8 +1050,10 @@ def _answer(request, call, question, model_used, started, masker):
     job.result_count = tools.result_size(result)
     job.save(update_fields=["answer", "result_count"])
 
+    used = tools.args_used(call, result)
     return Response({"ok": True, "tool": call.tool, "echo": call.echo,
-                     "result": result, "job": job.id,
+                     "result": result, "job": job.id, "args": used,
+                     "filters": tools.filters(replace(call, args=used), _role(request)),
                      "followups": tools.followups(call, result, _role(request))})
 
 
@@ -1137,12 +1140,11 @@ class AssistantFollowupView(AssistantBaseView):
     rather than "I didn't follow that": no model misunderstood anything, the
     request itself is wrong.
 
-    Same switch and same rate budget as typed questions. The budget exists for
-    the model more than for the database, but one door per person is simpler
-    to reason about than two — and when there are two budgets, the cheaper
-    door is the one that gets hammered.
+    Same switch as typed questions, its own rate budget. The chat ceiling is
+    there for the model's time and allowance; a lookup spends neither, and
+    changing a filter should not cost somebody a question.
     """
-    throttle_scope = "assistant_chat"
+    throttle_scope = "assistant_lookup"
 
     def post(self, request):
         gate()

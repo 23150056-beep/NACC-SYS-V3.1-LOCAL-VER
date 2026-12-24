@@ -1,6 +1,7 @@
-import { createContext, useContext, useEffect, useMemo, useState } from 'react';
+import { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation } from 'react-router-dom';
 import { screenIdFor } from '../config/nav';
+import { DOCK_FROM, useAssistant } from './AssistantContext';
 
 /* The shell's three columns, decided from the measured window width.
  *
@@ -14,6 +15,10 @@ import { screenIdFor } from '../config/nav';
  *   1180  below this there is no room for a third column, so the right rail goes
  *   1080  the left rail drops its labels and becomes an icon rail
  *    900  the left rail goes entirely, and the header carries every destination
+ *
+ * The assistant kept beside the page (from 1180) is a third column too: it
+ * takes the right rail's place, and the left rail drops to icons when the pane
+ * would fall under 760. The header does not change with it.
  */
 const LayoutContext = createContext(null);
 
@@ -66,23 +71,38 @@ export function LayoutProvider({ children }) {
     return () => { cancelAnimationFrame(frame); window.removeEventListener('resize', onResize); };
   }, []);
 
+  const { open, pinned } = useAssistant();
+  const dockOpen = open && pinned && width >= DOCK_FROM;
+  // react-big-calendar measures on a window resize, so a change of pane width
+  // that is not one has to say so.
+  const wasDocked = useRef(dockOpen);
+  useEffect(() => {
+    if (wasDocked.current === dockOpen) return;
+    wasDocked.current = dockOpen;
+    window.dispatchEvent(new Event('resize'));
+  }, [dockOpen]);
+
   const value = useMemo(() => {
     const threeCol = width >= 1180;
-    const railMode = width < 900 ? 'hidden' : width < 1080 ? 'icons' : 'full';
     const gap = width < 1180 ? 12 : 16;
     const pad = width < 1180 ? 12 : 16;
+    const baseMode = width < 900 ? 'hidden' : width < 1080 ? 'icons' : 'full';
+    const railW = { hidden: 0, icons: 60, full: 234 };
+    const dockW = dockOpen ? 380 : 0;
+    const railMode = dockOpen && baseMode === 'full' && width - 234 - dockW - gap * 2 - pad * 2 < 760
+      ? 'icons' : baseMode;
 
-    const leftRailW = railMode === 'hidden' ? 0 : railMode === 'icons' ? 60 : 234;
-    const rightRailOn = threeCol && RIGHT_RAIL_SCREENS.includes(screenId);
+    const leftRailW = railW[railMode];
+    const rightRailOn = threeCol && !dockOpen && RIGHT_RAIL_SCREENS.includes(screenId);
     const rightRailW = rightRailOn ? (width >= 1500 ? 318 : 288) : 0;
-    const paneWidth = Math.max(320, width - leftRailW - rightRailW - gap * 2 - pad * 2);
+    const paneWidth = Math.max(320, width - leftRailW - rightRailW - dockW - gap * 2 - pad * 2);
 
     return {
       width, paneWidth,
       // Under 480 the header has no room for the search pill beside the tabs
       // (owner, 28 Oct 2026): the pill becomes a magnifier that opens the same
       // panel. Every size above 480 is as the owner set it.
-      phone: width < 480, threeCol, railMode, gap, pad,
+      phone: width < 480, threeCol, railMode, gap, pad, dockOpen,
       leftRailOn: railMode !== 'hidden',
       railLabels: railMode === 'full',
       leftRailWidth: leftRailW,
@@ -90,7 +110,7 @@ export function LayoutProvider({ children }) {
       rightRailWidth: rightRailW,
       // Header. Its brand block tracks the rail so the two line up, but must
       // not reserve a 234px column once the rail is gone.
-      brandWidth: railMode === 'hidden' ? 'auto' : leftRailW,
+      brandWidth: baseMode === 'hidden' ? 'auto' : railW[baseMode],
       brandTextOn: width >= 1080,
       // The rail's account card names the signed-in user from 1080, so the
       // header repeats it only where it is cheap: 1280 leaves the tabs their
@@ -106,7 +126,7 @@ export function LayoutProvider({ children }) {
       recordsCategoryCol: paneWidth >= 940,
       recordsPsychCol: paneWidth >= 780,
     };
-  }, [width, screenId]);
+  }, [width, screenId, dockOpen]);
 
   return <LayoutContext.Provider value={value}>{children}</LayoutContext.Provider>;
 }
@@ -115,7 +135,7 @@ export function LayoutProvider({ children }) {
  * a component can read layout without caring whether it is inside one. */
 export function useLayout() {
   return useContext(LayoutContext) || {
-    width: 1440, phone: false, paneWidth: 1100, threeCol: true, railMode: 'full', gap: 16, pad: 16,
+    width: 1440, phone: false, dockOpen: false, paneWidth: 1100, threeCol: true, railMode: 'full', gap: 16, pad: 16,
     leftRailOn: true, railLabels: true, leftRailWidth: 234,
     rightRailOn: false, rightRailWidth: 0, brandWidth: 234,
     brandTextOn: true, identityOn: true, utilityIconsOn: true,

@@ -1,6 +1,7 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
-import api from '../api/client';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import api, { WRITE_EVENT } from '../api/client';
 import { getAccess } from '../api/session';
+import { agencyToday } from '../utils/time';
 import { useAuth } from './AuthContext';
 
 /* /reports/dashboard/ answers two screens at once: the Dashboard's own body
@@ -21,55 +22,127 @@ const EMPTY = {
 
 const CensusContext = createContext(null);
 
+// Each answer is tagged with whose it is, so another person never reads it.
+const BLANK = { owner: null, stats: EMPTY, loaded: false, failed: false, day: '' };
+const NO_COUNT = { owner: null, count: 0, loaded: false, failed: false, day: '' };
+
+// The agency's date figures were fetched on: yesterday's are not today's board.
+export const localDay = () => agencyToday();
+
 export function CensusProvider({ children }) {
   const { user } = useAuth();
-  const [stats, setStats] = useState(EMPTY);
+  // Nothing is asked while a password change is forced: the server refuses it.
+  // Clearing the flag changes this, which asks.
+  const userId = user && !user.must_change_password ? user.id : null;
+  const [census, setCensus] = useState(BLANK);
   const [range, setRange] = useState('monthly');
-  const [loading, setLoading] = useState(true);
-  const [failed, setFailed] = useState(false);
-  const [pendingAssignments, setPendingAssignments] = useState(0);
+  const [assignments, setAssignments] = useState(NO_COUNT);
   const isPsych = user?.role_name === 'Psychologist';
+  // Only the newest request of each kind may write.
+  const seq = useRef({ census: 0, assignments: 0 });
+  const lastAsked = useRef(0);
 
   const refresh = useCallback(() => {
-    if (!getAccess()) return;
-    setLoading(true);
-    api.get(`/reports/dashboard/?range=${range}`)
-      .then((r) => { setStats({ ...EMPTY, ...r.data }); setFailed(false); })
-      // Recorded rather than announced. Falling back to EMPTY paints a
-      // census of zero, which reads as an agency with no children rather
-      // than a request that failed - but this context feeds the right rail
-      // on EVERY screen, so announcing it here put a second message on top
-      // of whatever the screen itself was already saying. The Dashboard
-      // reads `failed` and says it once, where the figures actually are.
-      .catch(() => { setStats(EMPTY); setFailed(true); })
-      .finally(() => setLoading(false));
-  }, [range]);
+    if (!getAccess() || userId == null) return Promise.resolve();
+    lastAsked.current = Date.now();
+    const mine = ++seq.current.census;
+    return api.get(`/reports/dashboard/?range=${range}`)
+      .then((r) => {
+        if (mine !== seq.current.census) return;
+        setCensus({ owner: userId, stats: { ...EMPTY, ...r.data }, loaded: true, failed: false, day: localDay() });
+      })
+      // Recorded rather than announced: this context feeds the right rail on
+      // every screen. A failed refresh keeps the figures already held; only a
+      // failed first load is EMPTY, which the Dashboard says in words.
+      .catch(() => {
+        if (mine !== seq.current.census) return;
+        setCensus((c) => (c.owner === userId && c.loaded
+          ? { ...c, failed: true }
+          : { owner: userId, stats: EMPTY, loaded: false, failed: true, day: '' }));
+      });
+  }, [range, userId]);
 
-  useEffect(() => { if (user) refresh(); }, [user, refresh]);
+  useEffect(() => { refresh(); }, [refresh]);
+
+  // A badge count: a failed refresh keeps the number it had.
+  const countFrom = useCallback((kind, set, request) => {
+    const mine = ++seq.current[kind];
+    return request
+      .then((count) => {
+        if (mine === seq.current[kind]) set({ owner: userId, count, loaded: true, failed: false, day: localDay() });
+      })
+      .catch(() => {
+        if (mine !== seq.current[kind]) return;
+        set((c) => (c.owner === userId
+          ? { ...c, failed: true }
+          : { owner: userId, count: 0, loaded: false, failed: true, day: '' }));
+      });
+  }, [userId]);
 
   /* Children a psychologist has been asked to take and has not answered
    * (children/assignment.py). The badge
    * on Records has to be right on every other screen, or the question sits
    * until somebody happens to open the page it is on. */
   const refreshPendingAssignments = useCallback(() => {
-    if (!isPsych) { setPendingAssignments(0); return; }
-    api.get('/assignment-requests/', { params: { status: 'pending' } })
-      .then((r) => setPendingAssignments((r.data || []).length))
-      .catch(() => {});   // a badge count; the panel itself reports failures
-  }, [isPsych]);
+    if (!isPsych || userId == null) return Promise.resolve();
+    return countFrom('assignments', setAssignments,
+      api.get('/assignment-requests/', { params: { status: 'pending' } })
+        .then((r) => (r.data || []).length));
+  }, [isPsych, userId, countFrom]);
 
-  useEffect(() => { if (user) refreshPendingAssignments(); }, [user, refreshPendingAssignments]);
+  useEffect(() => { refreshPendingAssignments(); }, [refreshPendingAssignments]);
 
-  const value = useMemo(
-    () => ({ stats, range, setRange, loading, failed, refresh, pendingAssignments, refreshPendingAssignments }),
-    [stats, range, loading, failed, refresh, pendingAssignments, refreshPendingAssignments],
-  );
+  const refreshAll = useCallback(() => Promise.all(
+    [refresh(), refreshPendingAssignments()],
+  ), [refresh, refreshPendingAssignments]);
+
+  // Opening the assistant or coming back to the tab asks again, at most once a
+  // minute.
+  const refreshIfStale = useCallback(() => {
+    if (Date.now() - lastAsked.current < 60000) return;
+    refreshAll();
+  }, [refreshAll]);
+
+  // After any save anywhere, once the saves have settled.
+  useEffect(() => {
+    let timer = null;
+    const onWrite = () => {
+      clearTimeout(timer);
+      timer = setTimeout(refreshAll, 1500);
+    };
+    const onBack = () => { if (document.visibilityState === 'visible') refreshIfStale(); };
+    window.addEventListener(WRITE_EVENT, onWrite);
+    window.addEventListener('focus', onBack);
+    document.addEventListener('visibilitychange', onBack);
+    return () => {
+      clearTimeout(timer);
+      window.removeEventListener(WRITE_EVENT, onWrite);
+      window.removeEventListener('focus', onBack);
+      document.removeEventListener('visibilitychange', onBack);
+    };
+  }, [refreshAll, refreshIfStale]);
+
+  const value = useMemo(() => {
+    const mine = census.owner === userId ? census : BLANK;
+    const asg = assignments.owner === userId ? assignments : NO_COUNT;
+    return {
+      stats: mine.stats, range, setRange,
+      loading: !mine.loaded && !mine.failed, loaded: mine.loaded, failed: mine.failed,
+      day: mine.day, refresh, refreshAll, refreshIfStale,
+      pendingAssignments: asg.count, assignmentsDay: asg.day, assignmentsLoaded: asg.loaded,
+      assignmentsFailed: asg.failed, refreshPendingAssignments,
+    };
+  }, [census, assignments, userId, range, refresh, refreshAll, refreshIfStale,
+    refreshPendingAssignments]);
   return <CensusContext.Provider value={value}>{children}</CensusContext.Provider>;
 }
 
 export function useCensus() {
   return useContext(CensusContext) || {
-    stats: EMPTY, range: 'monthly', setRange: () => {}, loading: false, failed: false, refresh: () => {},
-    pendingAssignments: 0, refreshPendingAssignments: () => {},
+    stats: EMPTY, range: 'monthly', setRange: () => {}, loading: false, loaded: false, failed: false,
+    day: '', assignmentsDay: '',
+    refresh: () => {}, refreshAll: () => {}, refreshIfStale: () => {},
+    pendingAssignments: 0, assignmentsLoaded: false, assignmentsFailed: false,
+    refreshPendingAssignments: () => {},
   };
 }

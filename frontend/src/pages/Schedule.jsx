@@ -80,7 +80,9 @@ export default function Schedule() {
   const canFilterMine = HOLDS_RECORDS.includes(role);
   const [wantAppt, setWantAppt] = useState(null);   // an appointment a link asked for
   const [linkParams, setLinkParams] = useSearchParams();
-  const wide = useLayout().width >= 1100;
+  const { width, dockOpen, paneWidth } = useLayout();
+  // Beside a kept-open assistant the pane can be too narrow for two columns.
+  const wide = width >= 1100 && (!dockOpen || paneWidth >= 1000);
   const [day, setDay] = useState(null);             // a calendar day shown in the Today tab
 
   /* The psychologist whose availability is open lives in the address

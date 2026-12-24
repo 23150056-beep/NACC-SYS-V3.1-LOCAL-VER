@@ -7,6 +7,11 @@
 .racco-cp-sw { font-size: 14px; color: var(--text-muted); margin-top: 2px; }
 .racco-cp-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
 .racco-cp-actions { display: flex; gap: 8px; flex-wrap: wrap; flex: none; }
+/* Beside a docked assistant the pane is narrower: the actions wrap and the
+   tabs scroll sideways. */
+.is-dock-open .racco-cp-actions { flex: 0 1 auto; min-width: 0; }
+.is-dock-open .racco-cp-tabs { overflow-x: auto; }
+.is-dock-open .racco-cp-tabs :is([role="tab"], button) { white-space: nowrap; flex: none; }
 .racco-cp-next { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 14px 16px; border-radius: var(--radius-lg); background: var(--blue-50); border: 1px solid var(--blue-200); }
 .racco-cp-next-h { font-size: 14px; font-weight: 800; color: var(--text-strong); margin: 0; }
 .racco-cp-next-text { font-size: 15px; font-weight: 600; line-height: 1.45; color: var(--text-strong); margin-top: 2px; }

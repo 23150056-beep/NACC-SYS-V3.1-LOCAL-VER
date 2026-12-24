@@ -1418,12 +1418,42 @@ Built 26 Aug 2026. A docked panel on every protected screen, backed by
   for a role it has no account for.
 - **The panel is a dialog** (`components/AssistantPanel.jsx`): one toggle with
   `aria-expanded`, Esc returns focus to whatever opened it, modal below 640px,
-  a polite log, the input readOnly (not disabled) while answering. Its dot is
-  green only after the model actually answered; a 503 carries a fixed
+  a polite log, the input readOnly (not disabled) while answering. The dot in
+  its header is green only after the model actually answered; a 503 carries a fixed
   `reason` (`switched_off`, `runtime_unreachable`, `hosted_not_allowed`) that
   the panel says in words. Doors: the header button (1024px+), Ctrl+/ (not
   while another modal is up), the launcher, "Ask about this child", and the
   header search's "Ask the assistant" row, which sends only when chosen.
+- **It opens on what needs you now** (owner, 24 Dec 2026; `utils/nowBoard.js`,
+  pure, drawn by `components/assistant/NowBoard.jsx`), from the figures the
+  Dashboard already holds - no model, so it works with the assistant off. A
+  psychologist's order: a session within the hour, one started and not marked,
+  requests to answer, gaps. A SW's and the RACC Officer's: gaps by child, then
+  today's sessions; what only the psychologist can do goes last. The ISA has no
+  board, only the Ask chips. The header and launcher badge is the same count,
+  and shows nothing while loading or after a failure: a failure must never read
+  as "nothing waiting". On `/report/child/:id` it shows that child's facts
+  instead (`/brief/child/<id>/facts/`); the pill with an x goes back.
+- **One child at a time** (`utils/childRun.js`, `RunCard.jsx`): a walk through
+  the children with something this person can close. A task is ticked only when
+  a SUCCESSFUL refresh no longer lists its gap, never on a click, and it says
+  "No longer waiting", not who did it. `nacc-run` in sessionStorage holds ids
+  and gap types, never a name, and `clearTokens` drops it. A new gap type needs
+  a decision in `PSYCHOLOGISTS_TO_DO`: closable by a social worker or not.
+- **A save refreshes the figures by itself**: `api/client.js` raises
+  `nacc:write` after a successful write and `CensusContext` asks again 1.5 s
+  later. A new endpoint that posts on a timer, or posts without saving, belongs
+  in `NOT_A_SAVE` or every open screen refetches the Dashboard.
+- **Kept beside the page** (the pin, from 1180px, off by default, remembered
+  per user in localStorage): a real column in the shell row, not an overlay. It
+  takes the right rail's place and `paneWidth` subtracts it, so a table fold
+  keyed on `paneWidth` stays right and one keyed on the window does not.
+- **A tap has its own allowance** (`assistant_lookup`, 120 an hour,
+  `ASSISTANT_LOOKUP_RATE`) apart from typed questions (30): chips, filters and
+  the record's chips run no model. An answer carries `args` and `filters`
+  (`tools.filters`); every option offered must resolve, and a test runs each.
+- **Who is free is the booking rule** (`free_windows` on `booking.Diary`): it
+  counted capacity only, so the assistant offered psychologists on leave.
 - **`ai_eval` against a hosted model** runs only the fixed chat and
   self-report cases; the features that send real records are refused unless
   `--allow-hosted-records` AND DEBUG.

@@ -67,16 +67,16 @@ function Shell({ children }) {
   return (
     <div className="racco-shell" style={{ display: 'flex', flexDirection: 'column', height: '100%', background: 'var(--bg-app)', overflow: 'hidden' }}>
       <AppHeader />
-      <div className="racco-shell-row" style={{ flex: 1, minHeight: 0, display: 'flex', gap: layout.gap, padding: layout.pad, overflow: 'hidden' }}>
+      <div className={`racco-shell-row${layout.dockOpen ? ' is-dock-open' : ''}`} style={{ flex: 1, minHeight: 0, display: 'flex', gap: layout.gap, padding: layout.pad, overflow: 'hidden' }}>
         {layout.leftRailOn && <Sidebar />}
         <main ref={main} className="racco-scroll" style={{ flex: 1, minWidth: 0, overflowX: 'hidden', overflowY: 'auto', paddingRight: 2 }}>
           <Suspense fallback={<RouteLoading />}>{children}</Suspense>
         </main>
         {layout.rightRailOn && <RightRail />}
+        {/* Every protected screen. In the row so that, kept beside the page, it
+            is a column of it; floating, it is fixed and takes no room. */}
+        <AssistantPanel />
       </div>
-      {/* Every protected screen. Fixed-position, so it sits outside the
-          scrolling main rather than moving with the page. */}
-      <AssistantPanel />
     </div>
   );
 }

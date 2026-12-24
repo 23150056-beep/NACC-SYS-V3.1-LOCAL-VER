@@ -26,7 +26,8 @@ URL = "/api/assistant/ask/"
 # DRF binds THROTTLE_RATES as a class attribute when rest_framework.throttling
 # is imported, so override_settings(REST_FRAMEWORK=...) cannot reach it. The
 # class attribute is what has to be patched.
-TINY_RATES = {"assistant_chat": "3/hour", "assistant_draft": "3/hour"}
+TINY_RATES = {"assistant_chat": "3/hour", "assistant_draft": "3/hour",
+              "assistant_lookup": "4/hour"}
 
 
 @patch.object(SimpleRateThrottle, "THROTTLE_RATES", TINY_RATES)
@@ -68,6 +69,37 @@ class ChatThrottleTest(APITestCase):
             role=self.role)
         self.client.force_authenticate(other)
         self.assertEqual(200, self._ask().status_code)
+
+
+@patch.object(SimpleRateThrottle, "THROTTLE_RATES", TINY_RATES)
+class LookupThrottleTest(APITestCase):
+    """Chips and filters never reach the model, so they spend their own budget."""
+
+    setUp = ChatThrottleTest.setUp
+    tearDown = ChatThrottleTest.tearDown
+    _ask = ChatThrottleTest._ask
+
+    def _lookup(self):
+        return self.client.post(
+            "/api/assistant/followup/",
+            {"tool": "get_statistics", "args": {}, "label": "How many?"}, format="json")
+
+    def test_lookups_have_their_own_ceiling(self):
+        with patch.object(services.OllamaClient, "choose_tool") as model:
+            for _ in range(4):
+                self.assertEqual(200, self._lookup().status_code)
+            self.assertEqual(429, self._lookup().status_code)
+        model.assert_not_called()
+
+    def test_using_up_lookups_leaves_typed_questions_working(self):
+        for _ in range(5):
+            self._lookup()
+        self.assertEqual(200, self._ask().status_code)
+
+    def test_using_up_questions_leaves_lookups_working(self):
+        for _ in range(4):
+            self._ask()
+        self.assertEqual(200, self._lookup().status_code)
 
 
 @patch.object(SimpleRateThrottle, "THROTTLE_RATES", TINY_RATES)
