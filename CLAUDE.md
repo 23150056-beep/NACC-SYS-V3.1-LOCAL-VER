@@ -819,9 +819,9 @@ no password, no approval queue for new people.** The flow:
   hash moves, never issued for an Administrator (`read_password_ticket`). The
   routes, own account only, no id: `GET auth/me/password/` -> `{has_password,
   can_remove, needs}`; `POST auth/me/password/code/` mails an `EmailCode`
-  purpose `password` (400 for the ISA; accounts 0028, choices only);
+  purpose `password` (the ISA too, since 24 Dec 2026; accounts 0028, choices only);
   `POST auth/me/password/ {new_password, confirm, current_password | ticket |
-  code}` (with a usable password: current or ticket; without: ticket or code;
+  code}` (with a usable password: current, ticket or code; without: ticket or code;
   the new password is judged BEFORE the proof so a weak one does not burn a
   code; a wrong current password or code counts in the sign-in lockout);
   `DELETE auth/me/password/ {current_password}` (400 for the ISA, who always
@@ -838,6 +838,40 @@ no password, no approval queue for new people.** The flow:
   `LoginView` keys its lock by that key, so both doors share one lock per inbox.
   A SETUP account, a code-only account and a wrong password all answer the same
   401.
+- **Forgot password is its own flow, for every account, the ISA included**
+  (owner, 24 Dec 2026: "I cant change passwords"; design
+  `docs/superpowers/specs/2026-12-24-forgot-password-rebuild-design.md`,
+  `accounts/reset_views.py`, `accounts/tests/test_forgot_password.py`). Three
+  open endpoints and no session: `POST auth/password/forgot/ {email}` (always
+  202, one sentence; `EmailCode` purpose `reset`, accounts 0030; lookup and send
+  on a background thread), `auth/password/forgot/verify/ {email, code}` ->
+  `{reset_ticket}` (15 minutes; id, `email_key` and hash), and
+  `auth/password/reset/ {reset_ticket, new_password, confirm}` -> **no
+  token**: the page then signs in through the password door, so a code still never
+  signs an Administrator in and a takeover completes at that sign-in. None of
+  the three is refused while sign-in is locked.
+  - **The Administrator gets 5 reset codes per 24-hour window**, others 5 an
+    hour: at 5 an hour the ISA's code could be guessed 600 times a day. Somebody
+    can use the 5 up; the server reset key is the fallback.
+  - **A lock dies with the password it was about**: the email+IP keys in
+    `lockout.py` carry a digest of the password hash, because locks live in each
+    gunicorn worker's memory and a reset reaches one worker only. The
+    address-wide lock stays.
+  - **A password cannot start or end with a space**
+    (`password_rules.NoEdgeSpaceValidator`): sign-in trims what is typed, so one
+    could be saved and never used.
+  - **`select_for_update()` on a user with `select_related("role")` needs
+    `of=("self",)`.** PostgreSQL refuses to lock the nullable join, SQLite
+    ignores it: every My Profile password change answered 500 on the hosted copy
+    while the suite passed. `test_row_locks.py` guards `accounts`; run the
+    password tests on PostgreSQL when touching these writes.
+  - Screens: `Login.jsx` views for the reset code and new password; the
+    temporary-password gate and My Profile > Change both offer "email me a
+    code"; the account menu's "Change password" opens
+    `/profile?tab=notifications&password=1` (its own box is gone). While a
+    password write is in flight `client.js` holds other requests' 401s, or
+    one of them signed the person out before the fresh tokens arrived.
+    `auth/change-password/` stays only for pages opened before a deploy.
 
 - **One account per inbox** (`accounts/gmail.py`, `User.email_key`, unique).
   `j.doe@gmail.com`, `jdoe@gmail.com`, `jdoe+x@googlemail.com` are one account:
@@ -881,7 +915,8 @@ no password, no approval queue for new people.** The flow:
   ARCHIVED by the ISA's Archive).
 - **The ISA keeps the password door** and a code can never sign an
   Administrator in or be requested for one: a mail outage must not lock out the
-  person who would fix it. The code door serves every other ACTIVE account
+  person who would fix it. (A mailed RESET code is another thing: it only lets
+  the ISA choose a new password, above.) The code door serves every other ACTIVE account
   (Staff, Psychologist and the RACC Officer: `capabilities.EVERY_ROLE` less the
   Administrator), whatever the address, so an Officer or an account that used
   to sign in with Google can sign in by a mailed code as well as by its
@@ -1008,7 +1043,9 @@ screen with no tabs.
 - **"Invite someone"** replaces Create account: Gmail address, names, role
   (an Administrator shows the temporary-password modal as before; anyone else
   an end dialog reading `invitation_queued`). `?new=1` opens it.
-- **Issue temporary password** stays, only where `has_password` is true.
+- **Issue temporary password** stays, only where `has_password` is true, and
+  never for the ISA's own account (400; the reload signed them out before they
+  could read it) - that row points to My Profile.
 
 ## Signing in
 
@@ -1024,8 +1061,7 @@ screen with no tabs.
   for the old Google endpoints.
   **A password is the optional second door** (18 Dec 2026). Anyone may make one
   at set-up or from My Profile (`/api/auth/me/password/`, the code-verify
-  `password_ticket`, "Forgot password?" = code, then a new password with the
-  ticket); the password door matches Gmail spellings and shares the code door's
+  `password_ticket`); "Forgot password?" is its own flow; the password door matches Gmail spellings and shares the code door's
   lock. See "Getting an account" for the routes and rules.
 - **The sign-in card is email first** (owner, 21 Dec 2026, `Login.jsx` view
   `email`, styles `pages/login/login.css`). It shows the Email field and two
@@ -3331,10 +3367,8 @@ and census stay underneath, as they were.
   reset confirmation (`setConfirm({kind: 'reset'})`, the drawer's own path) once
   the directory has loaded, clears the parameter, and says so in a toast, once,
   for an id that is not there or an account that is not active (the server
-  refuses any but an active one; the signed-in ISA's OWN id is accepted, as the
-  Users drawer's Temporary password button and the row menu accept it - the
-  confirmation says the current password stops working, and only the console's
-  picker leaves the ISA out); `new` and `edit` outrank it and drop it from
+  refuses any but an active one; the signed-in ISA's OWN id is refused since
+  24 Dec 2026, with a toast naming My Profile); `new` and `edit` outrank it and drop it from
   the address with them, because two effects each rewriting the address from
   what they read would put back what the other removed. **`/settings?section=agency`**
   scrolls to the agency card and focuses its first field when it has loaded
@@ -4056,7 +4090,7 @@ that must be read: the end dialogs (`useNotice`) are.
 Both of these, every time:
 
 ```
-cd backend && .venv/Scripts/python.exe manage.py test --parallel 4   # 4,229 tests, ~30 s; DATABASE_URL unset
+cd backend && .venv/Scripts/python.exe manage.py test --parallel 4   # 4,455 tests, ~30 s; DATABASE_URL unset
 cd frontend && npm run lint && npm run build
 ```
 

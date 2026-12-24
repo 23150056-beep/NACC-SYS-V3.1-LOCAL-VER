@@ -40,10 +40,25 @@ api.interceptors.request.use((config) => {
 // that fails while it is out waits on the same one.
 let refreshing = null;
 
+// A password write kills every token this tab holds, and its reply (with the
+// fresh ones) may land after another request's 401. That 401 waits for the
+// write, so it is judged against the tokens the tab holds afterwards. The write
+// is marked `passwordWrite` and never waits on itself.
+let passwordWrites = Promise.resolve();
+
+// Resolves once no password write is in flight.
+export const afterPasswordWrites = () => passwordWrites;
+
+export function holdDuringPasswordWrite(promise) {
+  passwordWrites = Promise.allSettled([passwordWrites, promise]);
+  return promise;
+}
+
 api.interceptors.response.use(
   (res) => res,
   async (error) => {
     const original = error.config;
+    if (error.response?.status === 401 && !original.passwordWrite) await passwordWrites;
     const refresh = getRefresh();
     // A 401 raised because the account has a forced password change pending
     // (see accounts/authentication.py) is not an expired/invalid session —
@@ -94,6 +109,8 @@ api.interceptors.response.use(
         return api(original);
       } catch (e) {
         refreshing = null;
+        // The refresh may have been refused because of a write still in flight.
+        if (!original.passwordWrite) await passwordWrites;
         // The session this was about is already gone - signed out, or signed in
         // again as somebody else - and a refusal of its token says nothing about
         // the one the tab holds now. Reject; touch nothing.

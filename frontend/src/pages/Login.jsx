@@ -1,10 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { wakeServer } from '../api/client';
-import { requestSignInCode, verifySignInCode, savePassword } from '../api/auth';
+import {
+  requestSignInCode, verifySignInCode, requestPasswordReset, verifyResetCode, resetPassword,
+} from '../api/auth';
 import { firstError } from '../utils/errors';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
+import { useConfirm } from '../context/ConfirmContext';
 import { Button, FormField, Input, PasswordInput, Alert, Icon } from '../ui';
 import AuthLayout from '../components/AuthLayout';
 import PasswordChangeGate from '../components/PasswordChangeGate';
@@ -88,6 +91,7 @@ const NO_MATCH = "That email and password don't match. Never made a password? Us
 export default function Login() {
   const { user, login, signInWithTokens } = useAuth();
   const toast = useToast();
+  const ask = useConfirm();
   const navigate = useNavigate();
   const after = returnPath(useLocation().state?.from);
   // "Go to sign in" after sign-up carries the address, so it is not retyped.
@@ -103,16 +107,16 @@ export default function Login() {
   const [wait, startWait] = useCountdown();
   // Held in memory only, between a correct code and the set-up form.
   const [ticket, setTicket] = useState(null);
-  // "Forgot password?" is the same code request, remembered: after the code
-  // the person is asked for a new password instead of going straight in.
-  const [reset, setReset] = useState(false);
+  // Proof for the temporary-password screen after a code sign-in.
+  const [passwordTicket, setPasswordTicket] = useState(null);
   const [resetTicket, setResetTicket] = useState(null);
+  const [notice, setNotice] = useState('');
   const [newPw, setNewPw] = useState({ password: '', confirm: '' });
   const [newPwErrors, setNewPwErrors] = useState({});
   // 'email'  - the one card: email, password, or "email me a code"
   // 'code'   - type the code
   // 'setup'  - a new account picks its role and adds its details
-  // 'newpw'  - signed in after a forgotten password; make a new one (or skip)
+  // 'resetcode' / 'resetpw' - forgotten password; nobody is signed in
   // 'forced' - the just-logged-in account has a temporary password to replace
   const [view, setView] = useState('email');
   // null: the person has not chosen yet, so the card shows only the email and
@@ -148,7 +152,7 @@ export default function Login() {
   };
 
   useEffect(() => {
-    if ((view === 'forced' || view === 'newpw') && !user) setView('email');
+    if (view === 'forced' && !user) setView('email');
   }, [view, user]);
 
   const welcome = (u, firstTime = false) => {
@@ -165,7 +169,7 @@ export default function Login() {
     emailRef.current?.querySelector('input')?.focus();
   };
 
-  const sendCode = async (isResend = false, asReset = reset) => {
+  const sendCode = async (isResend = false) => {
     if (busy || resending) return;
     if (!email.trim()) { needEmail(); return; }
     clearFailures();
@@ -173,7 +177,7 @@ export default function Login() {
     try {
       const data = await requestSignInCode(email.trim());
       setError('');
-      setReset(asReset);
+      setNotice('');
       setNote(data?.detail || 'If this address can use NACC SYS, a code is on its way. Check your inbox (and Spam).');
       setCode('');
       startWait();
@@ -204,11 +208,10 @@ export default function Login() {
       const u = signInWithTokens(data);
       rememberMethod('code');
       setError('');
-      if (reset && data.password_ticket) {
-        setResetTicket(data.password_ticket);
-        setNewPw({ password: '', confirm: '' });
-        setNewPwErrors({});
-        setView('newpw');
+      if (u?.must_change_password) {
+        setPassword('');
+        setPasswordTicket(data.password_ticket || null);
+        setView('forced');
         return;
       }
       welcome(u);
@@ -227,7 +230,7 @@ export default function Login() {
     e.preventDefault();
     if (busy) return;
     // Enter in the email field, before a method is chosen, asks for a code.
-    if (method === null) { sendCode(false, false); return; }
+    if (method === null) { sendCode(); return; }
     if (!email.trim() || !password) {
       setError(!email.trim() ? 'Type your Gmail address above first.' : 'Type your password, or use Email me a code instead.');
       return;
@@ -238,7 +241,9 @@ export default function Login() {
       const u = await login(email.trim(), password);
       rememberMethod('password');
       setError('');
+      setNotice('');
       if (u?.must_change_password) {
+        setPasswordTicket(null);
         setView('forced');
         return;
       }
@@ -262,40 +267,113 @@ export default function Login() {
     }
   };
 
+  const sendResetCode = async (isResend = false) => {
+    if (busy || resending) return;
+    if (!email.trim()) { needEmail(); return; }
+    clearFailures();
+    if (isResend) setResending(true); else setBusy(true);
+    try {
+      const data = await requestPasswordReset(email.trim());
+      setError('');
+      setNotice('');
+      setNote(data?.detail || '');
+      setCode('');
+      setPassword('');
+      startWait();
+      setView('resetcode');
+    } catch (err) {
+      const message = firstError(err.response?.data, 'The code could not be sent. Try again.');
+      setError(message);
+      failed(message);
+    } finally {
+      setBusy(false);
+      setResending(false);
+    }
+  };
+
+  const submitResetCode = async (e) => {
+    e.preventDefault();
+    if (busy || code.length !== 6) return;
+    clearFailures();
+    setBusy(true);
+    try {
+      const data = await verifyResetCode(email.trim(), code);
+      setResetTicket(data.reset_ticket);
+      setNewPw({ password: '', confirm: '' });
+      setNewPwErrors({});
+      setError('');
+      setView('resetpw');
+    } catch (err) {
+      const message = err.response?.status === 429
+        ? (err.response.data?.detail || 'Too many failed attempts. Try again later.')
+        : firstError(err.response?.data, 'That code did not work. Ask for a new one.');
+      setError(message);
+      failed(message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const saveNewPassword = async (e) => {
     e.preventDefault();
     if (busy || !passwordLooksValid(newPw.password, newPw.confirm)) return;
+    if (!(await ask({
+      description: 'This replaces your password. Tabs and devices signed in with the old one are signed out.',
+      confirmLabel: 'Yes, set it',
+    }))) return;
+    clearFailures();
     setBusy(true);
     setNewPwErrors({});
     try {
-      const data = await savePassword({
-        new_password: newPw.password, confirm: newPw.confirm, ticket: resetTicket,
-      });
-      const u = signInWithTokens(data);
-      setResetTicket(null);
-      toast.success('Your new password is saved.');
-      welcome(u);
+      await resetPassword({ reset_ticket: resetTicket, new_password: newPw.password, confirm: newPw.confirm });
     } catch (err) {
       const body = err.response?.data || {};
       const first = (v) => (Array.isArray(v) ? String(v[0]) : v ? String(v) : undefined);
       const fields = { password: first(body.new_password), confirm: first(body.confirm) };
-      if (!fields.password && !fields.confirm) {
-        fields.password = first(body.detail) || first(body.ticket) || 'The password could not be saved. Try again, or skip for now.';
+      if (body.reset_ticket) {
+        setResetTicket(null);
+        setCode('');
+        setError(first(body.reset_ticket));
+        setView('resetcode');
+      } else if (fields.password || fields.confirm) {
+        setError('');
+        setNewPwErrors(fields);
+      } else {
+        setError(firstError(body, 'The password could not be saved. Try again.'));
       }
-      setNewPwErrors(fields);
+      setBusy(false);
+      return;
+    }
+    // Saved. Signing in is the ordinary password door, with all its own rules.
+    setResetTicket(null);
+    setError('');
+    try {
+      const u = await login(email.trim(), newPw.password);
+      rememberMethod('password');
+      toast.success('Your new password is saved.');
+      welcome(u);
+    } catch {
+      setNotice('Your new password is saved. Sign in with it.');
+      toast.success('Your new password is saved. Sign in with it.');
+      setMethod('password');
+      setView('email');
     } finally {
       setBusy(false);
     }
+  };
+
+  const backToSignIn = () => {
+    setTicket(null); setResetTicket(null); setCode(''); setNote(''); setError(''); setView('email');
   };
 
   if (view === 'forced') {
     return (
       <PasswordChangeGate
         prefillCurrent={password}
+        ticket={passwordTicket}
         title="Set a new password"
         subtitle="This account has a temporary password issued by an administrator. Choose a new password to continue."
         onDone={() => { clearFailures(); toast.success('Password updated. Welcome!'); navigate(after); }}
-        // The change ends the session, so the way on is the sign-in form.
         onSignedOut={() => { setPassword(''); setError(''); setView('email'); }}
       />
     );
@@ -305,14 +383,15 @@ export default function Login() {
     email: 'Sign in to NACC SYS',
     code: 'Enter your code',
     setup: 'Set up your account',
-    newpw: 'Make a new password',
+    resetcode: 'Reset your password',
+    resetpw: 'Make a new password',
   }[view];
 
   const subheading = {
     email: '',
     code: '',
     setup: 'Choose your role and add your details. You only do this once.',
-    newpw: 'You are signed in. A password lets you sign in without waiting for a code.',
+    resetpw: 'Save it and you are signed in.',
   }[view] || '';
 
   const footer = view === 'email'
@@ -330,12 +409,11 @@ export default function Login() {
         </div>
       </div>
     )
-    : view === 'newpw' || view === 'code'
+    : view === 'code'
       ? null
       : (
         <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 8 }}>
-          <button type="button" className="racco-signin-link"
-                  onClick={() => { setTicket(null); setReset(false); setCode(''); setError(''); setView('email'); }}>
+          <button type="button" className="racco-signin-link" disabled={busy} onClick={backToSignIn}>
             ← Back to sign in
           </button>
         </div>
@@ -351,6 +429,11 @@ export default function Login() {
     <AuthLayout title={heading} heading={heading} subheading={subheading} footer={footer}>
       {view === 'email' && (
         <div className="racco-signin-stack" style={{ marginTop: 'clamp(12px, 2vh, 22px)' }}>
+          {notice && (
+            <div role="status">
+              <Alert tone="success" icon={<Icon name="check" size={18} />}>{notice}</Alert>
+            </div>
+          )}
           <form onSubmit={submit} className="racco-signin-form" noValidate>
             <div ref={emailRef}>
               <FormField label="Email">
@@ -392,7 +475,7 @@ export default function Login() {
                 </div>
                 <div className="racco-signin-row">
                   <button type="button" className="racco-signin-link" aria-disabled={busy || undefined}
-                          onClick={() => sendCode(false, true)}>Forgot password?</button>
+                          onClick={() => sendResetCode()}>Forgot password?</button>
                 </div>
               </div>
             </div>
@@ -425,7 +508,7 @@ export default function Login() {
               <Button type="button" variant="secondary" size="lg" fullWidth disabled={busy}
                       style={{ minHeight: 44 }}
                       iconLeft={<Icon name="mail" size={18} />}
-                      onClick={() => sendCode(false, false)}>
+                      onClick={() => sendCode()}>
                 Email me a code instead
               </Button>
             </>
@@ -439,7 +522,7 @@ export default function Login() {
             email={email.trim()} code={code} onCode={setCode} onSubmit={submitCode}
             busy={busy} error={error} wait={wait} resending={resending} note={note}
             onResend={() => sendCode(true)}
-            onChangeEmail={() => { setCode(''); setError(''); setNote(''); setReset(false); setView('email'); }}
+            onChangeEmail={backToSignIn}
             submitLabel="Continue" busyLabel="Checking…"
           />
           {busy && <div role="status" aria-live="polite" style={{ fontSize: 13, color: 'var(--text-muted)' }}><SlowSignIn /></div>}
@@ -456,9 +539,25 @@ export default function Login() {
         </div>
       )}
 
-      {view === 'newpw' && (
+      {view === 'resetcode' && (
+        <div className="racco-signin-stack" style={{ marginTop: 'clamp(12px, 2vh, 22px)' }}>
+          <CodeEntry
+            email={email.trim()} code={code} onCode={setCode} onSubmit={submitResetCode}
+            busy={busy} error={error} wait={wait} resending={resending} note={note}
+            onResend={() => sendResetCode(true)}
+            onChangeEmail={backToSignIn}
+            submitLabel="Continue" busyLabel="Checking…"
+            lead="If there is an account, we emailed a 6-digit code to "
+            help={<>Codes are limited. If none comes, check Spam, wait a while, or ask the ISA for a temporary password. If you are the ISA, use the server reset key in the setup guide.</>}
+          />
+          {busy && <div role="status" aria-live="polite" style={{ fontSize: 13, color: 'var(--text-muted)' }}><SlowSignIn /></div>}
+        </div>
+      )}
+
+      {view === 'resetpw' && (
         <form onSubmit={saveNewPassword} className="racco-signin-form" noValidate
               style={{ marginTop: 'clamp(12px, 2vh, 22px)' }}>
+          {errorBox}
           <PasswordFields password={newPw.password} confirm={newPw.confirm} autoFocus
                           onPassword={(v) => { setNewPw((x) => ({ ...x, password: v })); setNewPwErrors({}); }}
                           onConfirm={(v) => { setNewPw((x) => ({ ...x, confirm: v })); setNewPwErrors({}); }}
@@ -468,11 +567,7 @@ export default function Login() {
                   disabled={busy || !passwordLooksValid(newPw.password, newPw.confirm)}>
             {busy ? 'Saving…' : 'Save password'}
           </Button>
-          <Button type="button" variant="secondary" size="lg" fullWidth disabled={busy}
-                  style={{ minHeight: 44 }}
-                  onClick={() => { setResetTicket(null); welcome(user); }}>
-            Skip for now
-          </Button>
+          {busy && <div role="status" aria-live="polite" style={{ fontSize: 13, color: 'var(--text-muted)' }}><SlowSignIn /></div>}
         </form>
       )}
     </AuthLayout>

@@ -12,6 +12,7 @@ import { cleanCode, linkButtonStyle } from './codeHelpers';
 export default function CodeEntry({
   email, code, onCode, onSubmit, busy, error, wait, onResend, resending, note,
   onChangeEmail, submitLabel = 'Confirm', busyLabel = 'Checking…',
+  lead = null, help = null,
 }) {
   const locked = wait > 0 || resending;
   return (
@@ -24,7 +25,7 @@ export default function CodeEntry({
         </div>
       )}
       <div style={{ fontSize: 14, color: 'var(--text-strong)' }}>
-        We emailed a 6-digit code to <strong style={{ overflowWrap: 'anywhere' }}>{email}</strong>.{' '}
+        {lead || 'We emailed a 6-digit code to '}<strong style={{ overflowWrap: 'anywhere' }}>{email}</strong>.{' '}
         <button type="button" onClick={onChangeEmail} style={linkButtonStyle}>Change</button>
       </div>
       <FormField label="6-digit code">
@@ -48,6 +49,9 @@ export default function CodeEntry({
           {resending ? 'sending…' : wait > 0 ? `send a new code in ${wait} s` : 'send a new code'}
         </button>
       </div>
+      {help && (
+        <div style={{ fontSize: 13, lineHeight: 1.5, color: 'var(--text-muted)', textAlign: 'center' }}>{help}</div>
+      )}
     </form>
   );
 }

@@ -941,10 +941,12 @@ _TAILS = {
     ActivityLog.KIND_REACTIVATE: re.compile(r" — account reactivated$"),
     ActivityLog.KIND_VERIFIED: re.compile(r" - verified$"),
 }
-# Somebody's own password changes (accounts/password_views.py): a SECURITY line
-# written by the signed-in person, worded by its kind and by the fixed tail the
+# Somebody's own password changes (accounts/password_views.py, reset_views.py): a
+# SECURITY line written for that person, worded by its kind and by the fixed tail the
 # writer adds, never by the name in front of it.
-_PASSWORD_TAIL = re.compile(r" - (?P<what>made a password|changed their password|removed their password)$")
+_PASSWORD_TAIL = re.compile(
+    r" - (?P<what>made a password|changed their password|removed their password"
+    r"|reset their password with an emailed code)$")
 _REQUEST_TAIL = re.compile(r" — access request " + _ASKED + "$")
 
 NOT_A_SECURITY_EVENT = "Verified own mobile number"

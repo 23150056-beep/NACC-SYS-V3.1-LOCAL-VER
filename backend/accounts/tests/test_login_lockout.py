@@ -65,7 +65,7 @@ class LoginLockoutTest(APITestCase):
         self.assertEqual(self._login(password=PASSWORD).status_code, 429)
 
         # Simulate the lock's TTL elapsing rather than sleeping 15 minutes.
-        cache.delete(lockout._combo_lock_key(EMAIL, IP))
+        cache.delete(lockout._combo_lock_key(lockout._combo(EMAIL, IP)))
 
         resp = self._login(password=PASSWORD)
         self.assertEqual(resp.status_code, 200)

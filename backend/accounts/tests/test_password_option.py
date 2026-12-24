@@ -354,14 +354,15 @@ class MyPasswordTest(Base):
         # Nothing left to remove.
         self.assertEqual(fresh.delete(URL, {"current_password": "x"}, format="json").status_code, 400)
 
-    def test_the_administrator_cannot_remove_or_ask_for_a_code(self):
+    def test_the_administrator_cannot_remove_but_can_ask_for_a_code(self):
         admin = self.person("admin.nacc1@gmail.com", Role.ADMINISTRATOR, password="Old-Pass-4321")
         client = self.signed_in(admin)
         res = client.delete(URL, {"current_password": "Old-Pass-4321"}, format="json")
         self.assertEqual(res.status_code, 400)
         self.assertEqual(res.data["detail"], "The ISA's account always signs in with a password.")
-        self.assertEqual(client.post(URL + "code/").status_code, 400)
-        self.assertEqual(self.mail.sent, [])
+        # For a forgotten current password (owner, 24 Dec 2026).
+        self.assertEqual(client.post(URL + "code/").status_code, 202)
+        self.assertEqual(self.mail.sent[-1][2], "password")
         admin.refresh_from_db()
         self.assertTrue(admin.has_usable_password())
         # They can still change it with the current one.

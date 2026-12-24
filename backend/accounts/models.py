@@ -301,7 +301,10 @@ class EmailCode(models.Model):
     # A signed-in person proving they can read their own inbox before making a
     # password (accounts/password_views.py).
     PASSWORD = "password"
-    PURPOSES = [(SIGNUP, "Sign up"), (SIGNIN, "Sign in"), (PASSWORD, "Make a password")]
+    # A forgotten password, asked for without a session (accounts/reset_views.py).
+    RESET = "reset"
+    PURPOSES = [(SIGNUP, "Sign up"), (SIGNIN, "Sign in"), (PASSWORD, "Make a password"),
+                (RESET, "Reset a password")]
 
     email_key = models.CharField(max_length=254)
     purpose = models.CharField(max_length=10, choices=PURPOSES)

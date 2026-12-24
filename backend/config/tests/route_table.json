@@ -1571,7 +1571,7 @@
  },
  "POST api/auth/me/password/code/": {
   "anonymous": "refused",
-  "isa": "invalid",
+  "isa": "past",
   "norole": "refused",
   "officer": "past",
   "probe": "past",
@@ -1583,6 +1583,36 @@
   "anonymous": "refused",
   "isa": "invalid",
   "norole": "refused",
+  "officer": "invalid",
+  "probe": "invalid",
+  "psy": "invalid",
+  "sw_other": "invalid",
+  "sw_own": "invalid"
+ },
+ "POST api/auth/password/forgot/": {
+  "anonymous": "past",
+  "isa": "past",
+  "norole": "past",
+  "officer": "past",
+  "probe": "past",
+  "psy": "past",
+  "sw_other": "past",
+  "sw_own": "past"
+ },
+ "POST api/auth/password/forgot/verify/": {
+  "anonymous": "invalid",
+  "isa": "invalid",
+  "norole": "invalid",
+  "officer": "invalid",
+  "probe": "invalid",
+  "psy": "invalid",
+  "sw_other": "invalid",
+  "sw_own": "invalid"
+ },
+ "POST api/auth/password/reset/": {
+  "anonymous": "invalid",
+  "isa": "invalid",
+  "norole": "invalid",
   "officer": "invalid",
   "probe": "invalid",
   "psy": "invalid",

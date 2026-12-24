@@ -51,12 +51,13 @@ def _text(value):
     return value.strip() if isinstance(value, str) else ""
 
 
-def issue(email, key, purpose, background=False):
+def issue(email, key, purpose, background=False, window=timedelta(hours=1)):
     """Mail a new code for `key` (see accounts/gmail.py email_key). Returns
     SENT, LIMITED (too soon or too often, nothing mailed) or FAILED (the mail
     transport refused it; nothing outstanding, and the attempt is not counted).
 
-    `email` is where it goes, `key` is what the row is keyed by.
+    `email` is where it goes, `key` is what the row is keyed by. `window` is
+    the span the MAX_PER_HOUR count covers, for a caller that allows fewer.
 
     `background=True` is for the open doors, which answer the same sentence
     whether or not anything is mailed: the mail transport takes seconds, so
@@ -77,7 +78,7 @@ def issue(email, key, purpose, background=False):
                   "window_started_at": row.window_started_at,
                   "sent_in_window": row.sent_in_window}
         if (row.window_started_at is None
-                or now - row.window_started_at >= timedelta(hours=1)):
+                or now - row.window_started_at >= window):
             row.window_started_at, row.sent_in_window = now, 0
         if (row.sent_in_window >= MAX_PER_HOUR
                 or (row.last_sent_at is not None
@@ -145,6 +146,11 @@ def check(key, purpose, submitted):
                 row.code_hash = ""
             row.save(update_fields=["code_hash", "tries"])
             return False
-        # Used once.
-        row.delete()
+        # Used once. A reset row is blanked, not deleted: it carries the count
+        # of codes mailed, which a finished reset must not start again.
+        if purpose == EmailCode.RESET:
+            row.code_hash = ""
+            row.save(update_fields=["code_hash", "tries"])
+        else:
+            row.delete()
         return True

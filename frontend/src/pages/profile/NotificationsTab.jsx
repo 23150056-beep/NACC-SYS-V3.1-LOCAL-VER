@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useToast } from '../../context/ToastContext';
 import { useConfirm } from '../../context/ConfirmContext';
+import { useAuth } from '../../context/AuthContext';
 import { Card, Button, Input, FormField, Icon, Skeleton, Note, Switch } from '../../ui';
 import { getMyPhone, requestPhoneCode, confirmPhoneCode, removeMyPhone } from '../../api/sms';
 import { getMyEmailNotifications, saveMyEmailNotifications } from '../../api/email';
@@ -12,6 +13,7 @@ import { SettingsRow } from './shared';
 export default function NotificationsTab() {
   const toast = useToast();
   const confirm = useConfirm();
+  const { user } = useAuth();
   // Mobile number: 'idle' until they ask for a code, 'code' while a code is
   // outstanding. Kept separate from the links form — one is a text box, the
   // other is a two-step exchange with a handset.
@@ -85,7 +87,7 @@ export default function NotificationsTab() {
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 26 }}>
       <SettingsRow title="How you sign in"
-                   description="Your password and your Google sign-in.">
+                   description={user?.role_name === 'Administrator' ? 'Your password.' : 'Your emailed code and your password.'}>
         <HowYouSignIn />
       </SettingsRow>
       <SettingsRow title="Mobile number"

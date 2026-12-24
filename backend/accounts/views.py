@@ -4,7 +4,7 @@ import string
 
 from rest_framework import generics, permissions, viewsets, status
 from rest_framework.decorators import action
-from rest_framework.exceptions import AuthenticationFailed
+from rest_framework.exceptions import AuthenticationFailed, ValidationError
 from rest_framework.parsers import MultiPartParser
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -23,6 +23,8 @@ from accounts.google_auth import (
 from accounts.display import display_name
 from accounts import email_notifications, gmail, verification
 from accounts.lockout import client_ip, clear_failures, is_locked
+from accounts.code_views import _posted
+from accounts.password_views import count_wrong_password, lock_refusal, record_change
 from accounts.lockout_log import locked_message, register_sign_in_failure
 from accounts.lifecycle import LOST_RACE, USER_LIFECYCLE, is_active_for
 from accounts.models import AgencyProfile, EmailOptOut, Role, UserProfile
@@ -148,13 +150,6 @@ class GoogleLoginView(generics.GenericAPIView):
         }, status=status.HTTP_200_OK)
 
 
-def _posted(request, name):
-    """One field of a body that anyone on the internet may have sent: a JSON
-    list or a bare string has no .get(), and would otherwise be a 500."""
-    data = request.data
-    return data.get(name) if hasattr(data, "get") else None
-
-
 class EmailConfigTestView(generics.GenericAPIView):
     """Send a test email and report exactly what Brevo said.
 
@@ -222,12 +217,17 @@ class ChangePasswordView(generics.GenericAPIView):
     permission_classes = [permissions.IsAuthenticated]
 
     def post(self, request):
+        user = request.user
+        refused = lock_refusal(user, request)
+        if refused is not None:
+            return refused
         serializer = self.get_serializer(data=request.data, context={"request": request})
-        serializer.is_valid(raise_exception=True)
+        if not serializer.is_valid():
+            if "current_password" in serializer.errors and _posted(request, "current_password"):
+                count_wrong_password(user, request)
+            raise ValidationError(serializer.errors)
         serializer.save()
-        log_activity(
-            request.user, ActivityLog.UPDATED, ActivityLog.SECURITY,
-            entity_type="User", entity_label="Changed own password", entity_id=request.user.id)
+        record_change(user, "changed", request)
         # Every token minted under the old password stopped working the moment
         # it changed - see accounts/token_auth.py. Saying so here means the two
         # screens that change a password do not each decide for themselves
@@ -894,6 +894,11 @@ class UserViewSet(viewsets.ModelViewSet):
         """Admin-issued temporary password. Never accepts a password from the
         request — always generated server-side and returned exactly once."""
         user = self.get_object()
+        # It would end the session asking, and hand the one account that runs
+        # the system a password nobody else can help it recover.
+        if user.pk == request.user.pk:
+            return Response({"detail": "Change your own password from My Profile."},
+                            status=status.HTTP_400_BAD_REQUEST)
         # Deliberately "not ACTIVE" rather than "is ARCHIVED": a pending
         # account has no role yet, and issuing it a password would hand out a
         # working credential before anyone approved the person.

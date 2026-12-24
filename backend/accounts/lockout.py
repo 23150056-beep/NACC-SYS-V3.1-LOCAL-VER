@@ -13,7 +13,9 @@ import re
 import time
 
 from django.conf import settings
+from django.contrib.auth import get_user_model
 from django.core.cache import cache
+from django.utils.crypto import salted_hmac
 
 _PREFIX = "login-lock:"
 
@@ -70,12 +72,28 @@ def client_ip(request):
     return request.META.get("REMOTE_ADDR", "")
 
 
-def _combo_counter_key(email, ip):
-    return f"{_PREFIX}count:{_norm_email(email)}:{ip}"
+def _password_mark(name):
+    """A short digest of the account's current password hash, "" for no
+    account. It is part of the email+IP keys, so once a password changes no
+    process still holds a lock for it."""
+    if not name or "\x00" in name:
+        return ""
+    hashed = (get_user_model().objects.filter(email_key=name)
+              .values_list("password", flat=True).first())
+    return salted_hmac("login-lock", hashed).hexdigest()[:16] if hashed else ""
 
 
-def _combo_lock_key(email, ip):
-    return f"{_PREFIX}lock:{_norm_email(email)}:{ip}"
+def _combo(email, ip):
+    name = _norm_email(email)
+    return f"{name}:{_password_mark(name)}:{ip}"
+
+
+def _combo_counter_key(combo):
+    return f"{_PREFIX}count:{combo}"
+
+
+def _combo_lock_key(combo):
+    return f"{_PREFIX}lock:{combo}"
 
 
 def _ip_counter_key(ip):
@@ -107,7 +125,8 @@ def is_locked(email, ip):
     emails — a spray attack). Returns (locked, retry_after_seconds); when
     both locks are active, retry_after is the longer of the two.
     """
-    retry_after = max(_remaining(_combo_lock_key(email, ip)), _remaining(_ip_lock_key(ip)))
+    retry_after = max(_remaining(_combo_lock_key(_combo(email, ip))),
+                      _remaining(_ip_lock_key(ip)))
     return retry_after > 0, retry_after
 
 
@@ -137,7 +156,8 @@ def register_failure(email, ip):
     this function is called again for the same combo/IP, so it never fires
     twice for the same lockout.
     """
-    combo_count = _bump(_combo_counter_key(email, ip))
+    combo = _combo(email, ip)
+    combo_count = _bump(_combo_counter_key(combo))
     ip_count = _bump(_ip_counter_key(ip))
 
     engaged = []
@@ -145,7 +165,7 @@ def register_failure(email, ip):
     unlock_at = time.time() + _window_seconds()
 
     if combo_count >= settings.LOGIN_MAX_ATTEMPTS:
-        if cache.add(_combo_lock_key(email, ip), unlock_at, timeout=_window_seconds()):
+        if cache.add(_combo_lock_key(combo), unlock_at, timeout=_window_seconds()):
             engaged.append("account")
         retry_after = max(retry_after, _window_seconds())
 
@@ -158,10 +178,12 @@ def register_failure(email, ip):
 
 
 def clear_failures(email, ip):
-    """Reset the email+IP counter on a successful login.
+    """Lift the email+IP counter and lock: after a successful login, or once
+    the person has proved their inbox and saved a new password.
 
     The IP-wide counter is deliberately left alone — one successful login
     from an IP shouldn't reset the count for a spray attack still running
     against other accounts from that same IP.
     """
-    cache.delete(_combo_counter_key(email, ip))
+    combo = _combo(email, ip)
+    cache.delete_many([_combo_counter_key(combo), _combo_lock_key(combo)])

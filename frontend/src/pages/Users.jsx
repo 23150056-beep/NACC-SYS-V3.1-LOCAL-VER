@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import api from '../api/client';
 import { useActivity } from '../context/ActivityContext';
+import { useAuth } from '../context/AuthContext';
 import {
   Alert, Badge, Button, ConfirmDialog, Drawer, EmptyState, FormField, hoverLift,
   Icon, iconBtn, Input, Menu, Modal, PAGE, PageHeader, RoleAccessPanel, RoleBadge, Select,
@@ -79,6 +80,9 @@ const roleLockOf = (u) => {
 // alphabetically: sorting by Status should surface what needs a decision.
 const SORT_ORDER = { setup: 1, takeover: 2, pending: 3, active: 4, deactivated: 5, declined: 6 };
 const nameOf = (u) => (u.fullname || u.username || u.email || '');
+// The server refuses a temporary password for your own account.
+const OWN_PASSWORD = 'Change your own password from My Profile.';
+const OWN_PASSWORD_PATH = '/profile?tab=notifications&password=1';
 const compare = (a, b, key) => {
   if (key === 'role') return (a.role_name || '').localeCompare(b.role_name || '') || nameOf(a).localeCompare(nameOf(b));
   if (key === 'status') return SORT_ORDER[statusOf(a)] - SORT_ORDER[statusOf(b)] || nameOf(a).localeCompare(nameOf(b));
@@ -234,6 +238,8 @@ export default function Users() {
   const notice = useNotice();
   const [fieldError, setFieldError] = useState('');
   const [searchParams, setSearchParams] = useSearchParams();
+  const navigate = useNavigate();
+  const { user: me } = useAuth();
 
   // include_archived: deactivated accounts belong in the directory. Hiding
   // them made "this person is gone" indistinguishable from "this person was
@@ -361,7 +367,9 @@ export default function Users() {
     handledReset.current = resetParam;
     const target = users.find((u) => String(u.id) === resetParam);
     clear();
-    if (target && target.status === 'active') {
+    if (target && target.id === me?.id) {
+      toast.info(OWN_PASSWORD);
+    } else if (target && target.status === 'active') {
       restFocusOn(target.id);
       setConfirm({ kind: 'reset', user: target });
     } else toast.error(target
@@ -373,6 +381,15 @@ export default function Users() {
 
   const dirty = !!form && !!pristine && EDITABLE.some((k) => String(form[k] ?? '') !== String(pristine[k] ?? ''));
   const closeForm = () => { setForm(null); setPristine(null); setError(''); setFieldError(''); setSeekRole(false); };
+
+  // From the drawer: leaving the page would drop what was typed in it.
+  const leaveForProfile = async () => {
+    if (dirty && !(await ask({
+      description: 'Your unsaved changes to this account will be lost.',
+      confirmLabel: 'Yes, leave',
+    }))) return;
+    navigate(OWN_PASSWORD_PATH);
+  };
 
   const roleName = (id) => roles.find((r) => String(r.id) === String(id))?.role_name || null;
   const roleLock = form ? roleLockOf(form) : null;
@@ -625,7 +642,13 @@ export default function Users() {
         id: 'verify', label: 'Mark as verified', icon: 'badge-check', onSelect: () => markVerified(u),
       }] : []),
       // A code-only account has no password to issue.
-      ...(!u.has_password ? [] : [{
+      ...(!u.has_password ? [] : u.id === me?.id ? [{
+        id: 'own-password',
+        label: 'Change password in My Profile',
+        icon: 'key-round',
+        hint: OWN_PASSWORD,
+        onSelect: () => navigate(OWN_PASSWORD_PATH),
+      }] : [{
         id: 'reset',
         label: 'Issue temporary password',
         icon: 'key-round',
@@ -905,9 +928,14 @@ export default function Users() {
                   >Reactivate</Button>
                 ) : (
                   <>
-                    {form.has_password && (
+                    {form.has_password && (form.id === me?.id ? (
+                      <>
+                        <span style={{ flexBasis: '100%', fontSize: 12.5, color: 'var(--text-muted)' }}>{OWN_PASSWORD}</span>
+                        <Button type="button" variant="secondary" size="sm" style={{ minHeight: 44 }} iconLeft={<Icon name="key-round" size={15} />} onClick={leaveForProfile}>Go to My Profile</Button>
+                      </>
+                    ) : (
                       <Button variant="secondary" size="sm" iconLeft={<Icon name="key-round" size={15} />} onClick={() => setConfirm({ kind: 'reset', user: form })}>Temporary password</Button>
-                    )}
+                    ))}
                     <Button variant="ghost" size="sm" iconLeft={<Icon name="user-x" size={15} />} style={{ color: 'var(--red-600)' }} disabled={isLastAdmin(form)} title={isLastAdmin(form) ? LAST_ADMIN_HINT : undefined} onClick={() => setConfirm({ kind: 'archive', user: form })}>Deactivate</Button>
                   </>
                 )}

@@ -14,6 +14,8 @@ _ALLOWED_WHILE_MUST_CHANGE_PASSWORD = {
     "/api/auth/change-password/",
     "/api/auth/me/",
     "/api/auth/me/password/",
+    # The way out for somebody who does not have the temporary password.
+    "/api/auth/me/password/code/",
     "/api/auth/refresh/",
 }
 

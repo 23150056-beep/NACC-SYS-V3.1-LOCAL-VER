@@ -19,12 +19,18 @@ export function useDialogBehaviour({ active = true, onClose, closeOnEscape = tru
   // moment it becomes dirty, i.e. on the user's first keystroke).
   const latest = useRef({ onClose, closeOnEscape });
   latest.current = { onClose, closeOnEscape };
+  // What had focus before the dialog was drawn: by the time the effect runs, a
+  // control with `autoFocus` inside it has already taken the focus.
+  const before = useRef(null);
+  if (!active) before.current = null;
+  else if (!before.current) before.current = document.activeElement;
   useEffect(() => {
     if (!active) return undefined;
     const token = {};
     dialogStack.push(token);
-    const opener = document.activeElement;
     const node = ref.current;
+    const at = document.activeElement;
+    const opener = node?.contains(at) ? before.current : at;
     const visible = () => Array.from(node?.querySelectorAll(FOCUSABLE_SELECTOR) || [])
       .filter((el) => el.offsetParent !== null || el === document.activeElement);
     // Focus the first real control, else the dialog itself, so screen readers

@@ -423,10 +423,13 @@ one.
 
 ## If the ISA cannot sign in
 
-The ISA signs in with a password only (a mailed code never signs an
-Administrator in), and only one Administrator can be active, so a forgotten
-password has no way back through the screens. The way back is a server reset
-key. Nothing is emailed.
+First try **Forgot password?** on the sign-in page. Since 24 Dec 2026 it mails
+the ISA a code too, to the email address on the ISA's account, and the code
+lets them choose a new password (at most 5 codes per 24-hour window). A mailed
+code still never signs an Administrator in by itself.
+
+When that inbox cannot be opened, or email is not working, the way back is a
+server reset key. Nothing is emailed for it.
 
 1. Put a temporary value of **12 or more characters** in `backend/.env`:
    `ISA_RECOVERY_PASSWORD=pick-something-long`. Then run

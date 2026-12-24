@@ -1,15 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
-import { useToast } from '../context/ToastContext';
-import { useConfirm } from '../context/ConfirmContext';
 import { useActivity } from '../context/ActivityContext';
 import { useLayout } from '../context/LayoutContext';
 import { useAssistant } from '../context/AssistantContext';
 import { useCensus } from '../context/CensusContext';
-import api from '../api/client';
 import {
-  Alert, Button, FormField, Icon, PasswordInput, ConfirmDialog, RoleAccessPanel, ROLE_META, roleLabel,
+  Button, Icon, ConfirmDialog, RoleAccessPanel, ROLE_META, roleLabel,
 } from '../ui';
 import { SEES_EVERY_RECORD, SOCIAL_WORK } from '../config/roles';
 import { screenIdFor, screensFor, tabIsActive, topTabsFor } from '../config/nav';
@@ -42,8 +39,6 @@ const NOTIF_TABS = [
   { key: 'user', label: 'Users' },
   { key: 'security', label: 'Security' },
 ];
-
-const EMPTY_PW = { current_password: '', new_password: '', confirm: '' };
 
 /* One popover shape for the three things that hang off the right of the bar.
  * `onClose` fires on an outside click or Escape — every one of them needs it,
@@ -215,8 +210,6 @@ export default function AppHeader() {
   const { user, logout } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
-  const toast = useToast();
-  const confirm = useConfirm();
   const layout = useLayout();
   const { pendingAssignments } = useCensus();
   const { events, unreadCount, markSeen } = useActivity();
@@ -271,12 +264,6 @@ export default function AppHeader() {
   const [logoutOpen, setLogoutOpen] = useState(false);
   const accountRef = useRef(null);
 
-  // Self-service password change — every role, not just administrators.
-  const [pwOpen, setPwOpen] = useState(false);
-  const [pw, setPw] = useState(EMPTY_PW);
-  const [pwError, setPwError] = useState('');
-  const [pwBusy, setPwBusy] = useState(false);
-
   // Only one of these may be open at a time; two popovers overlapping in a
   // 56px bar is unreadable.
   const openOnly = (which) => {
@@ -301,42 +288,6 @@ export default function AppHeader() {
   const notifTabs = role === 'Administrator' ? NOTIF_TABS
     : SOCIAL_WORK.includes(role) ? NOTIF_TABS.filter((t) => ['all', 'record'].includes(t.key))
       : NOTIF_TABS.filter((t) => t.key === 'all');
-
-  const openPw = () => { setPw(EMPTY_PW); setPwError(''); setPwOpen(true); openOnly(null); };
-
-  const submitPw = async (e) => {
-    e.preventDefault();
-    setPwError('');
-    if (pw.new_password.length < 8) { setPwError('New password must be at least 8 characters.'); return; }
-    if (pw.new_password !== pw.confirm) { setPwError('Passwords do not match.'); return; }
-    if (!(await confirm({
-      description: 'Your password changes now. Every session signed in with the old one ends, '
-        + 'this one included, and you sign in again with the new password.',
-      confirmLabel: 'Yes, change it',
-    }))) return;
-    setPwBusy(true);
-    try {
-      const { data } = await api.post('/auth/change-password/', {
-        current_password: pw.current_password, new_password: pw.new_password,
-      });
-      setPwOpen(false);
-      // Same rule as the forced-change gate, and for the same reason: the
-      // session this was changed from no longer authenticates.
-      if (data?.reauthenticate) {
-        toast.success('Password changed. Please sign in with your new password.');
-        logout();
-        return;
-      }
-      toast.success('Password changed.');
-    } catch (err) {
-      const data = err.response?.data || {};
-      const msg = data.current_password || data.new_password || data.non_field_errors || data.detail
-        || 'Could not change the password.';
-      setPwError(Array.isArray(msg) ? msg[0] : msg);
-    } finally {
-      setPwBusy(false);
-    }
-  };
 
   // Records carries the psychologist's unanswered assignment requests.
   const badgeFor = (id) => (id === 'records' ? pendingAssignments : 0);
@@ -590,7 +541,11 @@ export default function AppHeader() {
               {role === 'Administrator' && (
                 <MenuRow icon="settings" label="Settings" sub="Agency, notifications, assistant" onClick={() => { setMenuOpen(false); navigate('/settings'); }} />
               )}
-              <MenuRow icon="key-round" label="Change password" sub="Takes effect immediately" onClick={openPw} />
+              {/* One place to change it: My Profile opens the right dialog itself.
+                  The focus goes to the account button first, so closing that
+                  dialog returns it somewhere. */}
+              <MenuRow icon="key-round" label="Change password" sub="On My Profile"
+                       onClick={() => { accountRef.current?.focus(); setMenuOpen(false); navigate('/profile?tab=notifications&password=1'); }} />
             </div>
             <div style={{ height: 1, background: 'var(--divider)' }} />
             <div style={{ padding: 6 }}>
@@ -599,30 +554,6 @@ export default function AppHeader() {
           </>
         </Popover>
       </div>
-
-      {pwOpen && (
-        <div onClick={() => setPwOpen(false)} style={{ position: 'fixed', inset: 0, background: 'rgba(14,19,29,0.4)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 90, animation: 'racco-fade-in var(--dur-base) var(--ease-out)' }}>
-          <form onSubmit={submitPw} onClick={(e) => e.stopPropagation()} style={{ width: 420, maxWidth: '92%', background: 'var(--surface)', borderRadius: 'var(--radius-xl)', boxShadow: 'var(--shadow-xl)', padding: 24, display: 'flex', flexDirection: 'column', gap: 16 }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
-              <div style={{ fontFamily: 'var(--font-display)', fontWeight: 800, fontSize: 17, color: 'var(--text-strong)' }}>Change Password</div>
-              <button type="button" onClick={() => setPwOpen(false)} aria-label="Close" style={{ width: 30, height: 30, borderRadius: 'var(--radius-sm)', border: '1px solid var(--border)', background: 'var(--surface)', color: 'var(--text-muted)', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}><Icon name="x" size={16} /></button>
-            </div>
-            {pwError && <Alert tone="danger" icon={<Icon name="alert-triangle" size={18} />}>{pwError}</Alert>}
-            <FormField label="Current Password">
-              <PasswordInput value={pw.current_password} onChange={(e) => setPw({ ...pw, current_password: e.target.value.replace(/\s/g, '') })} placeholder="••••••••" autoComplete="current-password" required autoFocus />
-            </FormField>
-            <FormField label="New Password">
-              <PasswordInput value={pw.new_password} onChange={(e) => setPw({ ...pw, new_password: e.target.value.replace(/\s/g, '') })} placeholder="••••••••" leading={<Icon name="lock-keyhole" size={16} />} autoComplete="new-password" required />
-            </FormField>
-            <FormField label="Confirm New Password">
-              <PasswordInput value={pw.confirm} onChange={(e) => setPw({ ...pw, confirm: e.target.value.replace(/\s/g, '') })} placeholder="••••••••" leading={<Icon name="lock-keyhole" size={16} />} autoComplete="new-password" required />
-            </FormField>
-            <Button type="submit" variant="primary" fullWidth disabled={pwBusy} iconLeft={<Icon name="check" size={16} />}>
-              {pwBusy ? 'Updating…' : 'Update Password'}
-            </Button>
-          </form>
-        </div>
-      )}
 
       {logoutOpen && (
         <ConfirmDialog

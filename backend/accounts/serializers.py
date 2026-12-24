@@ -291,7 +291,8 @@ class ChangePasswordSerializer(serializers.Serializer):
     The requesting user always comes from the view via context — never from
     the request body — so this can't be used to change someone else's password."""
     current_password = serializers.CharField(write_only=True)
-    new_password = serializers.CharField(write_only=True)
+    # Not trimmed: a space at either end is refused, never dropped in silence.
+    new_password = serializers.CharField(write_only=True, trim_whitespace=False)
 
     def validate_current_password(self, value):
         user = self.context["request"].user
@@ -354,6 +355,21 @@ class _SignInName(serializers.CharField):
         return super().to_internal_value(data)
 
 
+def sign_in_address(typed):
+    """The stored address a typed one signs in. The password door finds an
+    inbox, not a spelling: jdoe@gmail.com signs in j.doe@gmail.com, as the code
+    door does. An address no account uses is left as typed."""
+    key = gmail.email_key(typed)
+    # An account that stores exactly what was typed wins: a row left without a
+    # key by the collision backfill must still sign in as itself.
+    if key and not User.objects.filter(email__iexact=typed.strip()).exists():
+        stored = (User.objects.filter(email_key=key)
+                  .values_list("email", flat=True).first())
+        if stored:
+            return stored
+    return typed
+
+
 class LoginSerializer(TokenObtainPairSerializer):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -370,20 +386,8 @@ class LoginSerializer(TokenObtainPairSerializer):
         return stamp(token, user)
 
     def validate(self, attrs):
-        # The password door finds an inbox, not a spelling: jdoe@gmail.com
-        # signs in j.doe@gmail.com, as the code door already does. An address
-        # no account uses is left as typed and fails like any wrong password.
         typed = attrs.get(self.username_field)
-        key = gmail.email_key(typed)
-        # An account that stores exactly what was typed wins: a row left
-        # without a key by the collision backfill must still sign in as itself.
-        exact = isinstance(typed, str) and User.objects.filter(
-            email__iexact=typed.strip()).exists()
-        if key and not exact:
-            stored = (User.objects.filter(email_key=key)
-                      .values_list("email", flat=True).first())
-            if stored:
-                attrs = {**attrs, self.username_field: stored}
+        attrs = {**attrs, self.username_field: sign_in_address(typed)}
         data = super().validate(attrs)
         # Runs before the user payload is built so the response reflects the
         # cleared flag and the old admin is locked out before this response

@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
-import api from '../api/client';
+import api, { afterPasswordWrites } from '../api/client';
 import {
   announceSignOut, answerAsks, borrowSession, clearTokens, forgetSignedOutUser, getAccess,
   getRefresh, heldSessionSignedOut, heldTail, heldUserId, onSessionMessage, setTokens,
@@ -236,8 +236,10 @@ export function AuthProvider({ children }) {
     if (msg.type === 'signed-out') {
       const sameAccount = Boolean(msg.userId) && String(msg.userId) === heldUserId();
       if (sameSession || sameAccount) dropSession();
-    } else if (msg.type === 'ended') {
-      if (sameSession) dropSession();
+    } else if (msg.type === 'ended' && sameSession) {
+      // A password write in this tab may be replacing that very session:
+      // wait for it, then look again.
+      afterPasswordWrites().then(() => { if (msg.tail === heldTail()) dropSession(); });
     }
   }), [dropSession]);
 

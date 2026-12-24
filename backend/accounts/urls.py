@@ -6,6 +6,9 @@ from accounts.code_views import (
     CodeRequestView, CodeVerifyView, SetupView, SignupConfirmView, SignupStartView,
 )
 from accounts.password_views import MyPasswordCodeView, MyPasswordView
+from accounts.reset_views import (
+    ForgotPasswordVerifyView, ForgotPasswordView, ResetPasswordView,
+)
 from accounts.token_auth import PasswordBoundTokenRefreshView
 from accounts.views import (
     LoginView, MeView, ChangePasswordView, UserViewSet, RoleListView, PsychologistListView,
@@ -25,6 +28,11 @@ urlpatterns = [
     path("auth/code/request/", CodeRequestView.as_view(), name="code-request"),
     path("auth/code/verify/", CodeVerifyView.as_view(), name="code-verify"),
     path("auth/setup/", SetupView.as_view(), name="account-setup"),
+    # A forgotten password, no session anywhere (accounts/reset_views.py).
+    path("auth/password/forgot/", ForgotPasswordView.as_view(), name="password-forgot"),
+    path("auth/password/forgot/verify/", ForgotPasswordVerifyView.as_view(),
+         name="password-forgot-verify"),
+    path("auth/password/reset/", ResetPasswordView.as_view(), name="password-reset"),
     # Google Sign-In (staff and psychologists only — see accounts/google_auth.py)
     path("auth/google/", GoogleLoginView.as_view(), name="google-login"),
     path("auth/google/config/", GoogleAuthConfigView.as_view(), name="google-config"),

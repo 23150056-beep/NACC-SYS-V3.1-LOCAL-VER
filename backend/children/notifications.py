@@ -676,6 +676,8 @@ PASSWORD_NOTICE_WORDS = {
     "made": ("added", "A password was added to your NACC SYS account. You can now "
              "sign in with it, or with an emailed code."),
     "changed": ("changed", "The password of your NACC SYS account was changed."),
+    "reset": ("reset", "The password of your NACC SYS account was reset with a "
+              "code emailed to this address."),
     "removed": ("removed", "The password was removed from your NACC SYS account. "
                 "You sign in with an emailed code."),
 }
@@ -683,7 +685,7 @@ PASSWORD_NOTICE_WORDS = {
 
 def build_password_notice_payload(user, what):
     """The email that says a password was added, changed or removed on the
-    account (`what` is made, changed or removed). Goes to the account's own
+    account (`what` is made, changed, reset or removed). Goes to the account's own
     address. Carries no password, no code, no link and nothing about any child."""
     from accounts.email_notifications import SAFETY
 
@@ -771,7 +773,7 @@ SAFETY_LINE = ("NACC SYS never asks for your password or a code by email "
 
 
 def build_login_code_payload(email, code, purpose):
-    """The mail that carries a sign-up or sign-in code (accounts/email_codes.py).
+    """The mail that carries a code (accounts/email_codes.py).
 
     No link and no button: a code is typed into the page the person already has
     open, and a link in a message about signing in is what a look-alike copies.
@@ -779,8 +781,11 @@ def build_login_code_payload(email, code, purpose):
     signing_up = purpose == "signup"
     subject = "Confirm your email for NACC SYS" if signing_up else f"Your NACC SYS code: {code}"
     what = ("confirm your email address and finish signing up" if signing_up
-            else "make your password" if purpose == "password" else "sign in")
-    ignore = ("If you did not ask for this, ignore this email - nobody can sign "
+            else "make your password" if purpose == "password"
+            else "reset your password" if purpose == "reset" else "sign in")
+    ignore = ("Not you? Ignore this; your password has not changed."
+              if purpose == "reset" else
+              "If you did not ask for this, ignore this email - nobody can sign "
               "in without the code.")
     safe_code = html.escape(code)
     html_body = (

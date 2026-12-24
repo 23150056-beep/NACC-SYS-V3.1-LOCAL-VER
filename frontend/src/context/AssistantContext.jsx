@@ -54,10 +54,7 @@ export function AssistantProvider({ children }) {
   // button stays, which is what happens when the assistant is switched off. An
   // answer already held stays until the new one lands, so opening never blanks
   // the panel. Under a forced password change the first call is refused (401)
-  // and caps stays null; changing the password signs the person out
-  // (PasswordChangeGate calls logout(), never updateUser), so the answer is
-  // fetched again at their next sign-in, when `user` and the access token are
-  // set afresh.
+  // and caps stays null until the panel is next opened.
   const signedIn = Boolean(user);
   const loaded = caps !== null;
   useEffect(() => {

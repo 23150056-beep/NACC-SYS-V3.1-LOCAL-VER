@@ -27,6 +27,8 @@ from accounts.models import EmailCode, User
 
 logger = logging.getLogger(__name__)
 
+# No shorter than the longest send window (a day, for an Administrator's reset
+# codes): the row holds the count.
 CODE_KEEP = timedelta(days=1)
 SETUP_KEEP = timedelta(days=7)
 EVERY = timedelta(hours=1)

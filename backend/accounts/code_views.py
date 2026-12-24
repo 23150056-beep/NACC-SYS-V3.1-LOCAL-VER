@@ -61,6 +61,11 @@ TICKET_MAX_AGE = 30 * 60
 PASSWORD_TICKET_SALT = "accounts.password"
 PASSWORD_TICKET_MAX_AGE = 15 * 60
 
+# The note the forgot-password door hands out (accounts/reset_views.py). No
+# session comes with it. Its own salt, so no other ticket is accepted there.
+RESET_TICKET_SALT = "accounts.reset"
+RESET_TICKET_MAX_AGE = 15 * 60
+
 # Who a code can sign in: an account that exists and is not an administrator.
 # The ISA keeps the password door, so a mail outage cannot lock out the one
 # person who would fix it.
@@ -69,9 +74,19 @@ _CODE_STATUSES = (User.ACTIVE, User.SETUP)
 
 def _posted(request, name):
     """One field of a body that anyone on the internet may have sent: a JSON
-    list or a bare string has no .get(), and would otherwise be a 500."""
+    list or a bare string has no .get(), and would otherwise be a 500. So would
+    a string holding half a surrogate pair, which nothing downstream can
+    encode, or a NUL, which PostgreSQL refuses; both read as missing."""
     data = request.data
-    return data.get(name) if hasattr(data, "get") else None
+    value = data.get(name) if hasattr(data, "get") else None
+    if isinstance(value, str):
+        if "\x00" in value:
+            return None
+        try:
+            value.encode()
+        except UnicodeEncodeError:
+            return None
+    return value
 
 
 def _signin_user(key):
@@ -85,53 +100,81 @@ def _signin_user(key):
     return user
 
 
-def _sign_ticket(user):
-    return signing.TimestampSigner(salt=TICKET_SALT).sign(
-        f"{user.pk}:{user.get_session_auth_hash()}")
+def _bound_to(salt, user):
+    """What must still be true of the account for a note to be good."""
+    bound = user.get_session_auth_hash()
+    if salt == RESET_TICKET_SALT:
+        # A reset was proved through one inbox; it dies if the address moves.
+        bound = f"{bound}:{user.email_key}"
+    return bound
 
 
-def _read_ticket(ticket):
-    """The SETUP account a ticket was issued for, or None. Bad signature, old
-    age, a changed password hash, or an account that is no longer SETUP all
-    read the same."""
+def _sign(salt, user):
+    """A note tied to the password hash: it dies the moment the hash moves."""
+    return signing.TimestampSigner(salt=salt).sign(f"{user.pk}:{_bound_to(salt, user)}")
+
+
+def _signed_for(salt, max_age, ticket, users):
+    """The account among `users` a note was signed for, or None. Bad signature,
+    old age, a changed password hash (or address, for a reset) and an account
+    outside `users` all read the same."""
     if not isinstance(ticket, str) or not ticket:
         return None
     try:
-        raw = signing.TimestampSigner(salt=TICKET_SALT).unsign(
-            ticket, max_age=TICKET_MAX_AGE)
+        raw = signing.TimestampSigner(salt=salt).unsign(ticket, max_age=max_age)
         pk, _, claimed = raw.partition(":")
-        user = User.objects.select_related("role").filter(
-            pk=int(pk), status=User.SETUP).first()
+        user = users.filter(pk=int(pk)).first()
     except (signing.BadSignature, ValueError):
         return None
-    if user is None or claimed != user.get_session_auth_hash():
+    if user is None or claimed != _bound_to(salt, user):
         return None
     return user
 
 
+def _sign_ticket(user):
+    return _sign(TICKET_SALT, user)
+
+
+def _read_ticket(ticket):
+    """The SETUP account a set-up ticket was issued for, or None."""
+    return _signed_for(TICKET_SALT, TICKET_MAX_AGE, ticket,
+                       User.objects.select_related("role").filter(status=User.SETUP))
+
+
 def sign_password_ticket(user):
-    return signing.TimestampSigner(salt=PASSWORD_TICKET_SALT).sign(
-        f"{user.pk}:{user.get_session_auth_hash()}")
+    return _sign(PASSWORD_TICKET_SALT, user)
 
 
 def read_password_ticket(ticket):
     """The ACTIVE, non-administrator account a password ticket was issued for,
-    or None. Bad signature, old age, a changed password hash and an account that
-    cannot take a code all read the same."""
-    if not isinstance(ticket, str) or not ticket:
-        return None
-    try:
-        raw = signing.TimestampSigner(salt=PASSWORD_TICKET_SALT).unsign(
-            ticket, max_age=PASSWORD_TICKET_MAX_AGE)
-        pk, _, claimed = raw.partition(":")
-        user = User.objects.select_related("role").filter(
-            pk=int(pk), status=User.ACTIVE).first()
-    except (signing.BadSignature, ValueError):
-        return None
-    if (user is None or claimed != user.get_session_auth_hash()
-            or not user.role_id or user.role.role_name == Role.ADMINISTRATOR):
+    or None."""
+    user = _signed_for(PASSWORD_TICKET_SALT, PASSWORD_TICKET_MAX_AGE, ticket,
+                       User.objects.select_related("role").filter(status=User.ACTIVE))
+    if user is None or not user.role_id or user.role.role_name == Role.ADMINISTRATOR:
         return None
     return user
+
+
+def can_reset(user):
+    """Whether a forgotten password may be reset by mailed code: any working
+    account, the Administrator's included (owner, 24 Dec 2026)."""
+    return bool(user is not None and user.status == User.ACTIVE and user.role_id
+                and user.role.role_name in capabilities.EVERY_ROLE)
+
+
+def sign_reset_ticket(user):
+    return _sign(RESET_TICKET_SALT, user)
+
+
+def read_reset_ticket(ticket, lock=False):
+    """The account a reset ticket was issued for, or None. `lock` holds its row
+    (inside a transaction), so the checks are made on what will be written."""
+    users = User.objects.select_related("role")
+    if lock:
+        # of=self: PostgreSQL refuses to lock the nullable side of the role join.
+        users = users.select_for_update(of=("self",))
+    user = _signed_for(RESET_TICKET_SALT, RESET_TICKET_MAX_AGE, ticket, users)
+    return user if can_reset(user) else None
 
 
 def _session_for(user):
@@ -365,9 +408,16 @@ class SetupView(generics.GenericAPIView):
     serializer_class = None
 
     @staticmethod
-    def _clean(data):
+    def _clean(request):
         """Validate the body; returns (values, errors)."""
-        errors, values = {}, {}
+        errors, values, data = {}, {}, {}
+        for name in ("role", "first_name", "last_name", "middle_name", "middle_initial",
+                     "phone", "password", "password_confirm"):
+            data[name] = _posted(request, name)
+            # Text that reads as missing only because it cannot be encoded is
+            # refused, or an optional field would be dropped in silence.
+            if data[name] is None and isinstance(request.data.get(name), str):
+                errors[name] = "This has a character that cannot be read."
 
         role = data.get("role")
         # What a new person may choose for themselves is what anybody may claim:
@@ -389,7 +439,7 @@ class SetupView(generics.GenericAPIView):
                     values[field] = refuse_unreadable(text)
                 except serializers.ValidationError as exc:
                     errors[field] = str(exc.detail[0])
-        middle = data.get("middle_name", data.get("middle_initial"))
+        middle = data["middle_name"] or data["middle_initial"]
         middle = middle.strip() if isinstance(middle, str) else ""
         if middle:
             try:
@@ -424,12 +474,11 @@ class SetupView(generics.GenericAPIView):
         return values, errors
 
     def post(self, request):
-        data = request.data if hasattr(request.data, "get") else {}
-        user = _read_ticket(data.get("setup_ticket"))
+        user = _read_ticket(_posted(request, "setup_ticket"))
         if user is None:
             return Response({"detail": SETUP_EXPIRED},
                             status=status.HTTP_400_BAD_REQUEST)
-        values, errors = self._clean(data)
+        values, errors = self._clean(request)
         if errors:
             return Response(errors, status=status.HTTP_400_BAD_REQUEST)
 
