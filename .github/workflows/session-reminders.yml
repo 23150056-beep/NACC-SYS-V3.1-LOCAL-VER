@@ -52,15 +52,22 @@ jobs:
 
           # --max-time 180: the API is on Render's free plan and sleeps after
           # ~15 minutes idle, so the first request of the day pays a cold start
-          # of up to a minute. Retry twice for the same reason — a timeout here
-          # is far more likely to be a waking container than a real failure.
-          for attempt in 1 2 3; do
-            echo "Attempt $attempt"
+          # of up to a minute. Any answer but a final one is tried again, a
+          # refusal such as 429 or 503 included: curl calls those a success, so
+          # the loop used to stop at the first. 403 and 404 are setup faults
+          # that waiting cannot mend. A repeat is safe: each reminder is claimed
+          # in the database before it is sent.
+          for wait in 30 60 120 240 0; do
+            rm -f response.json
             code=$(curl -sS -o response.json -w '%{http_code}' \
                         --max-time 180 \
                         -X POST "$URL$DRY" \
-                        -H "X-Task-Token: $TOKEN") && break || true
-            sleep 20
+                        -H "X-Task-Token: $TOKEN") || true
+            case "$code" in 200|403|404) break ;; esac
+            if [ "$wait" -gt 0 ]; then
+              echo "HTTP $code, trying again in $wait s"
+              sleep "$wait"
+            fi
           done
 
           echo "HTTP $code"
