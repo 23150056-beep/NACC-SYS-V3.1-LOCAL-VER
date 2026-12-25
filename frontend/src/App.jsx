@@ -94,7 +94,9 @@ export default function App() {
       <ActivityProvider>
       <AssistantProvider>
       <ConfirmProvider>
-        <BrowserRouter>
+        {/* Off: as a transition, an address change reaches a box bound to it late,
+            and the Records search (?q=) then loses letters or moves the cursor. */}
+        <BrowserRouter useTransitions={false}>
           {/* Both providers sit ABOVE the routes: the census feeds the right
               rail and the Dashboard from one request, and remounting it per
               route would re-fetch it on every click. */}
