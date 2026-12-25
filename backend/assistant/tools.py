@@ -570,6 +570,38 @@ _MY_DIARY = re.compile(
     r"| natapos (?:ko|kong) (?:mga )?(?:session|sessions|appointment|appointments) "
     r"| who (?:are|is) my (?:clients|visitors|sessions|appointments) "
     r"| busy (?:ba )?(?:ko|ako) | am i busy ")
+# The asker asking who is booked with them, unless it says who is not.
+_BOOKED_WITH_ME = re.compile(
+    r"(?<! hindi)(?<! hindi pa)(?<! di) (?:naka ?(?:book|sched|schedule)|na book"
+    r"|nag ?book|nagpa ?book|booked|bookings?) "
+    r"(?:(?:na|pa|po|ba|bang|bata|session|sessions|para) )*"
+    r"(?:sa (?:akin|kin)|sakin) "
+    r"|(?<! not)(?<! not yet)(?<! not been)(?<! t)(?<! t been)"
+    r" (?:booked|scheduled) (?:in )?"
+    r"(?:(?:with|for) me|to see me|on my (?:calendar|schedule)) "
+    r"| am i booked "
+    r"| (?:do|did) i have (?:(?:anything|something|anyone|someone) )?booked "
+    r"| (?:anyone|anybody|who|someone) booked me ")
+# "Ako" and "ko" say it of the asker only in a question: "naka-book na ako"
+# states it, and then asks for something else.
+_AM_I_BOOKED = re.compile(
+    r"(?<! hindi)(?<! hindi pa)(?<! di) (?:naka ?(?:book|sched|schedule)"
+    r"|booked|bookings?) (?:(?:na|pa|po|ba|bang|bata|session|sessions) )*"
+    r"(?:ako|akong|ko) ")
+_ASKING = re.compile(r" (?:ba|bang) |^ (?:sino|ano|may|meron) ")
+_CAME_WORDS = ("attend", "attended", "come", "came", "show", "show up",
+               "showed up", "present", "dumating")
+# The same words where it is room that is asked for: beside what is booked, or
+# hours that nobody has.
+_ROOM_BY_BOOKED = re.compile(
+    r" (?:bukod|besides|except|other than|aside|apart|fit|squeeze|kasya|isingit"
+    r"|gaps?|tumanggap|magdagdag|fully booked|puwang|add|cover|replace|pwede"
+    r"|pwedeng|iba|ibang|another|kahit|who else can) "
+    r"| take (?:a|another|one more) "
+    r"| (?:can|could|left to)(?: \w+){0,4}? be booked "
+    r"| (?:when|kailan|what (?:time|times|hours|day|days)"
+    r"|which (?:hours|times|day|days)|anong (?:oras|araw)|oras|araw)"
+    r"(?: \w+){0,4}? (?:no one|nobody|nothing|walang|wala pang) ")
 # "What time" and "ilang oras" ask about the diary; other counts are figures.
 _WHAT_TIME = re.compile(r" (?:ilan|ilang|anong) (?:na )?oras | what time ")
 _COUNT_WORDS = ("how many", "ilan", "ilang", "gaano karami", "number of",
@@ -579,6 +611,93 @@ _COUNT_WORDS = ("how many", "ilan", "ilang", "gaano karami", "number of",
 _STORY_OF = re.compile(
     r" (?:background|history|recap|rundown|summary|profile|kwento|brief)"
     r" (?:me )?(?:of|on|about|ni|kay) (?:si )?child ")
+# Asking to be told about a child: the words, and then one of two things.
+_CATCH_ME_UP = (
+    r"(?:catch me up|fill me in|brief me|prep me"
+    r"|(?:bring|get) me (?:up to (?:speed|date)|caught up)"
+    r"|refresher|catch up|refresh (?:me|my memory)"
+    r"|(?:what (?:else )?(?:should|do|must) (?:i|we)|anything i(?: should)?)"
+    r" (?:(?:need|have) to )?know"
+    r"|ano (?:po )?(?:ang )?(?:dapat|kailangan) (?:kong|ko) malaman)")
+# Either they are attached to the child ("on CHILD's consent" is not)...
+_ABOUT_THE_CHILD = re.compile(
+    rf" (?:{_CATCH_ME_UP} (?:po )?"
+    r"(?:on|about|of|with|regarding|kay|tungkol kay|tungkol sa) (?:si )?child "
+    r"(?!s (?!(?:case|situation|progress) ))|prep me for child (?!s ))")
+# ...or all else that is said is that the asker is meeting the child.
+_SOON = (r"(?: (?:in a bit|in a while|later|today|tomorrow|soon|next|mamaya"
+         r"|maya|bukas|this (?:morning|afternoon|week)|at \d+(?: ?[ap]m)?))*")
+_MEETING = (
+    r"(?:(?:i m|i am|im|i will be|i ll be|i) (?:about to )?"
+    r"(?:meet|meeting|see|seeing|visit|visiting) child"
+    r"|i (?:have|got|may) (?:(?:a )?(?:session|meeting|appointment|visit)"
+    r" with )?child"
+    r"|(?:may|mayroon) (?:a )?(?:session|meeting|appointment) (?:kami|ako)"
+    r" (?:with|ni|kay) (?:si )?child"
+    r"|(?:meeting|seeing) child"
+    r"|(?:kikitain|kakausapin|kausapin|imi meet) ko (?:na )?si child"
+    r"|before (?:i )?(?:see|meet|seeing|meeting)(?: with)? child"
+    r"|(?:for )?(?:(?:my|our|the) )?(?:(?:tomorrow|today) s )?"
+    r"(?:session|meeting|appointment) with child"
+    r"|child is next|child)")
+_ONLY_MEETING = re.compile(
+    r"^(?: (?:ok|okay|hi|hello|hey|so|please|pls|po|can you|could you|paki"
+    r"|thanks|salamat|first|quickly|now|then|just|lang|and"
+    rf"|{_MEETING}{_SOON}))* $")
+# With the words attached to the child, a second question still has its own
+# tool.
+_ASKS_BESIDE = re.compile(
+    r" (?:is|are) child (?:\w+ ){0,2}?(?:booked|scheduled|coming|free) "
+    r"| does child (?:have|still need) "
+    r"| (?:do|did|am|will) i (?:see|seeing|meet|meeting) "
+    r"| and my | still need | not done | from (?:child s |the )?"
+    r"(?:survey|self report) "
+    r"| (?:consent|flags?|flagged|answers|pending|tasks?|missing|lacking|kulang"
+    r"|overdue|due|free|slot|openings?|booking) ")
+
+
+def _wants_the_story(story):
+    """Whether `story` asks to be told about the child in it and nothing
+    else."""
+    said = re.search(rf" {_CATCH_ME_UP} ", story)
+    if not said or _ASKS_BESIDE.search(story):
+        return False
+    rest = story[:said.start()] + " " + story[said.end():]
+    return bool(_ABOUT_THE_CHILD.search(story) or _ONLY_MEETING.search(rest))
+
+
+# Cases nobody is keeping up with. Only what may follow "behind" is listed: a
+# child behind in school, in growth or behind other children is a concern.
+_FALLING_BEHIND = re.compile(
+    # "Left behind" is also an abandoned child: only the cases themselves.
+    r" (?:(?:fall|falls|falling|fallen|fell|lag|lags|lagging|run|running|slip"
+    r"|slips|slipping|slipped|getting|are|i)|(?:cases|caseload)(?: \w+)? left)"
+    r" behind "
+    r"(?=$|(?:on )?(?:schedule|(?:(?:the|my|their) )?(?:cases|consents?|reports?"
+    r"|follow ups?|pre assessments?|paperwork|referrals?|documents?|visits?))\b"
+    r"|on any (?:of|case|cases) |on $|this (?:week|month) |today |lately "
+    r"|right now |now |na |already |po |ba "
+    r"|and (?:why|when|need(?:s|ing)? (?:a )?(?:visit|follow)))"
+    r"| (?:fall|falls|falling|fallen|fell|slip|slips|slipping|slipped)"
+    r" through the cracks "
+    r"| (?:cases|clients|children|kids)(?: are| is)? lagging $"
+    r"| (?:cases|caseload) (?:(?:are|is) )?being neglected "
+    # A neglected child is a kind of case: only the cases themselves count.
+    r"| (?:kaso|cases)(?: \w+){0,3} (?:napapabayaan|napabayaan|nahuhuli na) ")
+_BEHIND_ELSEWHERE = (
+    # Said first: "in school, who is falling behind".
+    "school", "schoolwork", "class", "klase", "studies", "grades", "homework",
+    "reading", "development", "parent", "parents", "payment", "payments",
+    "session", "sessions", "appointment", "appointments", "in case",
+    "milestones",
+    # A figure or a breakdown is what is wanted.
+    "trend", "share", "case type", "case types", "kind of case",
+    # Staff and rules, not the asker's children.
+    "managers", "office", "region", "policy", "protocol",
+    # The child's own words, not the record's.
+    "said", "says", "talk", "talked", "reported")
+_ADVICE = re.compile(
+    r"^ (?:how|why|bakit|paano|when|if|what (?:do i do|should|if|happens|does)) ")
 # Unless it is the child's diary or flags that are asked for.
 _CHILD_DIARY = re.compile(
     r" child (?:s )?(?:(?:next|last|upcoming|recent) )?"
@@ -728,6 +847,11 @@ def _rerouted(words, call, children, story):
             and _STORY_OF.search(story) and not _CHILD_DIARY.search(story)):
         return "get_child_summary", {"name": children[0]}
 
+    if (len(children) == 1 and call.tool != "get_child_summary"
+            and reason != "general_knowledge"
+            and _wants_the_story(story) and not _CHILD_DIARY.search(story)):
+        return "get_child_summary", {"name": children[0]}
+
     if (call.tool == "list_my_appointments" and period in BOOKING_PERIODS
             and _WHO_CAN.search(words) and _TAKE_A_CHILD.search(words)
             and not _named(words, ("my",))):
@@ -762,6 +886,27 @@ def _rerouted(words, call, children, story):
         concern = [c for c, said in _CONCERNS.items() if _named(words, said)]
         if concern:
             return "search_children_by_concern", {"concern": concern[0]}
+
+    # The model guesses a different figure from one run to the next.
+    if (_FALLING_BEHIND.search(words) and not children
+            and (call.tool == "list_unassigned_children"
+                 or (call.tool in ("get_statistics", "count_people")
+                     and not _named(words, _SESSION_WORDS + _OTHER_MEASURE))
+                 or (call.tool == "answer_directly"
+                     and reason != "general_knowledge"))
+            # "Is my 3pm case running behind" is the clock.
+            and not re.search(r" \d+ ?[ap]m ", words)
+            and _named(words, _CHILD_NOUNS + ("client", "clients"))
+            and (_named(words, _ASKS_WHICH_ONES + (
+                    "my", "our", "show", "list", "ano", "anong", "mga",
+                    "do i have", "what cases", "give me"))
+                 or words.startswith((" cases ", " kids ")))
+            and not _named(words, _COUNT_WORDS + _ASSIGNING_WORDS + _NEGATIONS
+                           + _CLOSED_WORDS + _PEOPLE_WHO_WORK_HERE
+                           + _BEHIND_ELSEWHERE)
+            and not _ADVICE.search(words)
+            and not _breakdown_named(words)):
+        return "list_care_gaps", {}
 
     by_psychologist = {"measure": "children", "by": "psychologist"}
     how_many_psychologists = [
@@ -839,11 +984,20 @@ def _rerouted(words, call, children, story):
     # The asker's own diary for a named period.
     mine = (_named(words, _DONE_BY_ME + _TO_BE_SEEN_BY_ME)
             or _MY_DIARY.search(words))
+    mine = mine or (
+        (_BOOKED_WITH_ME.search(words)
+         or (_AM_I_BOOKED.search(words) and _ASKING.search(words)))
+        and not _ROOM_BY_BOOKED.search(words)
+        # Who came, or how long they waited, is a figure.
+        and not (call.tool == "get_statistics"
+                 and _named(words, _OTHER_MEASURE + _CAME_WORDS)))
     # "My bookings" are sessions already booked, not room or figures.
     mine = mine or (call.tool in ("find_availability", "get_statistics")
                     and _named(words, ("my bookings", "bookings ko")))
     # "For my report" is what the answer is wanted for, not what is asked.
     purpose = words.replace(" for my report ", " ").replace(" for the report ", " ")
+    # "Naka book" is booked already, not asking to book.
+    purpose = re.sub(r" (?:naka|na|nag|nagpa) book(?= )", " naka", purpose)
     if (period in APPOINTMENT_PERIODS and mine
             and (not call.ok
                  or call.tool in ("get_statistics", "find_availability")

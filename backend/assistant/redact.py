@@ -42,7 +42,8 @@ from children.duplicates import _key
 
 CHILD, PHONE, EMAIL = "CHILD", "PHONE", "EMAIL"
 
-_WORD = re.compile(r"\w+")
+# An underscore parts words: "ana_reyes" is still the name.
+_WORD = re.compile(r"[^\W_]+")
 
 # Mobile numbers as people type them: 09171234567, 0917 123 4567,
 # +63 917 123 4567, 639171234567, (0917) 123-4567, 917-123-4567.
@@ -108,6 +109,27 @@ _BEFORE_BABY = frozenset({"about", "of", "on", "ni", "si", "kay"})
 # a typo or a description far more often than a name. These four never are.
 _INTRODUCES = frozenset({"about", "of", "on", "si", "ni", "kay"})
 _NOT_BEFORE_A_FULL_NAME = frozenset({"kay", "baby", "boy", "girl"})
+# A question may also open by asking after somebody: then a lower-case word
+# before the whole name is taken for a first name too.
+_GREETINGS = frozenset("hi hello hey ok okay so and po good morning afternoon "
+                       "evening uy day pm am magandang umaga hapon gabi".split())
+_ASKS_AFTER = (("kumusta",), ("kamusta",), ("musta",), ("kmusta",), ("hows",),
+               ("how", "is"), ("how", "s"), ("how", "was"), ("how", "are"),
+               ("who", "is"), ("who", "s"))
+_ASKING_FILLERS = frozenset({"na", "po", "naman"})
+# Words that describe the child asked after. Read there and nowhere else: many
+# are also names, and "Tito Reyes" or "Nene Ulep" must stay somebody else.
+_FOND = frozenset("""
+yata kaya pala talaga lagay pasyente kliyente alaga anak kapatid poor sweet our
+eh uli ulit nene neneng totoy inday bunso bunsong lil cute brave ward orphan
+lola tita tito handle handles assigned master miss beautiful foster panganay
+everyone aking ating itong tong bagong makulit pong nmn bebe resident
+transferee adoptee newcomer sick shy happy lovely precious dearest therapy
+sitwasyon toddler sila school grades pasok court hearing health kalusugan
+pakiramdam mood behavior behaviour buhay placement adoption application papers
+dokumento attendance adjustment recovery counselling things lahat really
+guardian nanay tatay mama papa mother father parent lawyer teacher
+""".split())
 # Endings that are part of a name, and ordinary words that often follow one
 # ("how is ulep doing"), on top of the lists above.
 _NAME_ENDINGS = frozenset({"jr", "sr", "ii", "iii", "iv"})
@@ -120,9 +142,13 @@ custodian plan treatment notes remarks problem problems concern concerns needs
 free available ready said says sana visit attend attended come coming came
 missing due overdue ngayong ulit muna may monday tuesday wednesday thursday
 friday saturday sunday lunes martes miyerkules huwebes biyernes sabado
+before after later mamaya maya bago noong nung say soon
 """.split())
+# Of those, the ones that are also names: written as one ("Reyes, Maya",
+# "Ulep Say") they stay part of the name.
+_ALSO_NAMES = frozenset({"maya", "bago", "say", "soon"})
 # What may sit between two words of one name.
-_NAME_GAP = " \t\r\n-.'\u2019"
+_NAME_GAP = " \t\r\n-_.'\u2019"
 _APOSTROPHES = ("'", "\u2019")
 
 
@@ -312,7 +338,7 @@ class Masker:
                         if k < j:
                             self._before[identity] = text[tokens[k][1]:start].strip()
                         if tail > after:
-                            self._behind[identity] = text[end:tokens[tail - 1][2]].strip(" ,-")
+                            self._behind[identity] = text[end:tokens[tail - 1][2]].strip(" ,-_")
                     elif not self._middle_agrees(phrase, pks):
                         identity, restore = ("typed", phrase), typed
                     elif len(pks) == 1:
@@ -410,7 +436,21 @@ class Masker:
         if word in _NOT_BEFORE_A_FULL_NAME and not text[start].isupper():
             return False
         if k:
-            return tokens[k - 1][0] in _INTRODUCES or text[start].isupper()
+            if tokens[k - 1][0] in _INTRODUCES or text[start].isupper():
+                return True
+            before = [t[0] for t in tokens[:k]]
+            while before and before[-1] in _ASKING_FILLERS:
+                before.pop()
+            before = tuple(before)
+            # "Who is handling ..." and "who is assigned ..." name no one.
+            if (before[-2:] in (("who", "is"), ("who", "s"))
+                    and len(word) >= 6 and word.endswith(("ing", "ed"))):
+                return False
+            return (any(before[-len(said):] == said
+                        and _GREETINGS.issuperset(before[:-len(said)])
+                        for said in _ASKS_AFTER)
+                    and len(word) >= 3 and word not in _FOND
+                    and not get_close_matches(word, _NOT_A_NAME, 1, 0.85))
         # The opening word: a mistyped "summary" is no name.
         return len(word) < 5 or not get_close_matches(word, _NOT_A_NAME, 1, 0.85)
 
@@ -428,14 +468,17 @@ class Masker:
         after = end = n
         while end < len(tokens):
             word, start, _ = tokens[end]
-            gap = text[tokens[end - 1][2]:start].strip(" \t\r\n-")
+            gap = text[tokens[end - 1][2]:start].strip(" \t\r\n-_")
             comma = gap == "," and end == n and lone and first
             if ((gap and not comma) or not word.isalpha() or len(word) < 2
                     or word in own):
                 break
             if word not in _NAME_ENDINGS:
                 if (word in _NOT_A_NAME or word in _QUESTION_WORDS
-                        or word in _AFTER_NAME):
+                        or (word in _AFTER_NAME and not (
+                            word in _ALSO_NAMES and (
+                                comma or (not caps and text[start].isupper())
+                                or (lone and word == "maya"))))):
                     break
                 size, _ = self._longest_at(words, end)
                 # Another child's last name right after a whole name is that
@@ -544,9 +587,9 @@ class Masker:
             # "kim CHILD" goes back as "kim ulep", not "kim kim ulep", and
             # "CHILD cruz" likewise.
             before = self._prefixes.get(token, "").rstrip(".")
-            lead = rf"(?:(?i:{re.escape(before)})[\s.'\-]+)?" if before else ""
+            lead = rf"(?:(?i:{re.escape(before)})[\s.'\-_]+)?" if before else ""
             behind = self._suffixes.get(token)
-            trail = rf"(?:[\s,\-]+(?i:{re.escape(behind)})(?!\w))?" if behind else ""
+            trail = rf"(?:[\s,\-_]+(?i:{re.escape(behind)})(?!\w))?" if behind else ""
             value = re.sub(rf"(?<!\w){lead}{re.escape(token)}(?!\w){trail}",
                            lambda _m, o=self.mapping[token]: o, value)
         return value

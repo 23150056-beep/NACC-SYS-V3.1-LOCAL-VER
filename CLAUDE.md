@@ -1405,6 +1405,18 @@ Built 26 Aug 2026. A docked panel on every protected screen, backed by
   hold are offered, not answered. A middle initial with none recorded still
   answers. An opening word missing from `_NOT_A_NAME` ("hanap genoveva ulep")
   costs a "Did you mean", so new verbs go there.
+- **Round three** (25 Dec 2026): "naka-book sa akin" is the diary, cases
+  "falling behind" are care gaps whatever figure the model guesses (it guesses
+  a different one each run), "catch me up" is the child only where the words are
+  attached to the child or the rest says you are meeting them, and "kumusta kim
+  genoveva ulep" is a "Did you mean". A pattern that says when a rule acts beat
+  a list of exceptions, which two reviews kept adding to. `_FOND` (redact.py)
+  holds pet words read only after kumusta / how is / who is: in `_NOT_A_NAME`
+  they opened Ana Reyes's record for "Tito Reyes".
+- **English and Tagalog only** (owner, 25 Dec 2026): the assistant's wording rules,
+  tests and measuring cover those two, mixed included. Ilocano is set aside
+  for now: no new Ilocano work. The Ilocano distress words already in the
+  self-report check stay, because children write them.
 - **The model runtime stays on this machine**: `ollama_url` must be loopback
   unless `ASSISTANT_ALLOW_REMOTE_RUNTIME=true`, checked by the Settings API,
   the Django admin AND `get_ai_client()`, so an address saved any other way is

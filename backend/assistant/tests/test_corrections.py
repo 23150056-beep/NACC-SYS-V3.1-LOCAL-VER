@@ -1531,3 +1531,358 @@ class PlainCountsTest(SimpleTestCase):
                 ("How many kids is nobody handling?", "list_unassigned_children", {}),
                 ("Sino pa ang hindi tapos ang pre-assessment?", "list_care_gaps", {})):
             self.assertEqual(self._call(q, tool, args).tool, tool, q)
+
+
+class RoundSixTest(SimpleTestCase):
+    """Booked with me, cases falling behind, catch me up."""
+
+    fixes = RoundFiveTest.fixes
+    keeps = RoundFiveTest.keeps
+
+    def test_booked_with_me(self):
+        week = {"when": "next_week"}
+        self.fixes([(q, S, week, A, week) for q in (
+            "May naka-book ba sa akin next week?",
+            "may nakabook ba sakin next week",
+            "may naka book na ba sa kin next week",
+            "may booked ba sa akin next week",
+            "is anyone booked with me next week",
+            "who is booked in with me next week",
+            "anything booked for me next week?")])
+        self.keeps([(q, S, week) for q in (
+            "may bakante pa ba sa akin next week",
+            "may slot pa ba bukod sa naka-book sa akin next week",
+            "bukod sa naka-book sa akin, kasya pa ba next week",
+            "can i fit one more besides those booked with me next week",
+            "who is not booked with me next week",
+            "who is not yet booked with me next week",
+            "sino ang hindi naka-book sa akin next week",
+            "sino ang hindi pa naka book sa akin next week",
+            "pwede ba mag book sa akin next week",
+            "book someone with me next week",
+            "may psychologist bang naka-book sa akin next week",
+            "is there room if two are booked with me next week",
+            "anong araw walang naka-book sa akin next week",
+            "When is nobody booked with me next week?",
+            "Kailan walang naka-book sa akin next week?",
+            "Anong oras walang naka-book sa akin next week?",
+            "Oras na walang naka-book sa akin next week",
+            "What times have no one booked with me next week?",
+            "What time next week is nobody booked with me?",
+            "What hours aren't booked with me next week?",
+            "Can another child be booked with me next week?",
+            "Can a child be booked with me next week?",
+            "Could someone still be booked with me next week?",
+            "What times can be booked with me next week?",
+            "Which hours can still be booked with me next week?",
+            "What can be booked for me next week?",
+            "Which times are left to be booked with me next week?",
+            "Kaya ko pa ba magdagdag next week, may naka-book sa akin na dalawa",
+            "Pwede pa ba akong tumanggap kung may naka-book sa akin next week?",
+            "What gaps are left between those booked with me next week?",
+            "Can I take another kid next week with who is booked with me?",
+            "Pwede ba akong mag-book next week?",
+            "Sino ang pwede kong i-book next week?",
+            "Paano mag-book sa akin next week?",
+            "Am I fully booked next week?")])
+        self.keeps([("How long did kids booked with me last month wait?", G,
+                     {"measure": "wait", "period": "last_month"})])
+
+    def test_booked_with_me_other_wording(self):
+        week = {"when": "next_week"}
+        self.fixes([(q, S, week, A, week) for q in (
+            "May naka-book po sa akin next week?",
+            "May nakabook po ba sa akin next week?",
+            "May naka-book na po ba sa akin next week?",
+            "May naka-book pa ba sa akin next week?",
+            "May naka-book bang bata sa akin next week?",
+            "May naka-book ba para sa akin next week?",
+            "Meron bang naka-book na session sa akin next week?",
+            "Naka-book ba ako next week?",
+            "May naka-book ba ako next week?",
+            "May naka-book ba akong bata next week?",
+            "Sino ang naka-book ko next week?",
+            "Ano ang mga naka-book ko next week?",
+            "May booking ba ako next week?",
+            "May booking ba sa akin next week?",
+            "May bookings ba ako next week?",
+            "May naka-schedule ba sa akin next week?",
+            "May nakaschedule ba sa akin next week?",
+            "May naka-sched ba sakin next week?",
+            "May nagpa-book ba sa akin next week?",
+            "May nag-book ba sa akin next week?",
+            "May na-book ba sa akin next week?",
+            "Who is scheduled with me next week?",
+            "Is anyone scheduled with me next week?",
+            "Who is booked to see me next week?",
+            "Anyone booked to see me next week?",
+            "Who is booked on my calendar next week?",
+            "Am I booked next week?",
+            "Do I have anything booked next week?",
+            "What do I have booked next week?",
+            "Has anyone booked me next week?",
+            "Who booked me for next week?",
+            "Anong araw may naka-book sa akin next week?",
+            "What day is someone booked with me next week?",
+            "Which day next week do I have someone booked with me?")])
+
+    def test_cases_falling_behind(self):
+        gaps = "list_care_gaps"
+        stat = {"measure": "children"}
+        self.fixes([(q, G, stat, gaps, {}) for q in (
+            "Which of my cases are falling behind?",
+            "are any of my kids falling through the cracks",
+            "which children are lagging behind",
+            "show me cases slipping behind",
+            "any case running behind?")])
+        self.fixes([("which of my cases fell behind", U, {}, gaps, {}),
+                    ("which cases are falling behind on follow ups", D,
+                     {"reason": "unsupported"}, gaps, {})])
+        self.keeps([(q, G, stat) for q in (
+            "which of my kids are falling behind in school",
+            "which kids are falling behind in math",
+            "which children are falling behind their peers",
+            "which children are falling behind developmentally",
+            "which of my kids are falling behind on their vaccines",
+            "how many cases are falling behind",
+            "which of my cases are not falling behind",
+            "which psychologist has cases falling behind",
+            "which of my kids sessions are running behind",
+            "is my 3pm case running behind",
+            "which of my kids are falling behind socially",
+            "which of my children said they are falling behind",
+            "which of my cases were closed after falling behind")])
+        self.keeps([(q, D, {"reason": "unsupported"}) for q in (
+            "Which kids are falling behind on their medication?",
+            "Which kids are falling behind on schoolwork?",
+            "Any kid falling behind on speech?",
+            "Which children are falling behind with math?",
+            "Which of my kids are falling behind with their language skills?",
+            "Which children are falling behind physically?",
+            "Which children are falling behind on tuition?",
+            "Which kids are falling behind other kids?",
+            "Which kids are falling behind others?",
+            "Sino sa mga bata ang falling behind sa klase?",
+            "Sino sa mga bata ang falling behind sa pag-aaral?",
+            "May mga bata bang falling behind sa pagbabasa?",
+            "Is there a policy for cases falling behind?",
+            "What is the protocol for my cases falling behind?",
+            "What happens to a case that is falling behind? Any penalty?",
+            "What does falling behind mean for my cases?",
+            "Which case managers are falling behind?",
+            "Which office is falling behind on cases?",
+            "Which region has cases falling behind?",
+            "what should my child do when falling behind",
+            "which of my kids are neglected")])
+        self.keeps([(q, G, stat) for q in (
+            "How many of my cases are falling behind?",
+            "Total of my cases falling behind")])
+        self.fixes([("Cases falling behind by case type, any?", G, stat, G,
+                     {"by": "case_type"})])
+
+    def test_cases_falling_behind_other_wording(self):
+        gaps = "list_care_gaps"
+        stat = {"measure": "children"}
+        self.fixes([(q, G, stat, gaps, {}) for q in (
+            "Which of my cases are slipping through the cracks?",
+            "Are any kids slipping through the cracks?",
+            "Which cases slipped through the cracks?",
+            "Do I have cases falling behind?",
+            "What cases are falling behind?",
+            "Cases falling behind",
+            "Give me the cases that are falling behind",
+            "Which of my clients are falling behind?",
+            "Which clients of mine are falling behind?",
+            "Which of my cases are falling behind schedule?",
+            "Which of my cases are behind schedule?",
+            "Which cases are behind?",
+            "Which cases am I behind on?",
+            "Which of my cases are getting behind?",
+            "Which of my cases are left behind?",
+            "Which of my cases are lagging?",
+            "Can you help me see which cases are falling behind?",
+            "Show me if any of my cases are falling behind",
+            "Let me know if any case is falling behind",
+            "Which of my cases are falling behind and why?",
+            "Which of my cases are falling behind, and when was the last visit?",
+            "Aling mga kaso ko ang napapabayaan?",
+            "May mga kaso ba akong napapabayaan?",
+            "Alin sa mga cases ko ang nahuhuli na?",
+            "Which of my cases are being neglected?")])
+        closures = {"measure": "closures", "period": "this_month",
+                    "status": "terminated"}
+        self.fixes([("Which of my cases are falling behind?", G, closures,
+                     gaps, {})])
+        self.keeps([(q, D, {"reason": "unsupported"}) for q in (
+            "how do i help my kid who is falling behind",
+            "what do i do in case i am running behind",
+            "why do my cases keep falling behind")])
+        self.keeps([("which of my cases are falling behind", D,
+                     {"reason": "general_knowledge"})])
+
+    def test_catch_me_up(self):
+        week = {"when": "this_week"}
+        one = ["CHILD"]
+        summary = "get_child_summary"
+        self.fixes([(q, A, week, summary, {"name": "CHILD"}) for q in (
+            "I'm meeting CHILD in a bit, catch me up",
+            "catch me up on CHILD",
+            "fill me in about CHILD please",
+            "get me up to speed with CHILD",
+            "refresh my memory on CHILD",
+            "what should i know before i see CHILD",
+            "ano ang dapat kong malaman tungkol sa CHILD")], children=one)
+        self.fixes([("bring me up to speed, i have CHILD later", D,
+                     {"reason": "unsupported"}, summary, {})], children=one)
+        self.keeps([("catch me up on my schedule, am I seeing CHILD today?", A,
+                     {"when": "today"})], children=one)
+        self.keeps([(q, A, week) for q in (
+            "catch me up on CHILD's consent",
+            "fill me in on CHILD's sessions",
+            "catch me up with my week before CHILD",
+            "refresh my memory, when do i see CHILD",
+            "what do i need to know to book CHILD",
+            "catch me up, what is on my calendar with CHILD",
+            "catch me up on CHILD and my sessions this week",
+            "fill me in the referral form for CHILD",
+            "what should i know, is CHILD free this week",
+            "catch me up on my week")], children=one)
+        self.keeps([(q, A, week) for q in (
+            "Refresh my memory, did I see CHILD this week?",
+            "refresh my memory: did CHILD show up this week",
+            "Refresh my memory, is CHILD coming in this week",
+            "Refresh my memory: am I seeing CHILD this week?",
+            "Dumating ba si CHILD this week? refresh my memory",
+            "Did CHILD come this week? refresh me")], children=one)
+        self.keeps([(q, "list_self_report_flags", {}) for q in (
+            "Any concerning answers from CHILD, catch me up",
+            "CHILD's self-report answers, fill me in",
+            "What did CHILD say? catch me up")], children=one)
+        self.keeps([(q, C, {}) for q in (
+            "what is CHILD missing? fill me in",
+            "Anong kulang pa kay CHILD, fill me in",
+            "Any follow ups due for CHILD, fill me in",
+            "what do i know so far, is CHILD overdue",
+            "catch me up: overdue reports for CHILD",
+            "CHILD: what do I need to know for the follow-up, what is lacking")],
+            children=one)
+        self.keeps([(q, S, week) for q in (
+            "Fill me in, any openings this week for CHILD",
+            "what do I need to know before booking CHILD")], children=one)
+        self.fixes([(q, A, week, summary, {"name": "CHILD"}) for q in (
+            "catch me up about CHILD before my session",
+            "What should I know about CHILD before our session tomorrow",
+            "Seeing CHILD later. Fill me in.",
+            "Kikitain ko si CHILD mamaya, ano dapat kong malaman?",
+            "catch me up po kay CHILD bago session namin",
+            "catch me up on CHILD's case",
+            "get me up to speed on CHILD's case",
+            "fill me in on CHILD's situation",
+            "Catch me up with CHILD's progress",
+            "I'm meeting CHILD in a bit, brief me",
+            "prep me for CHILD",
+            "bring me up to date on CHILD",
+            "Get me caught up on CHILD",
+            "I need to catch up on CHILD",
+            "I need a refresher on CHILD",
+            "What else should I know about CHILD",
+            "anything I should know about CHILD?",
+            "anything I need to know about CHILD before the session",
+            "what do I have to know about CHILD",
+            "What should we know about CHILD",
+            "Ano po ang dapat kong malaman tungkol kay CHILD")], children=one)
+        self.keeps([("catch me up on my week", A, week)])
+        self.keeps([("catch me up on CHILD and CHILD 2", A, week)],
+                   children=["CHILD", "CHILD 2"])
+
+    def test_catch_me_up_needs_the_words_on_the_child(self):
+        one = ["CHILD"]
+        week = {"when": "this_week"}
+        self.keeps([(q, A, week) for q in (
+            "Is CHILD booked this week, brief me",
+            "Catch me up, is CHILD booked this week",
+            "Is CHILD scheduled this week? fill me in",
+            "Do I see CHILD this week? What should I know",
+            "Brief me: am I seeing CHILD this week",
+            "Anything I should know, does CHILD have a visit this week",
+            "What sessions does CHILD have this week, fill me in",
+            "May naka-book ba si CHILD this week, brief me",
+            "Ano dapat kong malaman, makikita ko ba si CHILD this week")],
+            children=one)
+        self.keeps([(q, C, {}) for q in (
+            "What do I need to know, what's pending for CHILD",
+            "What else do I need to know, what tasks remain for CHILD",
+            "What should I know, what do I still need to do for CHILD",
+            "What should I know, what does CHILD still need",
+            "Fill me in, what is not done yet for CHILD")], children=one)
+        self.keeps([(q, "list_self_report_flags", {}) for q in (
+            "What should I know from CHILD's survey",
+            "What should I know from the self-report of CHILD")], children=one)
+        self.fixes([(q, A, week, "get_child_summary", {"name": "CHILD"})
+                    for q in (
+            "Brief me before I meet CHILD this week",
+            "Prep me for tomorrow's appointment with CHILD",
+            "I have a session with CHILD later, fill me in",
+            "may session kami ni CHILD bukas, catch me up",
+            "Meeting CHILD at 3pm. Brief me")], children=one)
+
+    def test_who_is_booked_said_or_asked(self):
+        week = {"when": "next_week"}
+        self.keeps([(q, S, week) for q in (
+            "Naka-book na ako next week, sino pa ang pwede",
+            "Naka-book ako next week kaya sino ang pwedeng pumalit",
+            "May naka-book sa akin next week, sino ang pwedeng sumalo",
+            "Naka-book na ako next week, may iba bang pwede",
+            "Booked na ako next week, may iba bang pwede",
+            "May puwang pa ba next week kahit naka-book ako",
+            "nagpa-book ako next week, may iba pang oras ba",
+            "someone booked me next week, who else can cover",
+            "Am I booked next week or can I add a child",
+            "Do I have anything booked next week? I want to add a kid",
+            "Naka-book na ako next week")])
+        sessions = {"measure": "sessions", "period": "last_week"}
+        self.keeps([(q, G, sessions) for q in (
+            "Did everyone booked with me last week show up",
+            "Did all those booked with me last week attend",
+            "Did the kids booked with me last week come",
+            "Were the kids booked with me last week all present",
+            "Did anyone booked with me last week not show",
+            "Dumating ba lahat ng naka-book sa akin last week",
+            "Did those booked with me last week attend")])
+
+    def test_behind_in_other_things(self):
+        stat = {"measure": "children"}
+        self.keeps([(q, D, {"reason": "unsupported"}) for q in (
+            "Was any child left behind",
+            "Which children were left behind and orphaned",
+            "Which kids got left behind and need foster care",
+            "Any kid left behind or lost",
+            "Which kids are left behind this Christmas",
+            "Which kids are falling behind this year in math",
+            "Which kids fell behind this quarter in English",
+            "Is any kid getting behind this grading period",
+            "Any child falling behind and needing a tutor",
+            "Which children are falling behind and can't read yet",
+            "Show which kids are getting behind on any subject",
+            "Any child slipping behind now in milestones",
+            "My case page is lagging",
+            "My case notes are lagging")])
+        self.keeps([(q, G, stat) for q in (
+            "Any trend in cases falling behind",
+            "Show the share of my cases that are falling behind",
+            "Which of my cases are falling behind, how long")])
+        self.fixes([("Which of my cases are falling behind in attendance", G,
+                     stat, G, {"measure": "sessions"})])
+        self.keeps([(q, G, {**stat, "by": "case_type"}) for q in (
+            "Which case type is falling behind",
+            "Show me the kind of case that is falling behind")])
+
+    def test_whatever_figure_the_model_guessed(self):
+        question = "Which of my cases are falling behind?"
+        sent = [(G, {"measure": measure, "status": "terminated"})
+                for measure in tools.STAT_MEASURES]
+        sent += [(G, {}), (P, {"role": "anyone"})]
+        for tool, raw in sent:
+            with self.subTest(raw):
+                self.assertEqual(C, fixed(question, tool, raw).tool)
+
