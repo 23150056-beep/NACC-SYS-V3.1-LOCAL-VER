@@ -512,7 +512,7 @@ class RerouteTest(SimpleTestCase):
                                   {"reason": "general_knowledge"}).tool)
 
     def test_a_refused_call_nothing_settles_stays_refused(self):
-        call = fixed("How is it going?", G, {"by": "week"})
+        call = fixed("How is it going?", G, {"measure": "week"})
         self.assertFalse(call.ok)
 
     def test_the_guards_still_win(self):
@@ -801,7 +801,7 @@ class SomebodyElseTypedTest(TestCase):
     def test_ordinary_words_before_the_name_are_left_alone(self):
         for text in (
                 "WHEN WAS THE LAST SESSION ULEP HAD", "WHO IS SEEING ULEP NEXT",
-                "Tell me about the girl Ulep", "What about baby Ulep",
+                "Tell me about the girl Ulep", "What about the baby Ulep",
                 "Is patient Ulep ok", "Case of minor Ulep", "Kid named Ulep",
                 "I need Ulep", "Tell me abt Ulep", "Tell me about the little Ulep",
                 "Check kay Ulep", "What's Ulep doing?", "Tell me about Ulep, please",
@@ -929,3 +929,605 @@ class PlainWordingTest(SimpleTestCase):
         # Not assigned is still the list of children with nobody.
         self.assertEqual("list_unassigned_children", self._tool(
             "How many children are not assigned?", "list_unassigned_children", {}))
+
+
+class RoundFiveTest(SimpleTestCase):
+    """Families of wording. Each has what it fixes and what it leaves alone."""
+
+    def fixes(self, rows, children=()):
+        for question, tool, raw, want, args in rows:
+            call = fixed(question, tool, raw, children=list(children))
+            with self.subTest(question):
+                self.assertEqual(want, call.tool)
+                for key, value in args.items():
+                    self.assertEqual(value, call.args.get(key), key)
+
+    def keeps(self, rows, children=()):
+        for question, tool, raw in rows:
+            call = tools.validate(tool, raw)
+            with self.subTest(question):
+                self.assertTrue(call.ok, call.error)
+                self.assertIs(call, tools.correct_from_words(
+                    question, call, raw, children=list(children)))
+
+    def test_shorthand_and_period_words(self):
+        self.fixes([
+            ("anything on my plate 2day?", A, {"when": "tomorrow"}, A,
+             {"when": "today"}),
+            ("my sched tmrw", A, {"when": "today"}, A, {"when": "tomorrow"}),
+            ("bookings for the coming week", A, {"when": "this_week"}, A,
+             {"when": "next_week"}),
+            ("visits mamayang hapon", A, {"when": "tomorrow"}, A, {"when": "today"}),
+            ("ano ginawa ko nitong buwan", A, {"when": "today"}, A,
+             {"when": "this_month"}),
+            ("sessions ko nung nakaraang linggo", A, {"when": "today"}, A,
+             {"when": "last_week"}),
+        ])
+        self.keeps([
+            ("what is on the day after tmrw", A, {"when": "tomorrow"}),
+            ("sessions until tonight", A, {"when": "this_week"}),
+            ("may bukas pang slot this wk?", S, {"when": "this_week"}),
+            ("flags as of today", "list_self_report_flags", {}),
+        ])
+
+    def test_my_own_calendar(self):
+        stat = {"measure": "sessions"}
+        self.fixes([
+            ("which kids did i sit down with last month", G, stat, A,
+             {"when": "last_month"}),
+            ("busy ba ko this wk?", S, {"when": "this_week"}, A, {"when": "this_week"}),
+            ("do i hv visitors tmrw morning", S, {"when": "tomorrow"}, A,
+             {"when": "tomorrow"}),
+            ("mga natapos kong session nung nakaraang linggo", G, stat, A,
+             {"when": "last_week"}),
+            ("Who are my clients tomorrow?", S, {"when": "tomorrow"}, A,
+             {"when": "tomorrow"}),
+        ])
+        self.keeps([
+            ("how many of my sessions this month", G, {**stat, "period": "this_month"}),
+            ("am i free tomorrow, any slot for my clients?", S, {"when": "tomorrow"}),
+            ("attendance for my sessions this month", G, {**stat,
+             "period": "this_month"}),
+            ("did the psychologist see my clients last week", G, {**stat,
+             "period": "last_week"}),
+            ("busy ako next week, sino pwede", S, {"when": "next_week"}),
+            ("which of my clients have no consent this week", C, {}),
+        ])
+
+    def test_breakdowns_totals_and_measures(self):
+        kids = {"measure": "children"}
+        self.fixes([
+            ("How are the cases split between psychologists?", G, kids, G,
+             {"by": "psychologist"}),
+            ("hatiin ang mga bata by sex", G, kids, G, {"by": "sex"}),
+            ("attendance this year broken down by status", G,
+             {"measure": "sessions", "period": "this_year"}, G, {"by": "status"}),
+            ("What's my total number of active cases?", G, {**kids, "by": "case_type"},
+             G, {"by": "none"}),
+            ("ilang beses hindi sumipot ang mga bata nitong taon", G,
+             {"measure": "closures"},
+             G, {"measure": "sessions", "period": "this_year"}),
+            ("how many cases were closed last month", G, {"measure": "intake"},
+             G, {"measure": "closures", "period": "last_month"}),
+        ])
+        self.keeps([
+            ("total cases by case type", G, {**kids, "by": "case_type"}),
+            ("total children per age group", G, {**kids, "by": "age_band"}),
+            ("how long before the first attended session", G,
+             {"measure": "first_session_wait"}),
+            ("cases not closed this year", G, kids),
+            ("closed cases with no-shows this year", G, {"measure": "closures",
+             "period": "this_year"}),
+            ("sessions for closed cases this year", G, {"measure": "sessions",
+             "period": "this_year"}),
+        ])
+
+    def test_care_gaps_and_unassigned(self):
+        self.fixes([
+            ("sino ang napabayaan na ang follow up", U, {}, C, {}),
+            ("kids w/o a preassessment who still need one", U, {}, C, {}),
+            ("anything i forgot to file or finish?", D, {}, C, {}),
+            ("may nakalimutan ko ba?", D, {}, C, {}),
+            ("which children still need a report", U, {}, C, {}),
+        ])
+        self.keeps([
+            ("kids not yet given to any psych", U, {}),
+            ("may bata bang walang naka-assign na psych, kahit may report na", U, {}),
+            ("children nobody is handling", U, {}),
+            ("i forgot my password", D, {}),
+            ("anything i forgot about how to file a report", D, {}),
+        ])
+
+    def test_one_childs_story(self):
+        self.fixes([
+            ("background ni CHILD pls, may session kami mamaya", A, {"when": "today"},
+             "get_child_summary", {"name": "CHILD"}),
+            ("quick rundown on CHILD", C, {}, "get_child_summary", {"name": "CHILD"}),
+            ("history of CHILD", G, {}, "get_child_summary", {"name": "CHILD"}),
+        ], children=["CHILD"])
+        self.keeps([
+            ("what is CHILD's next session", A, {"when": "this_week"}),
+            ("summary of CHILD's appointments this month", A, {"when": "this_month"}),
+            ("session history of CHILD", A, {"when": "last_month"}),
+            ("is CHILD in any case of bullying", "search_children_by_concern",
+             {"concern": "bullying"}),
+        ], children=["CHILD"])
+
+    def test_who_can_take_a_child(self):
+        self.fixes([
+            ("gusto ko mag schedule ng bata bukas, sino pwede", A, {"when": "today"},
+             S, {"when": "tomorrow"}),
+        ])
+        self.keeps([
+            ("who can i see on my schedule tomorrow", A, {"when": "tomorrow"}),
+            ("may bakante ba sa schedule ko bukas", A, {"when": "tomorrow"}),
+            ("sino pwede kong tawagan bukas", A, {"when": "tomorrow"}),
+        ])
+
+    def test_one_role_named(self):
+        self.fixes([
+            ("number of staff accounts?", P, {"role": "anyone"}, P, {"role": "staff"}),
+            ("how many admins are there", P, {"role": "psychologist"},
+             P, {"role": "administrator"}),
+            ("ilan ang psych accounts", P, {"role": "anyone"}, P,
+             {"role": "psychologist"}),
+        ])
+        self.keeps([
+            ("how many users are in the system", P, {"role": "anyone"}),
+            ("staff and psychologists, how many", P, {"role": "anyone"}),
+            ("how many users excluding admins", P, {"role": "anyone"}),
+            ("isa lang ba ang user natin", P, {"role": "anyone"}),
+        ])
+
+    def test_a_feeling_is_a_concern(self):
+        search = "search_children_by_concern"
+        self.fixes([
+            ("may mga bata bang malungkot palagi", G, {"by": "sex"}, search,
+             {"concern": "sadness"}),
+            ("which kids are withdrawn", U, {}, search, {"concern": "withdrawal"}),
+        ])
+        self.keeps([
+            ("how many children are anxious", G, {}),
+            ("may mga anxious ba, per age group", G, {"by": "age_band"}),
+            ("sino ang wala pang psych, galit na ang nanay", U, {}),
+            ("which children are of school age", G, {}),
+        ])
+
+    def test_nothing_to_do_with_the_agency(self):
+        self.fixes([
+            ("uulan ba bukas sa la union", A, {"when": "tomorrow"}, D,
+             {"reason": "unsupported"}),
+            ("Is there a bus to Laoag tonight?", A, {"when": "today"}, D,
+             {"reason": "unsupported"}),
+        ])
+        self.keeps([
+            ("is there a session tonight, the bus is late", A, {"when": "today"}),
+            ("which children take the bus", G, {}),
+            ("tell me about Rain Cruz", "get_child_summary", {"name": "Rain Cruz"}),
+            ("sino ang takot sa bagyo", "search_children_by_concern",
+             {"concern": "fear"}),
+        ])
+
+    def test_orders_past_politeness(self):
+        for question in ("paki-cancel yung appointment ni CHILD", "pakicancel po",
+                         "please book CHILD tomorrow", "can u change my password",
+                         "pwede mo ba i-cancel", "reschedule CHILD to Friday",
+                         "terminate this case"):
+            call = tools.validate(A, {"when": "today"})
+            with self.subTest(question):
+                self.assertEqual("action_request", tools.correct_action_request(
+                    question, call).args.get("reason"))
+        for question in ("Update on Ana?", "update me on CHILD", "pa update kay CHILD",
+                         "add up the sessions", "book a slot, who is free tomorrow?",
+                         "can you show my schedule", "change in caseload this year",
+                         "pwede pa ba magpa-book ngayon?"):
+            call = tools.validate(A, {"when": "today"})
+            with self.subTest(question):
+                self.assertIs(call, tools.correct_action_request(question, call))
+
+
+class OverReachTest(SimpleTestCase):
+    """Families of wording a rule above once took from the model."""
+
+    A, G, K = "list_my_appointments", "get_statistics", "list_care_gaps"
+    F, P, U = "find_availability", "count_people", "list_unassigned_children"
+    C, D = "search_children_by_concern", "answer_directly"
+
+    def keeps(self, rows):
+        for question, tool, args in rows:
+            call = tools.validate(tool, args)
+            got = tools.correct_from_words(question, call, args)
+            with self.subTest(question):
+                self.assertEqual((call.tool, call.args), (got.tool, got.args))
+
+    def fixes(self, rows):
+        for question, tool, args, want, wanted in rows:
+            call = tools.validate(tool, args)
+            got = tools.correct_from_words(question, call, args)
+            with self.subTest(question):
+                self.assertEqual(want, got.tool)
+                for key, value in wanted.items():
+                    self.assertEqual(value, got.args.get(key), key)
+
+    def test_my_something_is_not_always_the_diary(self):
+        month = {"measure": "sessions", "period": "last_month"}
+        self.keeps([
+            ("Which of my clients need attention today?", self.K, {}),
+            ("What do I need to do for my sessions today?", self.K, {}),
+            ("Is there any gap in my schedule tomorrow?", self.F, {"when": "tomorrow"}),
+            ("How did my sessions go last month?", self.G, month),
+            ("What percent of my sessions were missed last month?", self.G, month),
+            ("How long did my clients wait last month?", self.G,
+             {"measure": "first_session_wait", "period": "last_month"}),
+            ("Gaano karami ang nakita ko ngayong buwan?", self.G,
+             {"measure": "sessions", "period": "this_month"}),
+            ("Anong mga kaso ang natapos ko nitong buwan?", self.G,
+             {"measure": "closures", "period": "this_month"}),
+        ])
+
+    def test_weather_or_a_bus_only_mentioned(self):
+        self.keeps([
+            ("Sino ang makikita ko bukas kahit may bagyo?", self.A,
+             {"when": "tomorrow"}),
+            ("Who is free tomorrow despite the typhoon?", self.F, {"when": "tomorrow"}),
+            ("How many no-shows because of the bagyo last month?", self.G,
+             {"measure": "sessions", "period": "last_month"}),
+            ("Who needs follow-up after the typhoon?", self.K, {}),
+            ("Has anyone written about the bagyo?", "list_self_report_flags", {}),
+            ("Who is a flight risk?", "list_self_report_flags", {}),
+        ])
+
+    def test_two_things_named_or_another_measure(self):
+        self.keeps([
+            ("Any trauma cases closed this year?", self.G,
+             {"measure": "closures", "period": "this_year"}),
+            ("Is there a wait for trauma cases?", self.G,
+             {"measure": "first_session_wait"}),
+            ("Any anxious kids still without a therapist?", self.U, {}),
+            ("Who has no counsellor for the pre-assessment?", self.U, {}),
+            ("How many children attended school?", self.G, {"measure": "children"}),
+            ("New cases opened vs closed this month", self.G,
+             {"measure": "intake", "period": "this_month"}),
+            ("How many admissions and closed cases this year?", self.G,
+             {"measure": "intake", "period": "this_year"}),
+            ("Closures noong buwan ng Marso", self.G,
+             {"measure": "closures", "period": "this_year"}),
+        ])
+
+    def test_a_role_beside_a_group_or_an_exclusion(self):
+        anyone = {"role": "anyone"}
+        self.keeps([(q, self.P, anyone) for q in (
+            "How many people work here aside from psychologists?",
+            "Total users maliban sa psychologist",
+            "How many non-psychologists work here?",
+            "Admin here, how many users are in the system?",
+            "How many workers and psychologists do we have?")])
+        self.fixes([("number of staff accounts?", self.P, anyone, self.P,
+                     {"role": "staff"})])
+
+    def test_only_a_forgotten_thing_is_a_care_gap(self):
+        no = {"reason": "unsupported"}
+        self.keeps([(q, self.D, no) for q in (
+            "Nakalimutan ko ang username ko",
+            "Nakalimutan ko kung paano mag-upload ng report",
+            "What do I need to file a leave?",
+            "Sorry, nakalimutan ko na. Salamat")])
+
+    def test_the_story_of_a_child_typed_by_name(self):
+        args = {"when": "last_month"}
+        call = tools.validate(self.A, args)
+        got = tools.correct_from_words(
+            "History of Ana Reyes", call, args, children=["Ana Reyes"],
+            masked="History of CHILD")
+        self.assertEqual(("get_child_summary", "Ana Reyes"),
+                         (got.tool, got.args.get("name")))
+        kept = tools.correct_from_words(
+            "What flags are there in the case of Ana Reyes?",
+            tools.validate("list_self_report_flags", {}), {},
+            children=["Ana Reyes"],
+            masked="What flags are there in the case of CHILD?")
+        self.assertEqual("list_self_report_flags", kept.tool)
+
+    def test_asking_is_not_ordering(self):
+        call = tools.validate(self.A, {"when": "today"})
+        for question in (
+                "Pwede bang magbook bukas?", "Pwede magbook sa Friday this week?",
+                "Can you book anyone tomorrow or is it full?",
+                "Reschedule requests this week", "Transfer cases this month?",
+                "Move-in dates this month?", "Update po kay Ana Reyes",
+                "Update naman kay Ana Reyes", "Update for Ana Reyes?",
+                "Update sa kaso ni Ana Reyes", "Please update us on Ana Reyes",
+                "Pa-update naman po ako kay Ana Reyes"):
+            with self.subTest(question):
+                self.assertIs(call, tools.correct_action_request(question, call))
+        for question in (
+                "Hi, please cancel my session tomorrow",
+                "Kindly cancel my session tomorrow",
+                "Pwede nyo po bang i-cancel ang session bukas?",
+                "Icancel mo ang session ko bukas", "Pakilipat ang session ko bukas",
+                "Pacancel ng session ko bukas", "Resched my session tomorrow",
+                "I need to reschedule tomorrow's session",
+                "Update kay Ana Reyes yung address niya"):
+            with self.subTest(question):
+                self.assertEqual(
+                    "action_request",
+                    tools.correct_action_request(question, call).args.get("reason"))
+
+
+F = "list_self_report_flags"
+Y = "search_children_by_concern"
+
+
+class MoreWordFamiliesTest(SimpleTestCase):
+    """Each family: what it fixes, and near neighbours that must stay."""
+
+    def fixes(self, cases):
+        for question, tool, raw, want, args in cases:
+            with self.subTest(question):
+                got = fixed(question, tool, raw)
+                self.assertTrue(got.ok, got.error)
+                self.assertEqual(want, got.tool)
+                for key, value in args.items():
+                    self.assertEqual(value, got.args.get(key), key)
+
+    def keeps(self, cases):
+        for question, tool, raw in cases:
+            call = tools.validate(tool, raw)
+            with self.subTest(question):
+                self.assertIs(call, tools.correct_from_words(question, call, raw))
+
+    def test_a_period_with_the_apostrophe_lost(self):
+        self.fixes([
+            ("last weeks visits", A, {"when": "today"}, A, {"when": "last_week"}),
+            ("this months sessions", A, {"when": "today"},
+             A, {"when": "this_month"}),
+            ("next weeks schedule", A, {"when": "today"}, A, {"when": "next_week"}),
+            ("need to recall last weeks visits for my report", G,
+             {"by": "month", "period": "last_month"}, A, {"when": "last_week"}),
+        ])
+        self.keeps([
+            ("Sessions the following week after next", A, {"when": "next_week"}),
+            ("Sessions in the week after next", A, {"when": "next_week"}),
+            ("The last few weeks of sessions", A, {"when": "this_month"}),
+            ("How many visits last weeks?", G,
+             {"measure": "sessions", "period": "last_week"}),
+        ])
+
+    def test_my_bookings_are_the_booked_sessions(self):
+        month = {"when": "this_month"}
+        self.fixes([
+            ("lahat ng bookings ko this month", S, month, A, month),
+            ("my bookings this month", G, {}, A, month),
+            ("bookings ko bukas", S, {"when": "tomorrow"}, A, {"when": "tomorrow"}),
+        ])
+        week = {"when": "this_week"}
+        self.keeps([
+            ("How many of my bookings this week?", G,
+             {"measure": "sessions", "period": "this_week"}),
+            ("my bookings this week, any open slots?", S, week),
+            ("my schedule this week has room?", S, week),
+            ("bookings this week", S, week),
+        ])
+
+    def test_psych_is_the_psychologist(self):
+        by = {"by": "psychologist"}
+        head = {"role": "psychologist"}
+        self.fixes([
+            ("how many kids does each psych have", P, head, G, by),
+            ("cases per psych", G, {}, G, by),
+            ("bawat psych ilang bata", P, head, G, by),
+            ("how are the cases split between psychs", P, head, G, by),
+        ])
+        self.keeps([
+            ("how many psychs do we have", P, head),
+            ("ilan ang psych natin", P, head),
+            ("is each psych active", P, head),
+            ("how many psychs are free tomorrow", S, {"when": "tomorrow"}),
+        ])
+
+    def test_newly_arrived_is_intake(self):
+        want = {"measure": "intake", "period": "last_month"}
+        wrong = {"measure": "pre_assessments", "period": "last_month"}
+        self.fixes([
+            ("ilan ang bagong pasok na bata last month", G, wrong, G, want),
+            ("bagong dating last month, ilan?", G, {}, G, want),
+            ("How many newly admitted last month?", G, wrong, G, want),
+            ("new admissions last month", G, {"measure": "children"}, G, want),
+        ])
+        self.keeps([
+            ("New intakes last month with a pre-assessment pending", G, wrong),
+            ("Pre-assessments of new admissions last month", G, wrong),
+            ("How many new intakes had a no-show last month", G,
+             {"measure": "intake", "period": "last_month"}),
+            ("new admissions still pending last month", G, wrong),
+        ])
+
+    def test_an_optional_value_not_on_its_list_is_dropped(self):
+        month = {"measure": "sessions", "period": "last_month"}
+        self.fixes([
+            ("no show rate last month", G, {**month, "by": "sessions"}, G, month),
+            ("no show rate last month", G, {**month, "status": "held"}, G, month),
+            ("cases per psych", G, {"by": "doctor"}, G, {"by": "psychologist"}),
+        ])
+        for raw in ({"measure": "money"}, {"measure": "money", "by": "x"},
+                    {**month, "period": "someday"}):
+            with self.subTest(raw):
+                got = fixed("how much was spent", G, raw)
+                self.assertFalse(got.ok)
+
+    def test_no_report_yet_is_a_care_gap(self):
+        self.fixes([(q, F, {}, C, {}) for q in (
+            "any kids with no report yet", "children without a report",
+            "sino ang walang report", "wala pang report sino")])
+        self.keeps([(q, F, {}) for q in (
+            "any flags with no report yet", "no self report yet",
+            "what did they report in the survey", "which reports worried them")])
+
+    def test_free_room_said_outright(self):
+        no = {"reason": "unsupported"}
+        week = {"when": "next_week"}
+        self.fixes([
+            ("open slots next week?", D, no, S, week),
+            ("saan pa may puwang ngayong linggo para magpa schedule", A,
+             {"when": "this_week"}, S, {"when": "this_week"}),
+            ("may bakante bukas?", D, {}, S, {"when": "tomorrow"}),
+            ("any vacant time today", A, {"when": "today"}, S, {"when": "today"}),
+        ])
+        self.keeps([
+            ("my free time next week", A, week),
+            ("may free time ba ako next week", A, week),
+            ("are there open cases this week", D, no),
+            ("is the office open today", D, no),
+            ("how do I find open slots next week", D, no),
+            ("open slots next week", D, {"reason": "general_knowledge"}),
+            ("ano ang schedule ko bukas", A, {"when": "tomorrow"}),
+        ])
+
+    def test_a_concern_asked_of_the_flags(self):
+        self.fixes([("who among them is grieving", F, {}, Y, {"concern": "grief"})])
+        self.keeps([(q, F, {}) for q in (
+            "who was flagged for grieving", "who said they are grieving",
+            "sino ang sumagot na malungkot", "who wrote about crying in the survey",
+            "Any reports due to anxiety?")])
+
+    def test_every_flag_includes_the_reviewed(self):
+        new = {"state": "unreviewed"}
+        self.fixes([(q, F, new, F, {"state": "all"}) for q in (
+            "show every self report flag, pati yung reviewed na",
+            "all flags", "lahat ng flags", "flags including reviewed ones")])
+        self.keeps([(q, F, new) for q in (
+            "all unreviewed flags", "all flags not yet reviewed",
+            "lahat ng flags na hindi pa reviewed", "every flag I haven't reviewed",
+            "any new flags")])
+
+
+class NarrowedRulesTest(SimpleTestCase):
+    """Questions a rule reached further than it should have."""
+
+    def check(self, rows, masked=None):
+        for question, tool, args in rows:
+            call = tools.validate(tool, args)
+            got = tools.correct_from_words(
+                question, call, args,
+                children=["Ana Reyes"] if "Ana Reyes" in question else [],
+                masked=question.replace("Ana Reyes", "CHILD"))
+            got = tools.correct_action_request(question, got)
+            with self.subTest(question):
+                self.assertEqual((call.tool, call.args), (got.tool, got.args))
+
+    def test_asking_what_is_left_keeps_the_unreviewed(self):
+        self.check([(q, F, {"state": "unreviewed"}) for q in (
+            "Show me all the flags I should review",
+            "Show all flags to review",
+            "What are all the flags waiting for me?",
+            "Show all flags without a review",
+            "Have all the flags been read?", "Are all flags reviewed?",
+            "Nareview na ba lahat ng flags?",
+            "Which flags are left, excluding the ones already reviewed?",
+            "Flags except already reviewed", "Flags maliban sa reviewed na",
+            "Hide the ones already reviewed",
+            "All flags, don't include reviewed ones")])
+        self.check([("Did we go through every flag this week?", F,
+                     {"state": "unreviewed", "period": "this_week"})])
+
+    def test_asking_for_room_is_not_an_order(self):
+        week, tomorrow = {"when": "this_week"}, {"when": "tomorrow"}
+        self.check([
+            ("I need to book a session this week, any openings?", "find_availability",
+             week),
+            ("I want to book a session this week, are there open slots?",
+             "find_availability", week),
+            ("Can you book me in tomorrow, any slots?", "find_availability", tomorrow),
+            ("I need to move a session, who is free tomorrow?", "find_availability",
+             tomorrow),
+            ("I need to change psychologist, who is free this week?",
+             "find_availability", week),
+            ("I need to reschedule, which slots are free tomorrow?",
+             "find_availability", tomorrow),
+        ])
+        call = tools.validate("find_availability", tomorrow)
+        got = tools.correct_action_request("Book CHILD in any open slot", call)
+        self.assertEqual("action_request", got.args.get("reason"))
+
+    def test_the_diary_is_not_taken_for_free_room(self):
+        week, today = {"when": "this_week"}, {"when": "today"}
+        self.check([
+            ("Are the free slots this week already booked?", A, week),
+            ("Who booked the available slots tomorrow?", A, {"when": "tomorrow"}),
+            ("Who took the open slot today?", A, today),
+            ("Any sessions booked in the free slots this week?", A, week),
+            ("Do we have sessions today or free time?", A, today),
+            ("What's on the open schedule today?", A, today),
+            ("What time are the sessions today and which slots are free time?", A,
+             today),
+        ])
+
+    def test_several_weeks_are_not_one(self):
+        self.check([
+            ("Who did I see in the last weeks?", A, {"when": "last_month"}),
+            ("What sessions are there in the next weeks?", A, {"when": "this_month"}),
+            ("How many intakes in the last months?", "get_statistics",
+             {"measure": "intake", "period": "this_year"}),
+            ("No-shows over the last months", "get_statistics",
+             {"measure": "sessions", "period": "this_year"}),
+            ("Closures in the last years by reason", "get_statistics",
+             {"measure": "closures", "by": "reason"}),
+        ])
+
+    def test_case_of_a_child_is_not_always_their_story(self):
+        self.check([
+            ("What's left to do on the case of Ana Reyes?", "list_care_gaps", {}),
+            ("What is overdue in the case of Ana Reyes?", "list_care_gaps", {}),
+            ("What time is the case of Ana Reyes today?", A, {"when": "today"}),
+        ])
+
+    def test_what_a_child_said_stays_with_the_flags(self):
+        self.check([(q, F, {}) for q in (
+            "Which kids reported being bullied?", "Who reported feeling sad?",
+            "Any child who expressed sadness in the questionnaire?",
+            "Which children ticked angry in the opinionnaire?",
+            "Sino ang nagsabi na malungkot sila?",
+            "May nagsabi ba na natatakot sila?",
+            "May nagsulat ba na malungkot siya?")])
+        self.check([
+            ("Were there no reports of sadness this week?", F,
+             {"period": "this_week"}),
+            ("No reports of abuse this week?", F, {"period": "this_week"}),
+        ])
+
+    def test_care_gaps_and_counts_the_model_had_right(self):
+        active = {"measure": "children", "status": "active"}
+        self.check([
+            ("Did I see all my children this month?", "list_care_gaps", {}),
+            ("Do I have sessions left to mark this week?", "list_care_gaps", {}),
+            ("How many new admissions are still active this month?", "get_statistics",
+             active),
+            ("Total active cases of newly admitted children", "get_statistics",
+             active),
+        ])
+
+
+class PlainCountsTest(SimpleTestCase):
+    def _call(self, question, tool, args):
+        return tools.correct_from_words(question, tools.validate(tool, args), args)
+
+    def test_children_we_handle_is_a_count_of_children(self):
+        for q in ("How many kids are we currently handling?",
+                  "how many cases do we handle"):
+            call = self._call(q, "count_people", {"role": "anyone"})
+            self.assertEqual((call.tool, call.args["measure"]),
+                             ("get_statistics", "children"), q)
+
+    def test_a_count_of_pre_assessments_not_done(self):
+        call = self._call("Ilan pa ang hindi tapos na pre-assessment?",
+                          "list_care_gaps", {})
+        self.assertEqual((call.tool, call.args["measure"]),
+                         ("get_statistics", "pre_assessments"))
+
+    def test_near_neighbours_keep_the_models_call(self):
+        for q, tool, args in (
+                ("How many psychologists are handling cases?", "count_people",
+                 {"role": "psychologist"}),
+                ("How many kids is nobody handling?", "list_unassigned_children", {}),
+                ("Sino pa ang hindi tapos ang pre-assessment?", "list_care_gaps", {})):
+            self.assertEqual(self._call(q, tool, args).tool, tool, q)

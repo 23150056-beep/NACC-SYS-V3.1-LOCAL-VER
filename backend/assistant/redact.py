@@ -35,6 +35,7 @@ Reyes" and "PEÑA" finds "Peña".
 """
 import re
 import unicodedata
+from difflib import get_close_matches
 
 from accounts.scoping import visible_children
 from children.duplicates import _key
@@ -86,7 +87,27 @@ mga na ng sa ay at o ba din rin daw raw pa naman lang nga kasi kung kapag
 ano sino saan kailan bakit paano meron wala tungkol kaso batang pakita ipakita
 buksan tingnan patingin ako ko mo ka ikaw siya niya nila namin natin kami tayo
 ito iyan iyon yan yun dito doon
+discuss describe explain brief share pull bring display send recap review analyze
+background profile kwento balita wat wats abt catch up need quick overview rundown
+book cancel move reschedule edit add print export upload download call text email
+message visit meet contact assess monitor track know want like help remind latest
+current full whole entire complete recent everything anything something hows whats
+gusto ikwento sabihin basahin hanapin kunin ilabas nasaan kelan anong para pwede
+puwede paki okay ayos
+am ate kuya babae little young dear teenager both between hanap pakihanap
+pakikuha pacheck search searching lookup retrieve fetch read load gimme plz
+kmusta kumsta asan assessment interview results information data detail study
+name worker detalye kalagayan impormasyon
 """.split())
+# What a name follows: here a lower-case "kay", "baby", "boy" or "girl" is the
+# name typed, not the particle or a description.
+_BEFORE_FIRST_NAME = frozenset({"about", "of", "for", "on", "with"})
+_BEFORE_BABY = frozenset({"about", "of", "on", "ni", "si", "kay"})
+# Before a whole recorded name, a lower-case word is taken for a first name only
+# at the start of the text or right after one of these: elsewhere it is a verb,
+# a typo or a description far more often than a name. These four never are.
+_INTRODUCES = frozenset({"about", "of", "on", "si", "ni", "kay"})
+_NOT_BEFORE_A_FULL_NAME = frozenset({"kay", "baby", "boy", "girl"})
 # Endings that are part of a name, and ordinary words that often follow one
 # ("how is ulep doing"), on top of the lists above.
 _NAME_ENDINGS = frozenset({"jr", "sr", "ii", "iii", "iv"})
@@ -265,10 +286,12 @@ class Masker:
                             j, k = self._typed_name(text, tokens, i, pks, taken)
                         alone = (i + n, j, k)
                     else:
-                        # Before a fuller name ("Kim Genoveva Ulep") only
-                        # capitalised words in mid-sentence count.
-                        j, _ = self._typed_name(text, tokens, i, pks, taken)
-                        k = j
+                        # One more word before a fuller name ("kim genoveva
+                        # ulep"), unless it is one that often precedes a name
+                        # ("schedule genoveva ulep").
+                        j, k = self._typed_name(text, tokens, i, pks, taken)
+                        if k < j and not self._first_name_at(text, tokens, k):
+                            k = j
                     # Words after the name: `after` ends the ones that join the
                     # span, `tail` the ones that stay in the text but go back
                     # with the name ("ana reyes cruz").
@@ -282,6 +305,10 @@ class Masker:
                         start, end = tokens[j][1], tokens[after - 1][2]
                         identity = ("typed", tuple(words[k:tail]))
                         restore = text[tokens[k][1]:tokens[tail - 1][2]]
+                        if words[k] == "kay":
+                            # Taken as the first name, so the lookup must
+                            # read it as one.
+                            restore = "K" + restore[1:]
                         if k < j:
                             self._before[identity] = text[tokens[k][1]:start].strip()
                         if tail > after:
@@ -313,6 +340,13 @@ class Masker:
         # In a question typed all in capitals, capitals say nothing.
         caps = not any(c.islower() for c in text)
 
+        def initial(n):
+            """A single letter written as one. Without its full stop only a
+            capital consonant counts ("I", "a" and "o" are words)."""
+            word, start, end = tokens[n]
+            return len(word) == 1 and (text[end:end + 1] == "." or (
+                not caps and text[start].isupper() and word not in "aiou"))
+
         def part(n):
             word, start, end = tokens[n]
             if (text[end:tokens[n + 1][1]].strip(_NAME_GAP) or not word.isalpha()
@@ -320,15 +354,30 @@ class Masker:
                 return False
             if word in own:
                 return True
+            if word == "c" and text[end:end + 1] != ".":
+                return False    # "c Ulep": the texting spelling of "si"
             if len(word) == 1:
-                # A middle initial, unless it is the tail of "What's".
-                return n > 0 and text[start - 1:start] not in _APOSTROPHES
-            if word == "kay" and n > 0 and not caps and text[start].isupper():
+                # An initial, unless it is the tail of "What's".
+                if text[start - 1:start] in _APOSTROPHES:
+                    return False
+                return n > 0 or initial(n)
+            capital = not caps and text[start].isupper()
+            before = tokens[n - 1][0] if n else ""
+            if word == "kay" and (capital or before in _BEFORE_FIRST_NAME):
                 return True     # the first name Kay, not the particle
+            if before == "baby" and n > 1:
+                before = tokens[n - 2][0]   # "about baby boy Ulep"
+            if word in ("baby", "boy", "girl") and (capital or before in _BEFORE_BABY):
+                return True
             return word not in _NOT_A_NAME and word not in _QUESTION_WORDS
 
         def foreign(n):
-            return len(tokens[n][0]) > 1 and tokens[n][0] not in own
+            word, start, end = tokens[n]
+            if len(word) > 1:
+                return word not in own
+            # "K. Ulep": an initial no word of the child's name begins with.
+            return (initial(n) and part(n)
+                    and not any(o.startswith(word) for o in own))
 
         j = i
         while (not caps and j > 1 and part(j - 1)
@@ -349,6 +398,21 @@ class Masker:
         if not any(foreign(n) for n in range(k, i)):
             return i, i
         return j, k
+
+    @staticmethod
+    def _first_name_at(text, tokens, k):
+        """Whether the word at `k`, typed before a whole recorded name, may be
+        a first name that makes it somebody else's."""
+        word, start, _ = tokens[k]
+        # "Will Genoveva Ulep attend?" asks; "will" is a first name elsewhere.
+        if word in _AFTER_NAME or word == "will":
+            return False
+        if word in _NOT_BEFORE_A_FULL_NAME and not text[start].isupper():
+            return False
+        if k:
+            return tokens[k - 1][0] in _INTRODUCES or text[start].isupper()
+        # The opening word: a mistyped "summary" is no name.
+        return len(word) < 5 or not get_close_matches(word, _NOT_A_NAME, 1, 0.85)
 
     def _words_after(self, text, tokens, n, pks, *, lone, first):
         """(after, tail) for the words that follow a name ending at tokens[n].
@@ -394,7 +458,8 @@ class Masker:
             recorded = self._middle[pk]
             firsts = self._own[pk]
             if not recorded:
-                return True
+                # An initial says nothing; a whole word is another name.
+                return all(len(w) == 1 for w in phrase[1:-1] if w not in firsts)
             return any(
                 w == r or (len(r) == 1 and w.startswith(r))
                 or (len(w) == 1 and r.startswith(w))
@@ -478,7 +543,7 @@ class Masker:
         for token in sorted(self.mapping, key=len, reverse=True):
             # "kim CHILD" goes back as "kim ulep", not "kim kim ulep", and
             # "CHILD cruz" likewise.
-            before = self._prefixes.get(token)
+            before = self._prefixes.get(token, "").rstrip(".")
             lead = rf"(?:(?i:{re.escape(before)})[\s.'\-]+)?" if before else ""
             behind = self._suffixes.get(token)
             trail = rf"(?:[\s,\-]+(?i:{re.escape(behind)})(?!\w))?" if behind else ""

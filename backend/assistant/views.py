@@ -1116,6 +1116,7 @@ class AssistantAskView(AssistantBaseView):
         # that beats what the model made of it.
         call = tools.correct_from_words(
             question, call, raw_args,
+            masked=masked,
             children=[name for token, name in masker.mapping.items()
                       if token.startswith(CHILD)])
         # The three guards below read the question as typed: they run on this

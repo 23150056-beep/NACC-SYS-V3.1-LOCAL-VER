@@ -1387,6 +1387,19 @@ Built 26 Aug 2026. A docked panel on every protected screen, backed by
   the model sent. Measured by replaying recorded replies of the local 3B; the
   hosted model was not measured. `CHAT_SYSTEM` and the tool payload are
   unchanged.
+  **Round two** (25 Dec 2026): the rules read shorthand spelled out (`_plain`:
+  tmrw, nxt wk, w/o; the model is still sent what was typed); a question about
+  the weather or a bus is declined, one that only mentions it is not; the
+  change-request guard reads past "pls", "can you", "paki"; an unlisted `by` or
+  `status` is dropped, not refused. **A new rule is attacked before it is
+  kept**: two reviews found about 60 right answers the first drafts broke. On
+  questions nobody had tuned to, wrong replies went 20 -> 16 of 160, then 8 ->
+  5 of 60: about nine in ten right, and each round buys less.
+- **What counts as another name** (same day): "K. Ulep", "Baby Ulep", "about
+  kay ulep", "kim genoveva ulep" and a whole middle name the record does not
+  hold are offered, not answered. A middle initial with none recorded still
+  answers. An opening word missing from `_NOT_A_NAME` ("hanap genoveva ulep")
+  costs a "Did you mean", so new verbs go there.
 - **The model runtime stays on this machine**: `ollama_url` must be loopback
   unless `ASSISTANT_ALLOW_REMOTE_RUNTIME=true`, checked by the Settings API,
   the Django admin AND `get_ai_client()`, so an address saved any other way is
