@@ -34,14 +34,15 @@ it stands.
 
 ## Two models a session, ultracode on
 
-Owner's decision, 3 Oct 2026, for every session from then on: **Opus 5.5
-plans, Sonnet 5.5 executes**, and ultracode is on by default.
+Owner's decision, 3 Oct 2026, for every session from then on, moved to the
+5.6 models on 25 Dec 2026: **Opus 5.6 plans, Sonnet 5.6 executes**, and
+ultracode is on by default.
 
-- **Opus 5.5 (`claude-opus-5-5`) is the main session.** Talking with the
+- **Opus 5.6 (`claude-opus-5-6`) is the main session.** Talking with the
   owner, brainstorming, reading the code to decide what should change, the
   plan, the design notes under `docs/superpowers/specs/`, and reading what a
   worker hands back before anything is committed.
-- **Sonnet 5.5 (`claude-sonnet-5-5`) does everything that executes.** Writing
+- **Sonnet 5.6 (`claude-sonnet-5-6`) does everything that executes.** Writing
   and editing code, migrations, running the tests, lint and build, and the
   mechanical end of a commit. The main session hands this to a subagent or a
   workflow worker rather than doing it itself, and does not wait to be asked
@@ -59,17 +60,21 @@ split silently does not happen. Measured on 3 Oct in a cloud session, by
 reading the `"model"` field in each subagent's transcript under
 `~/.claude/projects/<project>/<session>/subagents/`: a probe with no model ran
 on `claude-opus-5-5`, and the same probe with `model: "sonnet"` ran on
-`claude-sonnet-5-5`. A planning subagent that should think in Opus says
+`claude-sonnet-5-5`, the models of that day. On 25 Dec `model: "sonnet"` ran
+on `claude-sonnet-5-6`. A planning subagent that should think in Opus says
 `model: "opus"`.
 
-**`.claude/settings.json` holds the defaults**: `model` is Opus 5.5,
-`ultracode: true`, and `CLAUDE_CODE_SUBAGENT_MODEL` is Sonnet 5.5. That last
+**`.claude/settings.json` holds the defaults**: `model` is Opus 5.6,
+`ultracode: true`, and `CLAUDE_CODE_SUBAGENT_MODEL` is Sonnet 5.6. That last
 one did NOT reach the cloud session. The variable was unset there, and the
 probe above ran on Opus. It may work in the local CLI, but nobody has checked,
 so the named model above is the rule and the variable is only a backstop. The
 file pins IDs, not the `opus`/`sonnet` aliases, because an alias follows
-whatever is newest. The Agent tool takes only the alias, and on 3 Oct
-`sonnet` meant 5.5. Check that again when a new Sonnet ships.
+whatever is newest. The Agent tool takes only the alias: `sonnet` meant 5.5
+on 3 Oct and 5.6 on 25 Dec, so the workers had moved on while this file still
+said 5.5. When a new model ships, check again and update this section and the
+settings file together. The model a session is started with beats the file's:
+on 25 Dec one ran on Opus 5.6 while the file still pinned 5.5.
 
 - **Ultracode needs Workflows enabled and a model that supports it**, and
   where either is missing it stays off without complaint. `enableWorkflows`
