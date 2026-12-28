@@ -318,16 +318,6 @@ export default function ChildProgressReport() {
       tabStrip.current?.querySelector('[aria-current]')?.focus({ preventScroll: true });
     });
   };
-  // On a narrow screen the strip scrolls sideways; the open tab stays in sight.
-  useEffect(() => {
-    const strip = tabStrip.current;
-    const on = strip?.querySelector('[aria-current]');
-    if (!on) return;
-    const s = strip.getBoundingClientRect();
-    const r = on.getBoundingClientRect();
-    if (r.left < s.left) strip.scrollLeft += r.left - s.left - 14;
-    else if (r.right > s.right) strip.scrollLeft += r.right - s.right + 14;
-  }, [tab, dataIsThisChild]);
 
   const bar = (onGo, settled) => (
     <div className="racco-no-print racco-cp-bar">
