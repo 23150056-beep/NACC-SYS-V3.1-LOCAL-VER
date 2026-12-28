@@ -22,7 +22,7 @@ from children import assignment, caseload, custodian, duplicates, termination, t
 from children.lifecycle import CHILD_LIFECYCLE, LOST_RACE
 from children.models import AssignmentRequest, Child, TerminationRecord
 from children.serializers import (ChildSerializer, check_preferred_duration,
-                                  check_preferred_start)
+                                  check_preferred_start, terminations_with_who)
 
 
 # There used to be an _ArchivableViewSet above this, with one subclass and an
@@ -229,7 +229,7 @@ class ChildViewSet(viewsets.ModelViewSet):
         # assignment_requests for the Awaiting / Declined chips on the same
         # rows (ChildSerializer.pending_assignment).
         qs = qs.prefetch_related(
-            visible_pre_assessments(self.request), "terminations", "consents",
+            visible_pre_assessments(self.request), terminations_with_who(), "consents",
             "case_referrals",
             Prefetch("assignment_requests",
                      queryset=AssignmentRequest.objects.select_related(

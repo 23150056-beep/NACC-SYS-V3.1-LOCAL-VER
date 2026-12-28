@@ -186,7 +186,9 @@ html[data-glass='solid'] .home {
 
 .home-sun, .home-glow { transform-box: fill-box; transform-origin: center; }
 .home-sun { animation: home-rise 1.4s var(--home-ease) both; }
-.home-glow { animation: home-breathe 7s ease-in-out 1.4s infinite; }
+/* Two breaths, then still: the glow lies under the glass, so every frame of it
+   redrew the drawing and every blur, for as long as the page was open. */
+.home-glow { animation: home-breathe 7s ease-in-out 1.4s 2; }
 .home-draw { stroke-dasharray: 1.001; animation: home-draw 2s cubic-bezier(0.5, 0.05, 0.2, 1) 0.25s both; }
 .home-words > * { animation: home-up 0.8s var(--home-ease) both; }
 .home-words h1 { animation-delay: 0.35s; }

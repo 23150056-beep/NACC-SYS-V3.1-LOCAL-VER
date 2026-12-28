@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import api, { WRITE_EVENT } from '../api/client';
+import api, { FRESH_MS, WRITE_EVENT, writeStamp } from '../api/client';
 import { getAccess } from '../api/session';
 import { agencyToday } from '../utils/time';
 import { isIdle, onWake } from '../utils/idle';
@@ -26,7 +26,8 @@ const CensusContext = createContext(null);
 
 // Each answer is tagged with whose it is, so another person never reads it.
 const BLANK = { owner: null, stats: EMPTY, loaded: false, failed: false, day: '', at: null };
-const NO_COUNT = { owner: null, count: 0, loaded: false, failed: false, day: '' };
+const NONE = [];
+const NO_COUNT = { owner: null, count: 0, list: NONE, loaded: false, failed: false, day: '' };
 
 // Somebody is in the middle of something: a timed refresh waits.
 const busyWithDialog = () => confirmIsOpen() || !!document.querySelector('[aria-modal="true"]');
@@ -71,33 +72,49 @@ export function CensusProvider({ children }) {
 
   useEffect(() => { refresh(); }, [refresh]);
 
-  // A badge count: a failed refresh keeps the number it had.
-  const countFrom = useCallback((kind, set, request) => {
-    const mine = ++seq.current[kind];
-    return request
-      .then((count) => {
-        if (mine === seq.current[kind]) set({ owner: userId, count, loaded: true, failed: false, day: localDay() });
-      })
-      .catch(() => {
-        if (mine !== seq.current[kind]) return;
-        set((c) => (c.owner === userId
-          ? { ...c, failed: true }
-          : { owner: userId, count: 0, loaded: false, failed: true, day: '' }));
-      });
-  }, [userId]);
+  // The last read of the pending requests: out, or how old.
+  const asked = useRef({ owner: null, at: 0, stamp: -1, promise: null });
 
   /* Children a psychologist has been asked to take and has not answered
-   * (children/assignment.py). The badge
-   * on Records has to be right on every other screen, or the question sits
-   * until somebody happens to open the page it is on. */
+   * (children/assignment.py). The badge on Records has to be right on every
+   * other screen, or the question sits until somebody happens to open the page
+   * it is on. The "Waiting for your answer" panel reads this same list, so the
+   * two are one request. */
   const refreshPendingAssignments = useCallback(() => {
     if (!isPsych || userId == null) return Promise.resolve();
-    return countFrom('assignments', setAssignments,
-      api.get('/assignment-requests/', { params: { status: 'pending' } })
-        .then((r) => (r.data || []).length));
-  }, [isPsych, userId, countFrom]);
+    const mine = ++seq.current.assignments;
+    const read = { owner: userId, at: Date.now(), stamp: writeStamp(), promise: null };
+    read.promise = api.get('/assignment-requests/', { params: { status: 'pending' } })
+      .then((r) => {
+        if (mine !== seq.current.assignments) return;
+        const list = r.data || [];
+        setAssignments({ owner: userId, count: list.length, list, loaded: true, failed: false, day: localDay() });
+      })
+      // A failed refresh keeps the number it had.
+      .catch(() => {
+        if (mine !== seq.current.assignments) return;
+        read.at = 0;
+        setAssignments((c) => (c.owner === userId
+          ? { ...c, failed: true }
+          : { ...NO_COUNT, owner: userId, failed: true }));
+      })
+      .finally(() => { read.promise = null; });
+    asked.current = read;
+    return read.promise;
+  }, [isPsych, userId]);
 
-  useEffect(() => { refreshPendingAssignments(); }, [refreshPendingAssignments]);
+  // As a screen opens: joins a read already out, and asks nothing when the
+  // answer is fresh and this tab has changed nothing since.
+  const revalidatePendingAssignments = useCallback(() => {
+    const { owner, at, stamp, promise } = asked.current;
+    if (owner === userId && stamp === writeStamp()) {
+      if (promise) return promise;
+      if (Date.now() - at < FRESH_MS) return Promise.resolve();
+    }
+    return refreshPendingAssignments();
+  }, [userId, refreshPendingAssignments]);
+
+  useEffect(() => { revalidatePendingAssignments(); }, [revalidatePendingAssignments]);
 
   const refreshAll = useCallback((options) => Promise.all(
     [refresh(options), refreshPendingAssignments()],
@@ -143,11 +160,12 @@ export function CensusProvider({ children }) {
       stats: mine.stats, range, setRange,
       loading: !mine.loaded && !mine.failed, loaded: mine.loaded, failed: mine.failed,
       day: mine.day, updatedAt: mine.at, refresh, refreshAll, refreshIfStale,
+      pendingRequests: asg.list, revalidatePendingAssignments,
       pendingAssignments: asg.count, assignmentsDay: asg.day, assignmentsLoaded: asg.loaded,
       assignmentsFailed: asg.failed, refreshPendingAssignments,
     };
   }, [census, assignments, userId, range, refresh, refreshAll, refreshIfStale,
-    refreshPendingAssignments]);
+    refreshPendingAssignments, revalidatePendingAssignments]);
   return <CensusContext.Provider value={value}>{children}</CensusContext.Provider>;
 }
 
@@ -156,6 +174,7 @@ export function useCensus() {
     stats: EMPTY, range: 'monthly', setRange: () => {}, loading: false, loaded: false, failed: false,
     day: '', updatedAt: null, assignmentsDay: '',
     refresh: () => {}, refreshAll: () => {}, refreshIfStale: () => {},
+    pendingRequests: NONE, revalidatePendingAssignments: () => {},
     pendingAssignments: 0, assignmentsLoaded: false, assignmentsFailed: false,
     refreshPendingAssignments: () => {},
   };

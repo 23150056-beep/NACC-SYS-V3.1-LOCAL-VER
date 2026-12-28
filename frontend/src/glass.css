@@ -5,8 +5,11 @@
  *   .racco-glass      an outer panel: blur and highlight. Never nested.
  *   .racco-solid      anything that floats over content: opaque values again
  *
- * A blurred element is the containing block for position: fixed children and a
- * stacking context, so a hand-built overlay must be portalled to <body>. */
+ * The blur is not done live: each panel shows its own part of a picture of the
+ * drawing, blurred and tinted beforehand (scripts/make-frost.mjs). iOS ignores
+ * background-attachment: fixed, so it keeps backdrop-filter. A blurred element
+ * is the containing block for position: fixed children and a stacking context,
+ * so a hand-built overlay must still be portalled to <body>. */
 :root {
   /* The header's distance from the window edge. */
   --head-gap: 8px;
@@ -234,4 +237,55 @@
 @media screen {
   .racco-shell .racco-cp-facts { background: var(--surface); }
   .racco-shell .racco-cp-fact { background: none; box-shadow: 0 0 0 1px var(--divider); }
+}
+
+/* ---- The frosted picture in place of a live blur ----
+ * A live blur was redone for every panel on every scrolled frame. A fixed
+ * background lines up with the fixed wallpaper, so the look is the same; it is
+ * repainted on scroll, so it must stay one layer (tint baked in). Last in the
+ * file, to beat the background shorthands above. */
+@supports not (-webkit-touch-callout: none) {
+  @media screen and (forced-colors: none) {
+    html { --frost: url('./assets/frost-wide-day-regular.webp'); }
+    html[data-glass='clear'] { --frost: url('./assets/frost-wide-day-clear.webp'); }
+    html[data-theme='dark'] { --frost: url('./assets/frost-wide-night-regular.webp'); }
+    html[data-theme='dark'][data-glass='clear'] { --frost: url('./assets/frost-wide-night-clear.webp'); }
+
+    html:not([data-glass='solid']) .racco-shell :is(.racco-glass, .racco-panel, .racco-cp-facts, .racco-header) {
+      -webkit-backdrop-filter: none;
+      backdrop-filter: none;
+      background-image: var(--frost) !important;
+      background-attachment: fixed !important;
+      background-position: center !important;
+      background-size: cover !important;
+      background-repeat: no-repeat !important;
+    }
+    /* Inside a panel already: its own tint over the parent's, as before. */
+    html:not([data-glass='solid']) .racco-shell .racco-glass :is(.racco-glass, .racco-panel, .racco-cp-facts) {
+      background-image: none !important;
+    }
+    html:not([data-glass='solid']) .racco-header::before { content: none; }
+    /* A blur also held a panel's position: absolute children. Zero weight, so a
+       panel that is sticky or placed keeps its own. */
+    :where(html:not([data-glass='solid']) .racco-shell) :where(.racco-glass, .racco-panel, .racco-cp-facts) {
+      position: relative;
+    }
+
+    /* The soft inner glow, in three hard steps: a blurred inset shadow costs
+       more to repaint than everything else on the panel. */
+    html:not([data-theme='dark']):not([data-glass='solid']) .racco-shell {
+      --shadow-card: inset 0 1.5px 1px rgba(255, 255, 255, 0.95), inset 0 0 0 3px rgba(255, 255, 255, 0.14),
+        inset 0 0 0 7px rgba(255, 255, 255, 0.09), inset 0 0 0 12px rgba(255, 255, 255, 0.05),
+        0 1px 2px rgba(20, 34, 94, 0.08), 0 14px 32px -14px rgba(20, 34, 94, 0.3);
+    }
+  }
+}
+
+@supports not (-webkit-touch-callout: none) {
+  @media screen and (forced-colors: none) and (max-width: 640px) {
+    html { --frost: url('./assets/frost-phone-day-regular.webp'); }
+    html[data-glass='clear'] { --frost: url('./assets/frost-phone-day-clear.webp'); }
+    html[data-theme='dark'] { --frost: url('./assets/frost-phone-night-regular.webp'); }
+    html[data-theme='dark'][data-glass='clear'] { --frost: url('./assets/frost-phone-night-clear.webp'); }
+  }
 }

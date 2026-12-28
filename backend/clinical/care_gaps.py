@@ -68,11 +68,13 @@ def _booking_state(ids, now):
     still to come) — what the two booking rules read."""
     last_completed_appt = {}
     has_upcoming = set()
-    for a in Appointment.objects.filter(child_id__in=ids).order_by("start"):
-        if a.status == Appointment.COMPLETED:
-            last_completed_appt[a.child_id] = a.start
-        if a.status == Appointment.SCHEDULED and a.start >= now:
-            has_upcoming.add(a.child_id)
+    for child_id, status, start in (Appointment.objects.filter(child_id__in=ids)
+                                    .order_by("start")
+                                    .values_list("child_id", "status", "start")):
+        if status == Appointment.COMPLETED:
+            last_completed_appt[child_id] = start
+        if status == Appointment.SCHEDULED and start >= now:
+            has_upcoming.add(child_id)
     return last_completed_appt, has_upcoming
 
 

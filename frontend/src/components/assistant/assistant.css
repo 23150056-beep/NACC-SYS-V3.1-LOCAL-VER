@@ -84,25 +84,22 @@
   line-height: 1.5;
   color: var(--text-body);
 }
-/* A ground of its own, nearly opaque: the page behind may only tint it. */
+/* A ground of its own, nearly opaque: it lies over the page, and a blur of
+   the page under it was redone on every scrolled frame. */
 .racco-shell .racco-assistant-panel {
   background:
     radial-gradient(120% 40% at 0% 0%, rgba(58, 78, 214, 0.12), transparent 70%),
     radial-gradient(90% 30% at 100% 100%, rgba(238, 106, 112, 0.1), transparent 70%),
-    rgba(248, 250, 255, 0.95);
-  -webkit-backdrop-filter: blur(24px) saturate(1.6);
-  backdrop-filter: blur(24px) saturate(1.6);
+    rgba(248, 250, 255, 0.99);
 }
 html[data-glass='clear'] .racco-shell .racco-assistant-panel {
   background:
     radial-gradient(120% 40% at 0% 0%, rgba(58, 78, 214, 0.12), transparent 70%),
     radial-gradient(90% 30% at 100% 100%, rgba(238, 106, 112, 0.1), transparent 70%),
-    rgba(248, 250, 255, 0.9);
+    rgba(248, 250, 255, 0.975);
 }
 html[data-glass='solid'] .racco-shell .racco-assistant-panel {
   background: #f8faff;
-  -webkit-backdrop-filter: none;
-  backdrop-filter: none;
 }
 /* With the header's button there is no launcher to stay above. */
 .racco-assistant-panel.is-tall {
@@ -149,8 +146,6 @@ html .racco-shell .racco-assistant-panel.is-full {
     radial-gradient(120% 40% at 0% 0%, rgba(58, 78, 214, 0.12), transparent 70%),
     radial-gradient(90% 30% at 100% 100%, rgba(238, 106, 112, 0.1), transparent 70%),
     #f8faff;
-  -webkit-backdrop-filter: none;
-  backdrop-filter: none;
 }
 .is-full .as-head { padding-inline: 20px; }
 .is-full :is(.as-scroll, .as-suggest, .as-form, .as-lock, .as-left) { padding-inline: var(--as-side); }

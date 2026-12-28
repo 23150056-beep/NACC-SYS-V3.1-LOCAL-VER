@@ -1,5 +1,6 @@
 from datetime import timedelta
 
+from django.db.models import Prefetch
 from rest_framework import serializers
 from django.contrib.auth import get_user_model
 from django.utils import timezone
@@ -13,7 +14,7 @@ from accounts.phone import as_typed as phone_as_typed
 from children import assignment, custodian, duplicates, intake
 from config.lifecycle import EditKeepsStatus
 from children.lifecycle import CHILD_LIFECYCLE, DOORS as STATUS_DOORS
-from children.models import AssignmentRequest, Child
+from children.models import AssignmentRequest, Child, TerminationRecord
 
 User = get_user_model()
 
@@ -39,6 +40,13 @@ def check_preferred_duration(value):
         raise serializers.ValidationError(
             "The session length has to be between 15 and 480 minutes.")
     return value
+
+
+def terminations_with_who():
+    """The closures with who closed them, in one query for any number of
+    children (get_termination and get_terminations name that person)."""
+    return Prefetch("terminations",
+                    queryset=TerminationRecord.objects.select_related("terminated_by"))
 
 
 class ChildSerializer(EditKeepsStatus, serializers.ModelSerializer):
@@ -327,7 +335,7 @@ class ChildSerializer(EditKeepsStatus, serializers.ModelSerializer):
     def get_termination(self, obj):
         if obj.status != Child.INACTIVE:
             return None
-        t = obj.terminations.first()  # newest first (Meta.ordering)
+        t = next(iter(obj.terminations.all()), None)  # newest first (Meta.ordering)
         if not t:
             return None
         by = t.terminated_by

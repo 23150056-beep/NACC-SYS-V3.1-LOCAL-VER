@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import api from '../api/client';
+import api, { FRESH_MS, writeStamp } from '../api/client';
 import { getAccess } from '../api/session';
 import { useAuth } from './AuthContext';
 
@@ -9,8 +9,9 @@ import { useAuth } from './AuthContext';
  * Profile and the header search each asked the server for the whole list on
  * every visit, so each switch of screen began with an empty table. This keeps
  * the last answer and hands it over at once; each screen still asks again as
- * it opens (stale-while-revalidate), so what shows is never older than the
- * time it takes one request to answer.
+ * it opens (stale-while-revalidate). An answer under FRESH_MS old, with no
+ * change sent by this tab since, is not asked for again: moving between screens
+ * fetched the same 100 kB list over and over.
  *
  * Memory only. Office computers are shared and the list holds names, so
  * nothing is written to localStorage or sessionStorage.
@@ -39,6 +40,8 @@ export function ChildrenProvider({ children: tree }) {
   const prevUid = useRef(uid);
   const seq = useRef(0);
   const inflight = useRef(null);
+  // When the held list was asked for, and whether anything has been sent since.
+  const got = useRef({ at: 0, stamp: -1 });
   uidRef.current = uid;
   if (prevUid.current !== uid) {
     // A different account (or none): an answer still on its way was asked for
@@ -46,6 +49,7 @@ export function ChildrenProvider({ children: tree }) {
     prevUid.current = uid;
     seq.current += 1;
     inflight.current = null;
+    got.current = { at: 0, stamp: -1 };
   }
 
   // Drop the previous account's list from memory as soon as the account
@@ -59,10 +63,12 @@ export function ChildrenProvider({ children: tree }) {
   const fetchNow = useCallback(() => {
     const mine = ++seq.current;
     const forUid = uidRef.current;
+    const asked = { at: Date.now(), stamp: writeStamp() };
     const p = api.get(URL)
       .then((r) => {
         // Only the newest request writes, and only for the account that asked.
         if (mine === seq.current && uidRef.current === forUid) {
+          got.current = asked;
           setState({ uid: forUid, list: Array.isArray(r.data) ? r.data : [] });
         }
       })
@@ -71,11 +77,15 @@ export function ChildrenProvider({ children: tree }) {
     return p;
   }, []);
 
-  // Asked as a screen opens: joins a request already out. Rejects on failure
-  // (the cached list is kept) so the screen can say so as it always did.
+  // Asked as a screen opens: joins a request already out, or does nothing when
+  // the list is fresh. Rejects on failure (the cached list is kept) so the
+  // screen can say so as it always did.
   const revalidate = useCallback(() => {
     if (!uidRef.current || !getAccess()) return Promise.resolve();
-    return inflight.current || fetchNow();
+    if (inflight.current) return inflight.current;
+    const { at, stamp } = got.current;
+    if (stamp === writeStamp() && Date.now() - at < FRESH_MS) return Promise.resolve();
+    return fetchNow();
   }, [fetchNow]);
 
   // Asked after a write that changes the list: never joins a request that was

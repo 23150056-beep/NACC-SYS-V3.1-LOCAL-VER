@@ -4,7 +4,7 @@ import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
 import { useChildren } from '../../context/ChildrenContext';
 import { loadAll } from '../../utils/load';
-import { agencyNowWall } from '../../utils/time';
+import { agencyDay, agencyNowWall } from '../../utils/time';
 import { isoOf, todayIso } from './scheduleHelpers';
 
 /* Everything the Calendar page reads from the server, and the one `load` that
@@ -51,9 +51,16 @@ export default function useScheduleData() {
     const mine = ++seq.current;
     const keep = (set) => (r) => { if (mine === seq.current) set(r.data); };
     const silent = { error: () => {} };
+    // Today is usually inside the months on screen, so it is taken from that
+    // answer; only a calendar paged away asks for it on its own.
+    const today = todayIso();
+    const covered = range.from <= today && today <= range.to;
     return loadAll(quiet ? silent : toast, [
-      () => api.get(`/appointments/?from=${range.from}&to=${range.to}`).then(keep(setAppointments)),
-      () => { const t = todayIso(); return api.get(`/appointments/?from=${t}&to=${t}`).then(keep(setTodayAppointments)); },
+      () => api.get(`/appointments/?from=${range.from}&to=${range.to}`).then(keep((list) => {
+        setAppointments(list);
+        if (covered) setTodayAppointments(list.filter((a) => agencyDay(a.start) === today));
+      })),
+      !covered && (() => api.get(`/appointments/?from=${today}&to=${today}`).then(keep(setTodayAppointments))),
       () => api.get('/availability/').then(keep(setBlocks)),
       () => api.get('/unavailability/?upcoming=true').then(keep(setLeave)),
       () => revalidateChildren(),

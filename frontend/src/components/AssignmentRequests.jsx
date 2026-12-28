@@ -51,10 +51,11 @@ export default function AssignmentRequests({ onChanged }) {
   const { user } = useAuth();
   const confirm = useConfirm();
   const notice = useNotice();
-  const { refresh: refreshCensus, refreshPendingAssignments, updatedAt } = useCensus();
+  const {
+    refresh: refreshCensus, refreshPendingAssignments, revalidatePendingAssignments,
+    pendingRequests: requests, assignmentsFailed: failed,
+  } = useCensus();
   const { refresh: refreshActivity } = useActivity();
-  const [requests, setRequests] = useState([]);
-  const [failed, setFailed] = useState(false);
   const [busyId, setBusyId] = useState(null);
   const [declining, setDeclining] = useState(null);
   const [scheduling, setScheduling] = useState(null);
@@ -68,16 +69,9 @@ export default function AssignmentRequests({ onChanged }) {
     return true;
   }, []);
 
-  // Only the newest read counts: one sent before an answer still holds that request.
-  const seq = useRef(0);
-  const load = useCallback(() => {
-    const mine = ++seq.current;
-    return api.get('/assignment-requests/', { params: { status: 'pending' } })
-      .then((r) => { if (mine === seq.current) { setRequests(r.data || []); setFailed(false); } })
-      .catch(() => { if (mine === seq.current) setFailed(true); });
-  }, []);
-  // Read again when the figures are, so a new request shows by itself.
-  useEffect(() => { load(); }, [load, updatedAt]);
+  // The context holds the list and reads it again with the figures, so a new
+  // request shows by itself.
+  useEffect(() => { revalidatePendingAssignments(); }, [revalidatePendingAssignments]);
 
   // The acceptance email waits for the scheduling dialog, so closing the tab
   // (or reloading, or following a link out) with it open must not leave the
@@ -96,7 +90,6 @@ export default function AssignmentRequests({ onChanged }) {
   }, [schedulingId, endDialogOnce]);
 
   const settled = () => {
-    load();
     refreshPendingAssignments();
     refreshActivity();
     onChanged?.();

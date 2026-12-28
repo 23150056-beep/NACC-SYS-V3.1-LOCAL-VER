@@ -14,7 +14,7 @@ from django.test.utils import CaptureQueriesContext
 from rest_framework.test import APITestCase
 
 from accounts.models import Role
-from children.models import Child
+from children.models import Child, TerminationRecord
 from clinical.models import (CaseReferral, PreAssessment, ProblemEntry,
                              RemarkNote)
 from scheduling.models import Appointment, AvailabilityBlock
@@ -116,7 +116,7 @@ class ChildReportQueryCountTest(_World):
                                         original_filename="s.pdf")
         many, response = self.count(self.admin, url)
         self.assertEqual(few, many)
-        self.assertLessEqual(many, 18)
+        self.assertLessEqual(many, 16)
         self.assertEqual(len(response.data["problems"]), 9)
         self.assertEqual(len(response.data["case_referrals"]), 9)
         self.assertEqual(len(response.data["pre_assessments"]), 10)
@@ -153,7 +153,26 @@ class AvailabilityQueryCountTest(_World):
 class ChildListQueryCountTest(_World):
     """GET /api/children/: the most-fetched endpoint. One query for the rows
     and one per prefetched relation, however many children there are."""
-    CEILING = {"admin": 10, "staff": 10, "psychologist": 10}
+    CEILING = {"admin": 8, "staff": 8, "psychologist": 8}
+
+    def test_closed_cases_do_not_read_who_closed_each(self):
+        self.add_children(2)
+
+        def close_all():
+            for child in Child.objects.filter(terminations__isnull=True):
+                TerminationRecord.objects.create(
+                    child=child, terminated_by=self.make_psychologist(f"t{child.pk}"),
+                    reason_category="Other")
+
+        close_all()
+        url = "/api/children/?include_archived=true"
+        few, _ = self.count(self.admin, url)
+        self.add_children(5)
+        close_all()
+        many, response = self.count(self.admin, url)
+        self.assertEqual(few, many)
+        self.assertLessEqual(many, 8)
+        self.assertTrue(all(row["terminations"] for row in response.data))
 
     def test_the_list_costs_the_same_for_three_children_and_nine(self):
         self.add_children(3)
@@ -168,6 +187,20 @@ class ChildListQueryCountTest(_World):
             self.assertLessEqual(many, self.CEILING[role], role)
         _, response = self.count(self.admin, url)
         self.assertEqual(len(response.data), 9)
+
+
+class AppointmentListQueryCountTest(_World):
+    """The list loads only the columns it serializes (LIST_COLUMNS); a column
+    left out would be fetched one row at a time."""
+
+    def test_the_list_is_one_query(self):
+        self.add_children(3)
+        url = "/api/appointments/"
+        for user in (self.admin, self.staff,
+                     Child.objects.first().assigned_psychologist):
+            many, response = self.count(user, url)
+            self.assertEqual(many, 1)
+            self.assertTrue(response.data)
 
 
 class SignedInRequestQueryCountTest(_World):

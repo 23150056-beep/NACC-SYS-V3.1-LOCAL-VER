@@ -500,6 +500,19 @@ class UnavailabilityViewSet(viewsets.ModelViewSet):
         instance.delete()
 
 
+def _name_columns(relation):
+    return [f"{relation}__{f}" for f in ("first_name", "middle_initial", "last_name", "username")]
+
+
+# What a list row reads. A field added to the serializer must be added here, or
+# it costs a query per row (AppointmentListQueryCountTest pins that).
+LIST_COLUMNS = [f.name for f in Appointment._meta.concrete_fields] + [
+    "child__fullname", "child__social_worker",
+    *_name_columns("child__social_worker"), *_name_columns("psychologist"),
+    *_name_columns("booked_by"),
+]
+
+
 class AppointmentViewSet(viewsets.ModelViewSet):
     """Calendar appointments. Staff/admin book against a psychologist's
     availability; a psychologist may book freely on their own schedule.
@@ -546,6 +559,10 @@ class AppointmentViewSet(viewsets.ModelViewSet):
     def get_queryset(self):
         qs = Appointment.objects.select_related(
             "child", "child__social_worker", "psychologist", "booked_by")
+        if self.action == "list":
+            # The calendar asks for hundreds of rows: read only the columns
+            # AppointmentSerializer and visibility.who print.
+            qs = qs.only(*LIST_COLUMNS)
         role = _role(self.request)
         if role == Role.PSYCHOLOGIST:
             qs = qs.filter(psychologist=self.request.user)

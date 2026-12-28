@@ -15,23 +15,56 @@ import AppHeader from './components/AppHeader';
 import RightRail from './components/RightRail';
 import AssistantPanel from './components/AssistantPanel';
 import Login from './pages/Login';
+import { getAccess } from './api/session';
+
+// Each page's import, by the path that opens it.
+const loadDashboard = () => import('./pages/Dashboard');
+const loadChildren = () => import('./pages/Children');
+const loadSchedule = () => import('./pages/Schedule');
+const loadReport = () => import('./pages/Report');
+const loadChildReport = () => import('./pages/ChildProgressReport');
+const loadMonitoring = () => import('./pages/Monitoring');
+const loadAgencySummary = () => import('./pages/AgencySummary');
+const loadSettings = () => import('./pages/Settings');
+const loadUsers = () => import('./pages/Users');
+const loadMyProfile = () => import('./pages/MyProfile');
+const loadInstruments = () => import('./pages/Instruments');
+const loadPreAssessment = () => import('./pages/PreAssessment');
+const loadAuditTrail = () => import('./pages/AuditTrail');
+const CHUNK_AT = {
+  '/': loadDashboard, '/children': loadChildren, '/schedule': loadSchedule,
+  '/reports': loadReport, '/reports/summary': loadAgencySummary, '/monitoring': loadMonitoring,
+  '/settings': loadSettings, '/users': loadUsers, '/profile': loadMyProfile,
+  '/instruments': loadInstruments, '/pre-assessment': loadPreAssessment, '/activity': loadAuditTrail,
+};
+// A signed-in tab's page is fetched while the server says who it is, not after,
+// and the busiest screens once it has settled. Nothing is shown any sooner than
+// before; a failure here is the route's to report.
+if (getAccess()) {
+  const path = window.location.pathname.replace(/(.)\/$/, '$1');
+  (path.startsWith('/report/child/') ? loadChildReport : CHUNK_AT[path])?.().catch(() => {});
+  if (!navigator.connection?.saveData) {
+    setTimeout(() => [loadDashboard, loadChildren, loadSchedule]
+      .forEach((load) => load().catch(() => {})), 4000);
+  }
+}
 
 // Each screen is its own chunk, fetched when its route is first visited.
 const Home = lazy(() => import('./pages/home/Home'));
-const Dashboard = lazy(() => import('./pages/Dashboard'));
-const Children = lazy(() => import('./pages/Children'));
-const Report = lazy(() => import('./pages/Report'));
-const ChildProgressReport = lazy(() => import('./pages/ChildProgressReport'));
-const Monitoring = lazy(() => import('./pages/Monitoring'));
-const AgencySummary = lazy(() => import('./pages/AgencySummary'));
-const Settings = lazy(() => import('./pages/Settings'));
-const Users = lazy(() => import('./pages/Users'));
-const MyProfile = lazy(() => import('./pages/MyProfile'));
-const Instruments = lazy(() => import('./pages/Instruments'));
-const PreAssessment = lazy(() => import('./pages/PreAssessment'));
-const Schedule = lazy(() => import('./pages/Schedule'));
+const Dashboard = lazy(loadDashboard);
+const Children = lazy(loadChildren);
+const Report = lazy(loadReport);
+const ChildProgressReport = lazy(loadChildReport);
+const Monitoring = lazy(loadMonitoring);
+const AgencySummary = lazy(loadAgencySummary);
+const Settings = lazy(loadSettings);
+const Users = lazy(loadUsers);
+const MyProfile = lazy(loadMyProfile);
+const Instruments = lazy(loadInstruments);
+const PreAssessment = lazy(loadPreAssessment);
+const Schedule = lazy(loadSchedule);
 const Survey = lazy(() => import('./pages/Survey'));
-const AuditTrail = lazy(() => import('./pages/AuditTrail'));
+const AuditTrail = lazy(loadAuditTrail);
 
 function RouteLoading() {
   return (

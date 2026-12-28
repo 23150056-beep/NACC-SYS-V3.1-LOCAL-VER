@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useState } from 'react';
-import api from '../api/client';
+import { getShared } from '../api/client';
 import { getAccess } from '../api/session';
 import { useAuth } from './AuthContext';
 
@@ -54,7 +54,7 @@ export function ActivityProvider({ children }) {
   const refresh = useCallback(() => {
     if (!getAccess()) return;
     setLoading(true);
-    api.get('/activity/')
+    getShared('/activity/')
       .then((r) => setEvents(r.data))
       // Silent on purpose. This refreshes after every mutation on every
       // screen, so reporting it would stack a second message on top of the

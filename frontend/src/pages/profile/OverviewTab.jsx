@@ -4,7 +4,7 @@ import { useAuth } from '../../context/AuthContext';
 import { Card, Icon, Skeleton, EmptyState, hoverLift } from '../../ui';
 import { eventText, eventDestination } from '../../utils/activity';
 import { exactDate, timeAgo } from '../../utils/time';
-import api from '../../api/client';
+import api, { getShared } from '../../api/client';
 import { useChildren } from '../../context/ChildrenContext';
 import { StatTile } from './shared';
 import IntroCard from './IntroCard';
@@ -31,7 +31,7 @@ export default function OverviewTab() {
     // still get their activity, and vice versa.
     revalidateChildren().catch(() => setChildrenFailed(true));
     api.get('/appointments/').then((r) => setAppointments(r.data)).catch(() => setAppointments([]));
-    api.get('/activity/').then((r) => setActivity(r.data)).catch(() => setActivity([]));
+    getShared('/activity/').then((r) => setActivity(r.data)).catch(() => setActivity([]));
   }, [revalidateChildren]);
 
   const stats = useMemo(() => {

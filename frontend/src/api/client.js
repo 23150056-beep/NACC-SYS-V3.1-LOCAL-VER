@@ -26,7 +26,32 @@ export function wakeServer() {
   } catch { /* never in the way of signing in */ }
 }
 
+// Moves when this tab sends a change and again when the answer lands, so a read
+// started before either is never taken for fresh. The presence heartbeat and the
+// brief prefetch change nothing anybody lists.
+let writes = 0;
+export const writeStamp = () => writes;
+function countWrite({ method = 'get', url = '' } = {}) {
+  if (/^(post|put|patch|delete)$/i.test(method) && !/\/presence\/|\/prefetch-briefs\//.test(url)) writes += 1;
+}
+
+// How long an answer counts as just fetched when a screen opens.
+export const FRESH_MS = 15000;
+
+// Two parts of a screen asking the same thing at once share one request.
+const joined = new Map();
+export function getShared(url) {
+  const key = `${heldTail()} ${url}`;
+  const out = joined.get(key);
+  if (out && out.stamp === writes) return out.promise;
+  const entry = { stamp: writes };
+  entry.promise = api.get(url).finally(() => { if (joined.get(key) === entry) joined.delete(key); });
+  joined.set(key, entry);
+  return entry.promise;
+}
+
 api.interceptors.request.use((config) => {
+  countWrite(config);
   const token = getAccess();
   if (token) config.headers.Authorization = `Bearer ${token}`;
   // Which session this request was sent with: the end of the refresh token the
@@ -70,11 +95,13 @@ function announceWrite({ method, url = '', data }) {
 
 api.interceptors.response.use(
   (res) => {
+    countWrite(res.config);
     announceWrite(res.config);
     return res;
   },
   async (error) => {
     const original = error.config;
+    countWrite(original);
     if (error.response?.status === 401 && !original.passwordWrite) await passwordWrites;
     const refresh = getRefresh();
     // A 401 raised because the account has a forced password change pending

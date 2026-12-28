@@ -4060,6 +4060,11 @@ What was cut, commit `c016312`:
   for itself. Stale-while-revalidate: a screen shows the copy at once and
   `revalidate()`s as it opens (joining a request already out); a write that
   changes the list calls `refresh()`, which never joins an earlier request.
+  Since 28 Dec 2026 a list under 15 s old (`FRESH_MS`) is not asked for again
+  as a screen opens, unless this tab has sent a write since (`writeStamp()`,
+  `api/client.js`); another person's change can show up to 15 s late there. The
+  psychologist's pending requests follow the same rule, held once in
+  `CensusContext` for both the badge and the panel.
   Memory only, owned by the account that fetched it, dropped when the account
   changes; a reply for a previous account is discarded. `loaded` is false
   until the first answer - an empty list before it is not "no children".
@@ -4071,8 +4076,9 @@ What was cut, commit `c016312`:
   (`ForcePasswordChangeJWTAuthentication.get_user`, a copy of SimpleJWT
   5.3.1's without `CHECK_REVOKE_TOKEN`). `/children/` was already flat at 8-9
   queries. Pinned in `test_endpoint_query_counts.py`. Measured on SQLite only.
-- Left: whether API answers are compressed is unknown (see the sandbox bullet
-  above).
+- API answers are compressed (brotli, checked 28 Dec 2026).
+- **The appointment list reads only `LIST_COLUMNS`** (`scheduling/views.py`): a
+  field added to its serializer goes there too, or it costs a query a row.
 
 ## List order: newest edited first
 
@@ -4206,8 +4212,19 @@ full freedom over layouts and additions. Design and what was left out:
 - **Three strengths**, account menu > Glass: `html[data-glass]`, kept in
   `localStorage` `nacc-glass` per browser (`utils/glass.js`). Regular is the
   default; a computer asking for less transparency or more contrast starts on
-  Solid. Without a graphics card scrolling Records ran at ~52 ms a frame on
-  glass against 17 on Solid: Solid is the answer for a slow PC.
+  Solid.
+- **The blur is not live** (owner, 28 Dec 2026, "the demo site is lagging").
+  `backdrop-filter` was redone for every panel on every scrolled frame: 50-67
+  ms a frame without a graphics card, against 17 on Solid. Each panel now shows
+  its own part of a picture of the drawing, already blurred AND tinted
+  (`assets/frost-*.webp`, `background-attachment: fixed`, the end of
+  `glass.css`): 17 ms, the same look. **After changing the drawing, a night
+  colour, a `--surface` tint or `--glass-filter`, run
+  `frontend/scripts/make-frost.mjs`**, or the panels keep the old one. One
+  layer only: a second for the tint, or a blurred inset shadow, brings the lag
+  back. iOS ignores fixed backgrounds and keeps the live blur. Do not add a
+  `backdrop-filter`, or an endless animation under glass (the homepage's glow
+  took half a core until it was held to two breaths).
 - **Classes**: `.racco-glass` an outer panel (never a row; nested ones do not
   blur again), `.racco-tiles` a tile grid as one panel, `.racco-solid` for
   anything that floats over content or sticks inside the shell,

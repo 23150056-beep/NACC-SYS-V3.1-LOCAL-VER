@@ -13,7 +13,7 @@ from accounts.scoping import (hide_earlier_history, role_of as _role, scope_to_v
                               visible_pre_assessments)
 from accounts.permissions import CanViewResults, KeepsRecords
 from children.models import Child, TerminationRecord
-from children.serializers import ChildSerializer
+from children.serializers import ChildSerializer, terminations_with_who
 from clinical import reports
 from clinical.models import (
     CaseReferral, PreAssessment, ResultEntry, RemarkNote, PsychologicalReport,
@@ -53,7 +53,8 @@ class ChildReportView(generics.GenericAPIView):
                          .prefetch_related("instruments", "step_times"),
                          request, "psychologist")),
                          # Also answers the child's has_case_referral chip.
-                         Prefetch("case_referrals", queryset=CaseReferral.objects.select_related("uploaded_by")))
+                         Prefetch("case_referrals", queryset=CaseReferral.objects.select_related("uploaded_by")),
+                         terminations_with_who())
                      .get(pk=child_id))
         except Child.DoesNotExist:
             return Response({"detail": "Not found."}, status=status.HTTP_404_NOT_FOUND)
@@ -422,8 +423,12 @@ class DashboardView(generics.GenericAPIView):
         rng = request.query_params.get("range", "monthly")
 
         scoped_children = Child.objects.all()
+        # Only the columns reports.summary reads.
         pas = (PreAssessment.objects.filter(status=PreAssessment.COMPLETED)
-               .select_related("child", "psychologist"))
+               .select_related("child", "psychologist")
+               .only("date", "child", "psychologist", "child__case_type",
+                     *(f"psychologist__{f}" for f in
+                       ("first_name", "middle_initial", "last_name", "username"))))
         appts_today = (Appointment.objects
                        .filter(start__date=tz.localdate())
                        .exclude(status=Appointment.CANCELLED)
