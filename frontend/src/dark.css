@@ -308,6 +308,8 @@
     background: rgba(18, 26, 66, 0.7);
   }
   html[data-theme='dark'][data-glass='solid'] .racco-auth-card { background: #161f4a; }
+  /* The sun sits behind the password link on a phone; the usual blue is 4.32:1. */
+  html[data-theme='dark'][data-glass='clear'] .racco-auth-card .racco-signin-link { color: var(--blue-700); }
   /* White: on a tablet the office line ends over the blue ribbon. */
   html[data-theme='dark'] .racco-auth-brand { color: #fff; }
   html[data-theme='dark'] .racco-auth-foot { border-top-color: var(--divider); }
