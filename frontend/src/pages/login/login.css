@@ -70,8 +70,255 @@
   .racco-signin-method-actions { width: 100%; }
 }
 
-/* On a phone the seal sits beside the name, so the form starts higher. */
-@media (max-width: 600px) {
-  .racco-login-brand .racco-login-id { flex-direction: row !important; align-items: center; gap: 14px !important; }
-  .racco-login-brand .racco-auth-seal { width: 52px; height: 52px; }
+/* ------------------------------------------------------------------ *
+ * The page under the sign-in, set-up, new-password and waiting screens.
+ * The drawing comes from glass.css. #root is a fixed, clipped 100vh, so
+ * a window too short for the card scrolls here.
+ * ------------------------------------------------------------------ */
+.racco-auth-wash { height: 100%; overflow-y: auto; overflow-x: hidden; }
+
+.racco-auth-stage,
+.racco-auth-wait-stage {
+  min-height: 100%;
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: clamp(12px, 2.4vh, 22px);
+  padding: clamp(12px, 3vh, 32px) 12px;
+}
+
+/* ---- The name on the sky: one compact row below 1100px ---- */
+.racco-auth-brand {
+  display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center;
+  column-gap: 12px; width: 100%; max-width: 436px; min-width: 0;
+  color: var(--blue-900);
+}
+.racco-auth-seal {
+  width: clamp(46px, 7vh, 56px); height: clamp(46px, 7vh, 56px);
+  border-radius: 50%; object-fit: cover; flex: none;
+  box-shadow: 0 0 0 4px rgba(255, 255, 255, 0.55), 0 10px 22px -8px rgba(20, 34, 94, 0.5);
+}
+.racco-auth-org { font-family: var(--font-display); font-weight: 800; font-size: 19px; line-height: 1.2; }
+.racco-auth-office {
+  font-size: 10.5px; font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase; line-height: 1.45;
+}
+.racco-auth-motto,
+.racco-auth-about { display: none; }
+
+/* ---- The card ---- */
+.racco-auth-card {
+  --auth-btn: 48px;
+  --auth-gap: clamp(12px, 2vh, 20px);
+  --field-h: 48px;
+  --text-muted: #3d4557;
+  --text-faint: #515a6d;
+  --red-500: #980e14;
+  --red-600: #980e14;
+  width: 100%; max-width: 436px; min-width: 0;
+  padding: clamp(20px, 3.6vh, 36px) clamp(18px, 6vw, 34px) clamp(14px, 2.4vh, 24px);
+  background: rgba(255, 255, 255, 0.8);
+  -webkit-backdrop-filter: blur(26px) saturate(1.9);
+  backdrop-filter: blur(26px) saturate(1.9);
+  border: 1px solid rgba(255, 255, 255, 0.85);
+  border-radius: 28px;
+  box-shadow: inset 0 1.5px 1px rgba(255, 255, 255, 0.95), inset 0 0 22px rgba(255, 255, 255, 0.35),
+    0 2px 6px rgba(20, 34, 94, 0.08), 0 30px 60px -24px rgba(20, 34, 94, 0.45);
+  animation: racco-auth-in 420ms var(--ease-out) backwards;
+}
+html[data-glass='clear'] .racco-auth-card {
+  --text-muted: #2f3749;
+  --text-faint: #3d4557;
+  background: rgba(255, 255, 255, 0.68);
+  -webkit-backdrop-filter: blur(8px) saturate(1.5);
+  backdrop-filter: blur(8px) saturate(1.5);
+}
+html[data-glass='solid'] .racco-auth-card {
+  background: #ffffff;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+@media (forced-colors: active) {
+  .racco-auth-card { -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }
+}
+
+.racco-auth-title {
+  font-family: var(--font-display); font-weight: 800; color: var(--text-strong);
+  font-size: clamp(23px, 1.4vh + 15px, 29px); line-height: 1.2; text-align: center;
+}
+.racco-auth-sub { font-size: 13.5px; line-height: 1.5; color: var(--text-muted); margin-top: 6px; text-align: center; text-wrap: balance; }
+.racco-auth-step { margin-top: var(--auth-gap); animation: racco-auth-fade 260ms var(--ease-out) backwards; }
+.racco-auth-foot {
+  margin-top: var(--auth-gap); padding-top: clamp(6px, 1.2vh, 12px);
+  border-top: 1px solid rgba(20, 34, 94, 0.12);
+  font-size: 13.5px; line-height: 1.5; color: var(--text-muted); text-align: center;
+}
+.racco-auth-switch {
+  min-height: 44px; display: flex; flex-wrap: wrap; align-items: center; align-content: center;
+  justify-content: center; column-gap: 4px;
+}
+.racco-auth-switch .racco-signin-link { font-size: 14px; text-decoration: underline; text-underline-offset: 3px; }
+
+@keyframes racco-auth-in { from { opacity: 0; transform: translateY(14px); } }
+@keyframes racco-auth-fade { from { opacity: 0; transform: translateY(6px); } }
+@media (prefers-reduced-motion: reduce) {
+  .racco-auth-card, .racco-auth-step { animation: none; }
+}
+
+/* Fields are white and clearly bounded on the glass. Input sets its border
+   inline, so only the resting colour is taken over, through the token. */
+.racco-auth-card { --border-strong: #b7c0d6; --surface: #ffffff; }
+.racco-auth-card .racco-signin-choices { gap: 10px; }
+.racco-auth-card .racco-signin-choices .racco-btn { padding: 0 8px !important; }
+.racco-auth-card .racco-signin-optional { background: rgba(255, 255, 255, 0.7); border-color: var(--border-strong); border-radius: 14px; }
+.racco-auth-card .racco-btn { border-radius: 14px !important; }
+
+/* ---- Progress: three stops on one line ---- */
+.racco-steps { display: flex; list-style: none; margin: 0; padding: 0; }
+.racco-steps li {
+  position: relative; flex: 1; display: flex; flex-direction: column; align-items: center; gap: 4px;
+  font-size: 12px; font-weight: 700; color: var(--text-muted); text-align: center;
+}
+.racco-steps li + li::before {
+  content: ''; position: absolute; top: 12px; height: 2px; border-radius: 2px;
+  left: calc(-50% + 19px); right: calc(50% + 19px); background: #c3cae0;
+}
+.racco-steps li[aria-current='step'] { color: var(--text-strong); font-weight: 800; }
+.racco-steps li[aria-current='step']::before,
+.racco-steps li.is-past::before { background: var(--blue-600); }
+.racco-steps-dot {
+  display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px;
+  border-radius: 50%; background: #ffffff; border: 2px solid #c3cae0; font-size: 12px; font-weight: 800;
+}
+.racco-steps [aria-current='step'] .racco-steps-dot {
+  background: var(--blue-600); border-color: var(--blue-600); color: #fff; box-shadow: 0 0 0 4px var(--blue-100);
+}
+.racco-steps .is-past .racco-steps-dot { background: #0f6b3b; border-color: #0f6b3b; color: #fff; }
+
+/* ---- The code: one input under six cells ---- */
+.racco-code { position: relative; display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: clamp(5px, 1.6vw, 9px); }
+.racco-code-cell {
+  display: flex; align-items: center; justify-content: center; height: clamp(50px, 8vh, 60px);
+  background: #fff; border: 1.5px solid var(--border-strong); border-radius: 12px;
+  font-family: var(--font-display); font-weight: 800; font-size: 26px; color: var(--text-strong);
+}
+.racco-code-cell.is-filled { border-color: var(--blue-400); }
+.racco-code:focus-within .racco-code-cell.is-active { border-color: var(--blue-600); box-shadow: 0 0 0 3px var(--blue-200); }
+.racco-code.is-picked .racco-code-cell.is-filled { background: var(--blue-100); }
+.racco-code input,
+.racco-code input:focus-visible {
+  position: absolute; inset: 0; z-index: 2; width: 100%; height: 100%;
+  border: none; outline: none; box-shadow: none; background: transparent;
+  color: transparent; caret-color: transparent; font-size: 16px; cursor: text;
+}
+.racco-code input::selection { background: transparent; color: transparent; }
+.racco-code input:-webkit-autofill { -webkit-text-fill-color: transparent; transition: background-color 100000s; }
+@media (forced-colors: active) {
+  .racco-code:focus-within .racco-code-cell.is-active { outline: 2px solid Highlight; }
+}
+
+.racco-auth-gmail {
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px;
+  border: 1px solid var(--border-strong); border-radius: 14px; background: #fff;
+  font-size: 14px; font-weight: 700; color: var(--text-strong);
+}
+.racco-auth-gmail:hover { background: var(--blue-50); }
+
+/* ---- Set-up ---- */
+.racco-auth-group {
+  font-size: 11.5px; font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase; color: var(--blue-700);
+  display: flex; align-items: center; gap: 10px; margin: 4px 0 -2px;
+}
+.racco-auth-group::after { content: ''; flex: 1; height: 1px; background: rgba(20, 34, 94, 0.14); }
+.racco-roles { border: none; padding: 0; margin: 0; min-width: 0; display: flex; flex-direction: column; gap: 10px; }
+.racco-roles legend { font-weight: 700; font-size: var(--text-sm); color: var(--text-strong); padding: 0; margin-bottom: 8px; }
+.racco-role {
+  display: flex; align-items: center; gap: 12px; width: 100%; min-width: 0; padding: 12px 14px; text-align: left; cursor: pointer;
+  background: #fff; border: 1.5px solid var(--border-strong); transition: var(--transition-base);
+}
+.racco-role:hover { border-color: var(--role); }
+.racco-role[aria-pressed='true'] { background: var(--role-soft); border-color: var(--role); box-shadow: inset 0 0 0 1px var(--role); }
+.racco-role-icon {
+  display: inline-flex; align-items: center; justify-content: center; width: 42px; height: 42px; flex: none;
+  border-radius: 12px; background: var(--role-soft); color: var(--role);
+}
+.racco-role[aria-pressed='true'] .racco-role-icon { background: #fff; }
+.racco-role-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.racco-role-title { font-family: var(--font-display); font-weight: 800; font-size: 16px; color: var(--text-strong); }
+.racco-role-blurb { font-size: 12.5px; line-height: 1.45; color: var(--text-muted); }
+.racco-role-tick {
+  display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; flex: none;
+  border-radius: 50%; border: 2px solid var(--border-strong); color: #fff;
+}
+/* Not the role's own colour: a white tick on amber cannot be seen. */
+.racco-role[aria-pressed='true'] .racco-role-tick { border-color: var(--blue-600); background: var(--blue-600); }
+
+@media (max-width: 280px) { .racco-role-icon { display: none; } }
+
+/* Set-up: the gaps between fields, and first name beside last name. */
+.racco-auth-stack { gap: clamp(9px, 1.6vh, 16px); }
+.racco-auth-duo { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+@media (max-width: 430px) { .racco-auth-duo { grid-template-columns: minmax(0, 1fr); } }
+
+/* ---- Waiting for the server ---- */
+.racco-auth-wait {
+  max-width: 420px; display: flex; flex-direction: column; align-items: center; gap: 12px; text-align: center;
+  color: var(--text-muted); animation-name: racco-auth-fade;
+}
+
+/* Under 3 s it only says "Loading": a quick answer never flashes a card. */
+.racco-auth-wait.is-brief { animation-delay: 400ms; }
+
+/* Short windows: padding, type and controls tighten before anything scrolls. */
+@media (max-height: 800px) {
+  .racco-auth-card { --field-h: 42px; --auth-btn: 44px; }
+}
+
+/* A phone: the card takes nearly the whole width. */
+@media (max-width: 420px) {
+  .racco-auth-stage { padding-left: 8px; padding-right: 8px; }
+  .racco-auth-card { border-radius: 24px; padding-left: 16px; padding-right: 16px; }
+  .racco-auth-brand { padding: 0 8px; }
+}
+
+/* Room for the motto under the name on a tall tablet. */
+@media (min-width: 700px) and (max-width: 1099px) and (min-height: 960px) {
+  .racco-auth-motto {
+    display: block; grid-column: 1 / -1; margin-top: 14px; text-align: center;
+    font-family: var(--font-display); font-weight: 700; font-size: 20px; line-height: 1.35; text-wrap: balance;
+  }
+}
+
+/* ---- Wide: no box round the name, and the card sits in the drawing's heart.
+ * The drawing is 1440x900, cover-fitted and centred, with the heart at x=960:
+ * that is max(16.667vw, 26.667vh) right of the middle. Its left ribbon begins
+ * about max(12.5vw, 20vh) left of the middle, so the words stop before that. */
+@media (min-width: 1100px) {
+  .racco-auth-stage {
+    display: grid;
+    grid-template-columns:
+      min(calc(50% + max(16.667vw, 26.667vh) - 218px), calc(100% - 436px - 16px))
+      436px;
+    column-gap: 0; justify-content: start; align-content: center; align-items: center;
+    padding: clamp(10px, 2.4vh, 32px) 0;
+  }
+  /* A window tall, and stuck there, so a long set-up form does not drag the
+     name down the page. */
+  .racco-auth-brand {
+    display: flex; flex-direction: column; justify-content: center; align-items: flex-start;
+    justify-self: start; align-self: start; position: sticky; top: 0;
+    min-height: calc(100vh - 2 * clamp(10px, 2.4vh, 32px));
+    margin-left: clamp(24px, 4vw, 96px);
+    width: min(500px, calc(50vw - max(12.5vw, 20vh) - clamp(24px, 4vw, 96px) - 20px));
+    max-width: none;
+  }
+  .racco-auth-seal { width: 84px; height: 84px; margin-bottom: 18px; flex: none; }
+  .racco-auth-org { font-size: 24px; }
+  .racco-auth-office { font-size: 11px; margin-top: 4px; }
+  .racco-auth-motto {
+    display: block; margin-top: clamp(16px, 3.6vh, 36px);
+    font-family: var(--font-display); font-weight: 800; line-height: 1.18; text-wrap: balance;
+    font-size: clamp(28px, min(2.8vw, 5.4vh), 50px);
+  }
+  .racco-auth-motto::after {
+    content: ''; display: block; flex: none; width: 56px; height: 5px; border-radius: 3px; margin-top: 18px; background: var(--amber-400);
+  }
+  .racco-auth-about { display: block; margin-top: 16px; max-width: 360px; font-size: 15px; font-weight: 600; line-height: 1.6; }
 }

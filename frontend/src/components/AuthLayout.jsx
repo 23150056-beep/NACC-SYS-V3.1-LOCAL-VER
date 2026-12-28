@@ -1,28 +1,11 @@
 import { useEffect } from 'react';
-import { Link } from 'react-router-dom';
+import '../pages/login/login.css';
 
-/* The shell the Login page sits in (/signup now redirects to /login).
- *
- * Kept apart from the form so the frame stays one thing: a different card
- * width, a heavier shadow or the seal a few pixels off reads as a page
- * belonging to a different system, and only the form should change.
- *
- * Sizing is deliberately NOT inline. Everything vertical scales with the
- * viewport height and the card is capped at the window (see .racco-auth-* in
- * index.css), because the request-access form is tall enough to run off the
- * bottom of a 768p laptop at 100% zoom. Hard-coded paddings here would fight
- * that and win.
+/* The page the sign-in, set-up and new-password screens sit on: the drawing,
+ * the agency's name straight on the sky, and one glass card for the form. From
+ * 1100px wide the card sits inside the drawing's heart. Styles are in
+ * pages/login/login.css.
  */
-
-/* One link style for both pages. Two hand-written inline styles drifted by a
- * font weight the first time this was written; this is the fix. */
-export function AuthLink({ to, children }) {
-  return (
-    <Link to={to} style={{ color: 'var(--blue-600)', fontWeight: 700, textDecoration: 'none' }}>
-      {children}
-    </Link>
-  );
-}
 
 export default function AuthLayout({ heading, subheading, children, footer = null, title = null }) {
   // These are the only two screens reached before the app shell mounts, so
@@ -37,60 +20,25 @@ export default function AuthLayout({ heading, subheading, children, footer = nul
   }, [title]);
 
   return (
-    <div className="racco-sky-wash racco-auth-wash">
-      <div className="racco-login-card"
-           style={{ background: 'var(--surface)', borderRadius: 'var(--radius-xl)',
-                    boxShadow: 'var(--shadow-xl)', overflow: 'hidden' }}>
-
-        {/* Brand panel. Flat chrome navy, not a gradient: this is the same
-            surface the signed-in header uses, so signing in reads as walking
-            into the building rather than arriving somewhere else. */}
-        <section className="racco-login-brand" aria-label="About NACC" style={{ background: 'var(--chrome)', color: '#fff' }}>
-          <div className="racco-login-id" style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
-            <img src="/racco-seal.webp" alt="NACC seal" width="72" height="72" className="racco-auth-seal"
-                 style={{ borderRadius: '50%', objectFit: 'cover',
-                          boxShadow: '0 6px 18px rgba(0,0,0,0.28)', flex: 'none' }} />
-            <div style={{ minWidth: 0 }}>
-              <div className="racco-auth-org"
-                   style={{ fontFamily: 'var(--font-display)', fontWeight: 800, lineHeight: 1.2 }}>
-                NACC &ndash; RACCO 1
-              </div>
-              <div style={{ fontFamily: 'var(--font-sans)', fontWeight: 700, fontSize: 11, letterSpacing: '0.1em', textTransform: 'uppercase', color: 'var(--blue-300)', marginTop: 6 }}>
-                Regional Alternative Child Care Office I
-              </div>
-            </div>
-            <p className="racco-login-tagline" style={{ fontSize: 14, lineHeight: 1.6, color: 'var(--blue-200)', maxWidth: 300 }}>
-              Child case management and counseling support for the children in RACCO I&rsquo;s care.
-            </p>
+    <div className="racco-sky-wash racco-auth-wash racco-scroll">
+      <div className="racco-auth-stage">
+        <section className="racco-auth-brand" aria-label="About NACC">
+          <img src="/racco-seal.webp" alt="NACC seal" width="84" height="84" className="racco-auth-seal" />
+          <div className="racco-auth-name">
+            <div className="racco-auth-org">NACC &ndash; RACCO 1</div>
+            <div className="racco-auth-office">Regional Alternative Child Care Office I</div>
           </div>
-          {/* The first thing to go on a short window — it is the one part of
-              the page carrying no information the user needs to act on. */}
-          <div className="racco-login-tagline"
-               style={{ fontWeight: 600, fontSize: 13, lineHeight: 1.5, color: '#fff', borderLeft: '3px solid var(--amber-400)', paddingLeft: 14 }}>
-            Every child in our care is known by name, not by number.
-          </div>
+          <p className="racco-auth-motto">Every child in our care is known by name, not by number.</p>
+          <p className="racco-auth-about">
+            Child case management and counseling support for the children in RACCO I&rsquo;s care.
+          </p>
         </section>
 
-        {/* Form panel. Scrolls inside itself on a window too short for the
-            form, so the submit button is always reachable. */}
-        <main className="racco-auth-panel racco-scroll">
-          <h1 style={{ fontFamily: 'var(--font-display)', fontWeight: 800, color: 'var(--text-strong)' }}>
-            {heading}
-          </h1>
-          {subheading && (
-            <p style={{ fontSize: 13, color: 'var(--text-muted)', marginTop: 4, lineHeight: 1.5 }}>
-              {subheading}
-            </p>
-          )}
+        <main className="racco-auth-card">
+          <h1 className="racco-auth-title">{heading}</h1>
+          {subheading && <p className="racco-auth-sub">{subheading}</p>}
           {children}
-          {footer && (
-            <div style={{ marginTop: 'clamp(10px, 1.8vh, 20px)',
-                          paddingTop: 'clamp(9px, 1.5vh, 16px)',
-                          borderTop: '1px solid var(--border)',
-                          fontSize: 13, color: 'var(--text-muted)', textAlign: 'center' }}>
-              {footer}
-            </div>
-          )}
+          {footer && <div className="racco-auth-foot">{footer}</div>}
         </main>
       </div>
     </div>

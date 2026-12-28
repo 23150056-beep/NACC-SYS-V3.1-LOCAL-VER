@@ -1068,6 +1068,17 @@ screen with no tabs.
   at set-up or from My Profile (`/api/auth/me/password/`, the code-verify
   `password_ticket`); "Forgot password?" is its own flow; the password door matches Gmail spellings and shares the code door's
   lock. See "Getting an account" for the routes and rules.
+- **The sign-in page is one glass card inside the drawing's heart** (owner,
+  28 Dec 2026; `AuthLayout.jsx`, `pages/login/login.css`). From 1100px the
+  card's centre follows the heart (x=960 of the 1440x900 drawing) and the seal,
+  name and motto lie on the sky beside it; under that, a brand row above the
+  card. It replaced the navy and white split box, so notes below about a brand
+  panel are history. "Create an account" (`/signup` lands on `/login?new=1`) is
+  presentational: its own heading and Email / Code / Set up steps, the same
+  `sendCode`, and each side works for either kind of person. The code is ONE
+  input drawn as six cells, never sent by itself (a wrong digit costs one of
+  five guesses); "Open Gmail" shows for Gmail addresses only and carries no
+  address. The password gate and "server is waking" use the same card.
 - **The sign-in card is email first** (owner, 21 Dec 2026, `Login.jsx` view
   `email`, styles `pages/login/login.css`). It shows the Email field and two
   buttons side by side: "Email me a code" (primary, the form's submit, so

@@ -12,8 +12,9 @@ import { Button, FormField, Input, PasswordInput, Alert, Icon } from '../ui';
 import AuthLayout from '../components/AuthLayout';
 import PasswordChangeGate from '../components/PasswordChangeGate';
 import CodeEntry from '../components/auth/CodeEntry';
-import { useCountdown } from '../components/auth/codeHelpers';
+import { authButton, useCountdown } from '../components/auth/codeHelpers';
 import PasswordFields, { passwordLooksValid } from '../components/auth/PasswordFields';
+import StepIndicator from '../components/auth/StepIndicator';
 import AccountSetup from './login/AccountSetup';
 import './login/login.css';
 
@@ -86,6 +87,8 @@ const rememberMethod = (which) => {
   try { localStorage.setItem(METHOD_KEY, which); } catch { /* storage may be blocked */ }
 };
 
+const STEPS = ['Email', 'Code', 'Set up'];
+
 const NO_MATCH = "That email and password don't match. Never made a password? Use Email me a code instead.";
 
 export default function Login() {
@@ -122,6 +125,9 @@ export default function Login() {
   // null: the person has not chosen yet, so the card shows only the email and
   // the two ways on. 'password': the password field is open under it.
   const [method, setMethod] = useState(rememberedMethod);
+  // Which way the card reads: signing in, or a new account (?new=1). Only the
+  // wording differs; both send the same code and either works for anyone.
+  const [isNew, setIsNew] = useState(searchParams.get('new') === '1');
   const emailRef = useRef(null);
   const passwordRef = useRef(null);
   // Set by a click on "Use password" (or a remembered choice with the address
@@ -141,8 +147,10 @@ export default function Login() {
   // render; wait a frame for the region to open.
   useEffect(() => {
     if (method !== 'password' || !focusPassword.current) return undefined;
-    focusPassword.current = false;
-    const id = requestAnimationFrame(() => passwordRef.current?.querySelector('input')?.focus());
+    const id = requestAnimationFrame(() => {
+      focusPassword.current = false;
+      passwordRef.current?.querySelector('input')?.focus();
+    });
     return () => cancelAnimationFrame(id);
   }, [method, view]);
 
@@ -230,7 +238,7 @@ export default function Login() {
     e.preventDefault();
     if (busy) return;
     // Enter in the email field, before a method is chosen, asks for a code.
-    if (method === null) { sendCode(); return; }
+    if (isNew || method === null) { sendCode(); return; }
     if (!email.trim() || !password) {
       setError(!email.trim() ? 'Type your Gmail address above first.' : 'Type your password, or use Email me a code instead.');
       return;
@@ -356,6 +364,7 @@ export default function Login() {
       setNotice('Your new password is saved. Sign in with it.');
       toast.success('Your new password is saved. Sign in with it.');
       setMethod('password');
+      setIsNew(false);
       setView('email');
     } finally {
       setBusy(false);
@@ -379,8 +388,10 @@ export default function Login() {
     );
   }
 
+  const switchMode = (toNew) => { setError(''); setNotice(''); setIsNew(toNew); };
+
   const heading = {
-    email: 'Sign in to NACC SYS',
+    email: isNew ? 'Create your account' : 'Sign in to NACC SYS',
     code: 'Enter your code',
     setup: 'Set up your account',
     resetcode: 'Reset your password',
@@ -388,7 +399,7 @@ export default function Login() {
   }[view];
 
   const subheading = {
-    email: '',
+    email: isNew ? 'Use your Gmail address. You do not need a password.' : '',
     code: '',
     setup: 'Choose your role and add your details. You only do this once.',
     resetpw: 'Save it and you are signed in.',
@@ -397,12 +408,13 @@ export default function Login() {
   const footer = view === 'email'
     ? (
       <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)' }}>
-        {/* Two lines tall at every width: the slow-sign-in note lies over it,
-            so the card does not grow under the pointer at 3 s. */}
-        <div style={{ gridArea: '1 / 1', visibility: busy ? 'hidden' : 'visible', minHeight: 'calc(2 * 1.5em)' }}>
-          {method === null
-            ? <>New here? Choose <strong>Email me a code</strong> to set up your account.</>
-            : <>New here? Use <strong>Email me a code instead</strong> to set up your account.</>}
+        {/* At least two lines tall: the slow-sign-in note lies over it, so the
+            card does not grow under the pointer at 3 s. */}
+        <div className="racco-auth-switch" style={{ gridArea: '1 / 1', visibility: busy ? 'hidden' : 'visible' }}>
+          {isNew ? 'Already have an account?' : 'New to NACC SYS?'}
+          <button type="button" className="racco-signin-link" onClick={() => switchMode(!isNew)}>
+            {isNew ? 'Sign in' : 'Create an account'}
+          </button>
         </div>
         <div role="status" aria-live="polite" style={{ gridArea: '1 / 1', alignSelf: 'start' }}>
           {busy && <SlowSignIn />}
@@ -428,7 +440,8 @@ export default function Login() {
   return (
     <AuthLayout title={heading} heading={heading} subheading={subheading} footer={footer}>
       {view === 'email' && (
-        <div className="racco-signin-stack" style={{ marginTop: 'clamp(12px, 2vh, 22px)' }}>
+        <div key={isNew ? 'new' : 'signin'} className="racco-signin-stack racco-auth-step">
+          {isNew && <StepIndicator steps={STEPS} current={1} />}
           {notice && (
             <div role="status">
               <Alert tone="success" icon={<Icon name="check" size={18} />}>{notice}</Alert>
@@ -443,51 +456,61 @@ export default function Login() {
                        aria-describedby={error ? 'racco-signin-error' : undefined} />
               </FormField>
             </div>
-            {/* The password stays mounted while it is closed so a password
-                manager can still fill it; `inert` keeps it out of the tab
-                order and away from screen readers until it is opened. */}
-            <div className="racco-signin-reveal" data-open={method === 'password' ? 'true' : 'false'}
-                 inert={method === 'password' ? undefined : ''}
-                 aria-hidden={method === 'password' ? undefined : true}>
-              <div className="racco-signin-reveal-inner">
-                {/* Caps Lock is the commonest cause of a password that "stopped
-                    working". The handlers sit on this wrapper: Input spreads its
-                    extra props after its own onBlur, so passing one in would
-                    replace the one that clears the focus ring. */}
-                <div ref={passwordRef}
-                     onKeyUp={(e) => setCapsLock(e.getModifierState?.('CapsLock') || false)}
-                     onBlur={() => setCapsLock(false)}>
-                  <FormField label="Password">
-                    <PasswordInput value={password}
-                                   onChange={(e) => {
-                                     setPassword(e.target.value);
-                                     // A filled field means a password manager chose for them.
-                                     if (e.target.value && method === null) setMethod('password');
-                                   }}
-                                   placeholder="••••••••" autoComplete="current-password"
-                                   aria-describedby={error ? 'racco-signin-error' : undefined} />
-                  </FormField>
-                  {capsLock && (
-                    <div role="status" style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 8, fontSize: 12.5, fontWeight: 600, color: 'var(--warning-700)' }}>
-                      <Icon name="arrow-big-up" size={15} /> Caps Lock is on.
-                    </div>
-                  )}
-                </div>
-                <div className="racco-signin-row">
-                  <button type="button" className="racco-signin-link" aria-disabled={busy || undefined}
-                          onClick={() => sendResetCode()}>Forgot password?</button>
+            {!isNew && (
+              <>
+              {/* The password stays mounted while it is closed so a password
+                  manager can still fill it; `inert` keeps it out of the tab
+                  order and away from screen readers until it is opened. */}
+              <div className="racco-signin-reveal" data-open={method === 'password' ? 'true' : 'false'}
+                   inert={method === 'password' ? undefined : ''}
+                   aria-hidden={method === 'password' ? undefined : true}>
+                <div className="racco-signin-reveal-inner">
+                  {/* Caps Lock is the commonest cause of a password that "stopped
+                      working". The handlers sit on this wrapper: Input spreads its
+                      extra props after its own onBlur, so passing one in would
+                      replace the one that clears the focus ring. */}
+                  <div ref={passwordRef}
+                       onKeyUp={(e) => setCapsLock(e.getModifierState?.('CapsLock') || false)}
+                       onBlur={() => setCapsLock(false)}>
+                    <FormField label="Password">
+                      <PasswordInput value={password}
+                                     onChange={(e) => {
+                                       setPassword(e.target.value);
+                                       // A filled field means a password manager chose for them.
+                                       if (e.target.value && method === null) setMethod('password');
+                                     }}
+                                     placeholder="••••••••" autoComplete="current-password"
+                                     aria-describedby={error ? 'racco-signin-error' : undefined} />
+                    </FormField>
+                    {capsLock && (
+                      <div role="status" style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 8, fontSize: 12.5, fontWeight: 600, color: 'var(--warning-700)' }}>
+                        <Icon name="arrow-big-up" size={15} /> Caps Lock is on.
+                      </div>
+                    )}
+                  </div>
+                  <div className="racco-signin-row">
+                    <button type="button" className="racco-signin-link" aria-disabled={busy || undefined}
+                            onClick={() => sendResetCode()}>Forgot password?</button>
+                  </div>
                 </div>
               </div>
-            </div>
-            {method === null ? (
+              </>
+            )}
+            {isNew ? (
+              <Button type="submit" variant="primary" size="lg" fullWidth
+                      style={authButton}
+                      disabled={busy} iconLeft={<Icon name="mail" size={18} />}>
+                Email me a code
+              </Button>
+            ) : method === null ? (
               <div className="racco-signin-choices">
                 <Button type="submit" variant="primary" size="lg" fullWidth
-                        style={{ height: 'clamp(44px, 5.8vh, 50px)', minHeight: 44 }}
+                        style={authButton}
                         disabled={busy} iconLeft={<Icon name="mail" size={18} />}>
                   Email me a code
                 </Button>
                 <Button type="button" variant="secondary" size="lg" fullWidth disabled={busy}
-                        style={{ height: 'clamp(44px, 5.8vh, 50px)', minHeight: 44 }}
+                        style={authButton}
                         iconLeft={<Icon name="lock" size={18} />}
                         onClick={choosePassword}>
                   Use password
@@ -495,18 +518,18 @@ export default function Login() {
               </div>
             ) : (
               <Button type="submit" variant="primary" size="lg" fullWidth
-                      style={{ height: 'clamp(44px, 5.8vh, 50px)' }}
+                      style={authButton}
                       disabled={busy} iconRight={busy ? null : <Icon name="arrow-right" size={18} />}>
                 {busy ? 'Signing in…' : 'Sign in'}
               </Button>
             )}
           </form>
           {errorBox}
-          {method === 'password' && (
+          {!isNew && method === 'password' && (
             <>
               <div className="racco-signin-divider" aria-hidden="true">or</div>
               <Button type="button" variant="secondary" size="lg" fullWidth disabled={busy}
-                      style={{ minHeight: 44 }}
+                      style={authButton}
                       iconLeft={<Icon name="mail" size={18} />}
                       onClick={() => sendCode()}>
                 Email me a code instead
@@ -517,7 +540,8 @@ export default function Login() {
       )}
 
       {view === 'code' && (
-        <div className="racco-signin-stack" style={{ marginTop: 'clamp(12px, 2vh, 22px)' }}>
+        <div className="racco-signin-stack racco-auth-step">
+          {isNew && <StepIndicator steps={STEPS} current={2} />}
           <CodeEntry
             email={email.trim()} code={code} onCode={setCode} onSubmit={submitCode}
             busy={busy} error={error} wait={wait} resending={resending} note={note}
@@ -530,7 +554,7 @@ export default function Login() {
       )}
 
       {view === 'setup' && (
-        <div className="racco-signin-stack" style={{ marginTop: 'clamp(12px, 2vh, 22px)' }}>
+        <div className="racco-signin-stack racco-auth-step">
           <AccountSetup
             ticket={ticket} email={email.trim()}
             onDone={(data) => { setTicket(null); welcome(signInWithTokens(data), true); }}
@@ -540,7 +564,7 @@ export default function Login() {
       )}
 
       {view === 'resetcode' && (
-        <div className="racco-signin-stack" style={{ marginTop: 'clamp(12px, 2vh, 22px)' }}>
+        <div className="racco-signin-stack racco-auth-step">
           <CodeEntry
             email={email.trim()} code={code} onCode={setCode} onSubmit={submitResetCode}
             busy={busy} error={error} wait={wait} resending={resending} note={note}
@@ -555,15 +579,14 @@ export default function Login() {
       )}
 
       {view === 'resetpw' && (
-        <form onSubmit={saveNewPassword} className="racco-signin-form" noValidate
-              style={{ marginTop: 'clamp(12px, 2vh, 22px)' }}>
+        <form onSubmit={saveNewPassword} className="racco-signin-form racco-auth-step" noValidate>
           {errorBox}
           <PasswordFields password={newPw.password} confirm={newPw.confirm} autoFocus
                           onPassword={(v) => { setNewPw((x) => ({ ...x, password: v })); setNewPwErrors({}); }}
                           onConfirm={(v) => { setNewPw((x) => ({ ...x, confirm: v })); setNewPwErrors({}); }}
                           errors={newPwErrors} disabled={busy} />
           <Button type="submit" variant="primary" size="lg" fullWidth
-                  style={{ height: 'clamp(44px, 5.8vh, 50px)' }}
+                  style={authButton}
                   disabled={busy || !passwordLooksValid(newPw.password, newPw.confirm)}>
             {busy ? 'Saving…' : 'Save password'}
           </Button>

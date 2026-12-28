@@ -1,10 +1,11 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Alert, Button, FormField, Icon, Input, ROLE_META } from '../../ui';
 import StepIndicator from '../../components/auth/StepIndicator';
 import { finishSetup } from '../../api/auth';
 import { firstError } from '../../utils/errors';
 import { useConfirm } from '../../context/ConfirmContext';
 import { CLAIMABLE_AT_SIGNUP } from '../../config/roles';
+import { authButton } from '../../components/auth/codeHelpers';
 import PasswordFields, { passwordLooksValid } from '../../components/auth/PasswordFields';
 import './login.css';
 
@@ -39,6 +40,12 @@ export default function AccountSetup({ ticket, email, onDone, onExpired }) {
     setForm((f) => ({ ...f, [k]: e.target.value }));
     setErrors((x) => ({ ...x, [k]: undefined }));
   };
+  // The form is taller than most windows, so the answer to a press of Finish
+  // can be off screen.
+  const formRef = useRef(null);
+  const showProblem = () => requestAnimationFrame(() => formRef.current
+    ?.querySelector('[role="alert"], [aria-invalid="true"]')?.scrollIntoView({ block: 'center' }));
+  const bad = (k) => (errors[k] ? { invalid: true, 'aria-invalid': 'true' } : {});
   const isPsy = role === 'Psychologist';
 
   const submit = async (e) => {
@@ -46,12 +53,13 @@ export default function AccountSetup({ ticket, email, onDone, onExpired }) {
     if (busy) return;
     setError('');
     const local = {};
-    if (!role) { setError('Choose whether you are a Social Worker or a Psychologist.'); return; }
+    if (!role) { setError('Choose whether you are a Social Worker or a Psychologist.'); showProblem(); return; }
     if (!form.first_name.trim()) local.first_name = 'Enter your first name.';
     if (!form.last_name.trim()) local.last_name = 'Enter your last name.';
-    if (Object.keys(local).length) { setErrors(local); return; }
+    if (Object.keys(local).length) { setErrors(local); showProblem(); return; }
     if (wantsPw && !passwordLooksValid(pw.password, pw.confirm)) {
       setPwErrors({ password: 'Make a password that meets every rule below, or untick the box.' });
+      showProblem();
       return;
     }
     setPwErrors({});
@@ -75,25 +83,26 @@ export default function AccountSetup({ ticket, email, onDone, onExpired }) {
       if (body && typeof body === 'object' && !body.detail) {
         const one = (v) => (Array.isArray(v) ? String(v[0]) : v ? String(v) : undefined);
         const pwFields = { password: one(body.password), confirm: one(body.password_confirm) };
-        if (pwFields.password || pwFields.confirm) { setPwErrors(pwFields); setBusy(false); return; }
+        if (pwFields.password || pwFields.confirm) { setPwErrors(pwFields); showProblem(); return; }
         const fields = {};
         for (const k of Object.keys(form)) {
           const v = body[k];
           if (v) fields[k] = Array.isArray(v) ? String(v[0]) : String(v);
         }
         setErrors(fields);
-        if (Object.keys(fields).length) { setBusy(false); return; }
+        if (Object.keys(fields).length) { showProblem(); return; }
       }
       const message = firstError(body, 'Your account could not be set up. Try again.');
       if (/expired/i.test(message)) { onExpired(message); return; }
       setError(message);
+      showProblem();
     } finally {
       setBusy(false);
     }
   };
 
   return (
-    <form onSubmit={submit} noValidate className="racco-auth-stack"
+    <form ref={formRef} onSubmit={submit} noValidate className="racco-auth-stack"
           style={{ display: 'flex', flexDirection: 'column' }}>
       <StepIndicator steps={['Email', 'Code', 'Set up']} current={3} />
       {error && (
@@ -102,55 +111,43 @@ export default function AccountSetup({ ticket, email, onDone, onExpired }) {
         </div>
       )}
 
-      <fieldset style={{ border: 'none', padding: 0, margin: 0, minWidth: 0 }}>
-        <legend style={{ fontFamily: 'var(--font-sans)', fontWeight: 700, fontSize: 'var(--text-sm)',
-                         color: 'var(--text-strong)', padding: 0, marginBottom: 8 }}>
-          What do you do at RACCO I?
-        </legend>
-        <div className="racco-auth-duo" style={{ gap: 8 }}>
-          {CHOICES.map((c) => {
-            const meta = ROLE_META[c.role];
-            const on = role === c.role;
-            return (
-              <button key={c.role} type="button" aria-pressed={on}
-                      onClick={() => { setRole(c.role); setError(''); }}
-                      style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 6,
-                               padding: '12px', textAlign: 'left', cursor: 'pointer', minWidth: 0,
-                               background: on ? meta.soft : 'var(--surface)',
-                               border: `1px solid ${on ? meta.color : 'var(--border)'}`,
-                               boxShadow: on ? `inset 0 0 0 1px ${meta.color}` : 'none',
-                               borderRadius: 'var(--radius-md)', transition: 'var(--transition-base)' }}>
-                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8,
-                               fontFamily: 'var(--font-display)', fontWeight: 800, fontSize: 14.5,
-                               color: 'var(--text-strong)' }}>
-                  <span style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
-                                 width: 28, height: 28, borderRadius: 'var(--radius-sm)',
-                                 background: meta.soft, color: meta.color }}>
-                    <Icon name={meta.icon} size={15} />
-                  </span>
-                  {c.title}
-                </span>
-                <span style={{ fontSize: 12, lineHeight: 1.45, color: 'var(--text-muted)' }}>{c.blurb}</span>
-              </button>
-            );
-          })}
-        </div>
+      <h2 className="racco-auth-group">Your role</h2>
+      <fieldset className="racco-roles">
+        <legend>What do you do at RACCO I?</legend>
+        {CHOICES.map((c) => {
+          const meta = ROLE_META[c.role];
+          const on = role === c.role;
+          return (
+            <button key={c.role} type="button" aria-pressed={on} className="racco-btn racco-role"
+                    onClick={() => { setRole(c.role); setError(''); }}
+                    style={{ '--role': meta.color, '--role-soft': meta.soft }}>
+              <span className="racco-role-icon"><Icon name={meta.icon} size={20} /></span>
+              <span className="racco-role-text">
+                <span className="racco-role-title">{c.title}</span>
+                <span className="racco-role-blurb">{c.blurb}</span>
+              </span>
+              <span className="racco-role-tick" aria-hidden="true">{on && <Icon name="check" size={15} />}</span>
+            </button>
+          );
+        })}
       </fieldset>
 
+      <h2 className="racco-auth-group">Your name</h2>
       <div className="racco-auth-duo" style={{ gap: 12 }}>
         <FormField label="First name" required error={errors.first_name} style={{ minWidth: 0 }}>
-          <Input value={form.first_name} onChange={set('first_name')} autoComplete="given-name" />
+          <Input value={form.first_name} onChange={set('first_name')} {...bad('first_name')} autoComplete="given-name" />
         </FormField>
         <FormField label="Last name" required error={errors.last_name} style={{ minWidth: 0 }}>
-          <Input value={form.last_name} onChange={set('last_name')} autoComplete="family-name" />
+          <Input value={form.last_name} onChange={set('last_name')} {...bad('last_name')} autoComplete="family-name" />
         </FormField>
       </div>
       <FormField label="Middle name" error={errors.middle_name} hint="Optional.">
-        <Input value={form.middle_name} onChange={set('middle_name')} autoComplete="additional-name" />
+        <Input value={form.middle_name} onChange={set('middle_name')} {...bad('middle_name')} autoComplete="additional-name" />
       </FormField>
+      <h2 className="racco-auth-group">Optional</h2>
       <FormField label="Mobile number" error={errors.phone}
                  hint="Optional. You can verify it later on My Profile.">
-        <Input type="tel" value={form.phone} onChange={set('phone')} placeholder="09171234567"
+        <Input type="tel" value={form.phone} onChange={set('phone')} {...bad('phone')} placeholder="09171234567"
                autoComplete="tel" leading={<Icon name="phone" size={16} />} />
       </FormField>
       <div className="racco-signin-optional">
@@ -179,7 +176,7 @@ export default function AccountSetup({ ticket, email, onDone, onExpired }) {
       )}
 
       <Button type="submit" variant="primary" size="lg" fullWidth
-              style={{ height: 'clamp(42px, 5.8vh, 50px)' }}
+              style={authButton}
               disabled={busy} iconRight={busy ? null : <Icon name="arrow-right" size={18} />}>
         {busy ? 'Finishing…' : 'Finish'}
       </Button>

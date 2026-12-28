@@ -85,7 +85,7 @@ function Shell({ children }) {
 function SignupRedirect() {
   const { search } = useLocation();
   const email = new URLSearchParams(search).get('email');
-  return <Navigate to={email ? `/login?email=${encodeURIComponent(email)}` : '/login'} replace />;
+  return <Navigate to={email ? `/login?new=1&email=${encodeURIComponent(email)}` : '/login?new=1'} replace />;
 }
 
 export default function App() {
@@ -108,7 +108,8 @@ export default function App() {
           <Routes>
           <Route path="/login" element={<Login />} />
           {/* One door: old sign-up links and bookmarks land on /login,
-              keeping ?email= so the address is not retyped. */}
+              opening on "new account" and keeping ?email= so the
+              address is not retyped. */}
           <Route path="/signup" element={<SignupRedirect />} />
           {/* Public, token-gated child opinionnaire (opened via QR code). */}
           <Route path="/survey/:token" element={<Survey />} />

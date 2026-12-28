@@ -39,3 +39,6 @@ export const linkButtonStyle = {
   background: 'none', border: 'none', padding: 0, cursor: 'pointer',
   fontFamily: 'var(--font-sans)', fontSize: 13, fontWeight: 700, color: 'var(--blue-600)',
 };
+
+// A main button on the card. It grows when large text needs a second line.
+export const authButton = { height: 'auto', minHeight: 'var(--auth-btn)', whiteSpace: 'normal' };

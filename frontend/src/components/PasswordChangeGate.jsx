@@ -100,8 +100,7 @@ export default function PasswordChangeGate({
   return (
     <AuthLayout title={title} heading={title}
                 subheading={subtitle || 'Your account has a temporary password. Choose a new one to continue.'}>
-      <form onSubmit={submit} className="racco-signin-form" noValidate
-            style={{ marginTop: 'clamp(12px, 2vh, 22px)' }}>
+      <form onSubmit={submit} className="racco-signin-form racco-auth-step" noValidate>
         {error && (
           <div role="alert"><Alert tone="danger" icon={<Icon name="alert-triangle" size={18} />}>{error}</Alert></div>
         )}
