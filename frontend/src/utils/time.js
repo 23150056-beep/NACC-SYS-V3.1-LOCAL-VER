@@ -123,7 +123,7 @@ export function shortDate(iso) {
   if (!iso) return '';
   // A day-only string is a day, not a moment; agencyDateText keeps it on its
   // own day. A moment is shown on its agency day, whatever the browser's zone.
-  return agencyDateText(iso, DATE);
+  return agencyDateText(iso, DATE, 'en-US');
 }
 
 /** "Mon, Nov 9, 2026" — a fixed en-US day with its weekday, whatever the

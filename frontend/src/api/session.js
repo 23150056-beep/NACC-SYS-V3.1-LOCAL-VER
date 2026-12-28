@@ -29,6 +29,7 @@
  * that looks like a random logout.
  */
 import { RUN_KEY } from '../utils/childRun';
+import { LIST_KEY } from '../utils/childList';
 
 const ACCESS = 'access';
 const REFRESH = 'refresh';
@@ -55,6 +56,7 @@ export function clearTokens() {
   sessionStorage.removeItem(REFRESH);
   // The assistant's walk through waiting children goes with the session.
   sessionStorage.removeItem(RUN_KEY);
+  sessionStorage.removeItem(LIST_KEY);
   // Tokens used to live in localStorage. Anyone upgrading with a session still
   // sitting there would otherwise keep it until it expired on its own.
   try {

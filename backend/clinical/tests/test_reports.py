@@ -285,6 +285,21 @@ class DashboardTest(ReportsBase):
         self.assertEqual(14, ages[leap.id])
         self.assertIsNone(ages[none.id])
 
+    def test_the_today_strip_says_how_long_each_session_is(self):
+        from datetime import datetime, time
+
+        from django.utils import timezone
+
+        from scheduling.models import Appointment
+
+        child = Child.objects.create(fullname="Long", assigned_psychologist=self.psy)
+        Appointment.objects.create(
+            child=child, psychologist=self.psy, duration_minutes=90,
+            start=timezone.make_aware(datetime.combine(timezone.localdate(), time(15))))
+        self._auth("a@racco1.gov.ph")
+        strip = self.client.get("/api/reports/dashboard/").data["today_schedule"]
+        self.assertEqual([90], [row["duration_minutes"] for row in strip])
+
     def test_quarterly_bucket_format(self):
         from clinical import reports
         self.assertEqual(reports.bucket(date(2026, 7, 18), "quarterly"), "2026-Q3")

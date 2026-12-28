@@ -61,7 +61,8 @@ def _tell(appointment):
     try:
         psychologist = appointment.psychologist
         worker = appointment.child.social_worker
-        if psychologist is not None and psychologist.is_active:
+        told = psychologist is not None and psychologist.is_active
+        if told:
             log_activity(None, ActivityLog.FLAGGED, ActivityLog.RECORD,
                          entity_type="Appointment", entity_id=appointment.pk,
                          entity_label=_sentence(appointment,
@@ -72,7 +73,10 @@ def _tell(appointment):
             log_activity(None, ActivityLog.FLAGGED, ActivityLog.RECORD,
                          entity_type="Appointment", entity_id=appointment.pk,
                          entity_label=_sentence(appointment, "is not marked yet"),
-                         recipient=worker)
+                         recipient=worker,
+                         # A second line about the same session: the ISA's and
+                         # the Officer's streams show the psychologist's only.
+                         kind=ActivityLog.KIND_HOLDER_COPY if told else "")
         email_notifications.session_unmarked(appointment)
     except Exception:                                            # noqa: BLE001
         logger.exception("Could not tell anyone about an unmarked session")

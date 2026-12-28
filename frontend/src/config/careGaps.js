@@ -18,7 +18,7 @@ export const GAP_META = {
   no_upcoming_appointment: { chip: 'Unbooked', action: 'Book', to: (id) => `/schedule?book=1&child=${id}`, tone: 'info' },
   self_report_concern: { chip: 'Unread words', action: 'Read', to: null, tone: 'danger' },
   // A psychologist's and a social worker's: sessions past their end that nobody marked.
-  session_unmarked: { chip: 'Session not marked', action: 'Mark', to: '/schedule', tone: 'warning' },
+  session_unmarked: { chip: 'Session not marked', action: 'Mark', to: '/schedule?panel=mark', tone: 'warning' },
   // A social worker's: the last two sessions were both no-shows.
   repeated_no_show: { chip: 'Missed two sessions in a row', action: 'Open', to: null, tone: 'danger' },
   // A social worker's (backend/clinical/care_gaps.py compute_staff_alerts)
@@ -37,6 +37,10 @@ const PSYCHOLOGIST_ONLY = new Set(['consent_missing', 'pre_assessment_overdue'])
 /* `role` is the viewer's role_name. */
 export function gapMeta(type, severity, role) {
   const meta = GAP_META[type] || { chip: 'Follow up', action: 'Open', to: null, tone: severity };
+  // Held or missed is recorded by the session's psychologist (or the ISA).
+  if (type === 'session_unmarked' && SOCIAL_WORK.includes(role)) {
+    return { ...meta, action: 'Open calendar', to: '/schedule' };
+  }
   if (role !== 'Psychologist' && PSYCHOLOGIST_ONLY.has(type)) {
     return { ...meta, action: 'Open', to: null };
   }

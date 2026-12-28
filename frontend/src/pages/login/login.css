@@ -69,3 +69,9 @@
 @media (max-width: 360px) {
   .racco-signin-method-actions { width: 100%; }
 }
+
+/* On a phone the seal sits beside the name, so the form starts higher. */
+@media (max-width: 600px) {
+  .racco-login-brand .racco-login-id { flex-direction: row !important; align-items: center; gap: 14px !important; }
+  .racco-login-brand .racco-auth-seal { width: 52px; height: 52px; }
+}

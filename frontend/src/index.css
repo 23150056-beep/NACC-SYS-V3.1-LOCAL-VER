@@ -1180,10 +1180,5 @@ html .rbc-off-range { color: var(--text-muted); }
   .racco-pa-actions > * { width: 100%; justify-content: center; }
 }
 
-/* Pre-assessment tracker card: the same four columns on every row; two by two
-   on a narrow card. */
-.racco-pa-track-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px 14px; }
-@media (max-width: 519px) { .racco-pa-track-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-
 /* A button that is blocked but still focusable (aria-disabled) looks blocked. */
 .racco-schedule .racco-btn[aria-disabled="true"] { opacity: 0.5 !important; cursor: not-allowed !important; }

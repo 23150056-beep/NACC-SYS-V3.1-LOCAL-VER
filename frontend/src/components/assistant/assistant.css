@@ -1,5 +1,27 @@
 /* The assistant: launcher, panel, the board and the answers. */
 
+/* The mark: an orb in the seal's blue, gold and red. */
+.as-orb, .racco-assistant-launcher {
+  background:
+    radial-gradient(circle at 30% 24%, #ffe3a3 0 8%, transparent 34%),
+    radial-gradient(circle at 76% 82%, #ee6a70 0 6%, transparent 46%),
+    linear-gradient(145deg, #3a4ed6, #14225e);
+  color: #ffffff;
+}
+.as-orb {
+  width: 42px;
+  height: 42px;
+  flex: none;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: inset 0 1px 1px rgba(255, 255, 255, 0.7), 0 6px 14px -5px rgba(20, 34, 94, 0.6);
+}
+.as-orb-sm { width: 30px; height: 30px; }
+.as-orb.is-thinking { animation: as-orb 1.1s ease-in-out infinite; }
+@keyframes as-orb { 50% { transform: scale(1.1); box-shadow: 0 0 0 6px rgba(58, 78, 214, 0.16); } }
+
 .racco-assistant-launcher {
   position: fixed;
   right: 20px;
@@ -13,12 +35,14 @@
   align-items: center;
   justify-content: center;
   cursor: pointer;
-  background: var(--brand);
-  color: var(--text-on-brand);
   box-shadow: 0 14px 30px rgba(20, 34, 94, 0.3);
   transition: transform var(--dur-fast) var(--ease-out);
 }
 .racco-assistant-launcher:hover { transform: translateY(-2px); }
+/* The global focus rule makes what it rings position: relative with small
+   corners: it threw the launcher to the top of the page, squared off. */
+.racco-shell .racco-assistant-launcher:focus-visible { position: fixed; z-index: 60; border-radius: 50%; }
+.racco-shell .racco-assistant-panel:not(.is-docked):focus-visible { position: fixed; z-index: 61; border-radius: 22px; }
 .as-count {
   position: absolute;
   top: -2px;
@@ -47,19 +71,45 @@
   bottom: 92px;
   z-index: 61;
   width: min(420px, calc(100vw - 32px));
-  height: min(680px, calc(100vh - 112px));
-  height: min(680px, calc(100dvh - 112px));
+  height: min(700px, calc(100vh - 112px));
+  height: min(700px, calc(100dvh - 112px));
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  background: var(--surface);
   border: 1px solid var(--border-strong);
-  border-radius: 16px;
-  box-shadow: 0 26px 60px rgba(20, 34, 94, 0.3);
+  border-radius: 22px;
+  box-shadow: inset 0 1.5px 1px rgba(255, 255, 255, 0.9), 0 26px 60px rgba(20, 34, 94, 0.3);
   animation: racco-chat-panel-in var(--dur-base) var(--ease-out) both;
   font-size: 14px;
   line-height: 1.5;
   color: var(--text-body);
+}
+/* A ground of its own, nearly opaque: the page behind may only tint it. */
+.racco-shell .racco-assistant-panel {
+  background:
+    radial-gradient(120% 40% at 0% 0%, rgba(58, 78, 214, 0.12), transparent 70%),
+    radial-gradient(90% 30% at 100% 100%, rgba(238, 106, 112, 0.1), transparent 70%),
+    rgba(248, 250, 255, 0.95);
+  -webkit-backdrop-filter: blur(24px) saturate(1.6);
+  backdrop-filter: blur(24px) saturate(1.6);
+}
+html[data-glass='clear'] .racco-shell .racco-assistant-panel {
+  background:
+    radial-gradient(120% 40% at 0% 0%, rgba(58, 78, 214, 0.12), transparent 70%),
+    radial-gradient(90% 30% at 100% 100%, rgba(238, 106, 112, 0.1), transparent 70%),
+    rgba(248, 250, 255, 0.9);
+}
+html[data-glass='solid'] .racco-shell .racco-assistant-panel {
+  background: #f8faff;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+/* With the header's button there is no launcher to stay above. */
+.racco-assistant-panel.is-tall {
+  top: 80px;
+  bottom: 16px;
+  right: 16px;
+  height: auto;
 }
 
 /* Kept beside the page: the same element, as a column of the shell row. */
@@ -80,30 +130,19 @@
 .as-head {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 10px 12px;
+  gap: 10px;
+  padding: 12px 12px 11px 14px;
   border-bottom: 1px solid var(--divider);
 }
-.as-mark {
-  width: 32px;
-  height: 32px;
-  flex: none;
-  border-radius: 10px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: var(--blue-50);
-  color: var(--blue-600);
-}
 .as-head-text { flex: 1; min-width: 0; }
-.as-head h2 { font-size: 15px; font-weight: 800; color: var(--text-strong); line-height: 1.2; }
+.as-head h2 { font-size: 16px; font-weight: 800; color: var(--text-strong); line-height: 1.25; }
 .as-status { display: flex; align-items: center; gap: 5px; font-size: 12px; font-weight: 600; line-height: 1.35; }
 .as-status > span { width: 7px; height: 7px; border-radius: 50%; flex: none; }
 .as-context {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  max-width: 140px;
+  max-width: 180px;
   min-height: 32px;
   padding: 0 10px;
   border: 0;
@@ -120,12 +159,12 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-width: 32px;
-  min-height: 32px;
+  min-width: 36px;
+  min-height: 36px;
   flex: none;
-  padding: 0 6px;
+  padding: 0 8px;
   border: 0;
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-pill);
   background: none;
   color: var(--text-muted);
   font: inherit;
@@ -140,23 +179,55 @@
   flex: 1;
   min-height: 0;
   overflow-y: auto;
-  padding: 14px 14px 18px;
-  background: var(--ink-25);
+  padding: 14px 14px 12px;
 }
-.as-log { display: flex; flex-direction: column; gap: 22px; }
-.as-turn { display: flex; flex-direction: column; gap: 8px; }
-.as-asked { font-size: 16px; font-weight: 800; color: var(--text-strong); line-height: 1.3; overflow-wrap: anywhere; }
+.as-log { display: flex; flex-direction: column; gap: 20px; }
+.as-turn { display: flex; flex-direction: column; gap: 10px; }
+
+/* Theirs on the left with the orb; the person's on the right, in blue. */
+.as-msg { display: flex; align-items: flex-start; gap: 9px; }
+.as-msg-body { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
+.as-msg-body > :not(.as-bubble, .as-actions, .as-chips, .as-rate, .as-go, .as-open) { align-self: stretch; }
+.as-bubble {
+  max-width: 100%;
+  padding: 10px 14px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 6px 18px 18px 18px;
+  box-shadow: 0 1px 3px rgba(20, 34, 94, 0.1);
+  overflow-wrap: anywhere;
+}
+.as-bubble p { margin: 0; }
+.as-asked {
+  align-self: flex-end;
+  max-width: 84%;
+  margin: 0;
+  padding: 9px 14px;
+  background: var(--brand);
+  color: var(--text-on-brand);
+  border-radius: 18px 18px 6px 18px;
+  box-shadow: 0 6px 14px -8px rgba(20, 34, 94, 0.6);
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
 .as-echo, .as-read { font-size: 12px; color: var(--text-muted); }
 .as-problem { font-size: 12.5px; font-weight: 600; color: var(--danger-700); }
-.as-answer { display: flex; flex-direction: column; gap: 10px; }
+.as-answer { display: flex; flex-direction: column; gap: 8px; }
 .as-answer[aria-busy="true"] { opacity: 0.6; }
 
 .as-card, .as-flag {
   background: var(--surface);
   border: 1px solid var(--border);
-  border-radius: 14px;
+  border-radius: 16px;
   padding: 12px 14px;
+  box-shadow: 0 1px 3px rgba(20, 34, 94, 0.08);
 }
+.as-list > li + li { border-top: 1px solid var(--divider); }
+.as-list > li { padding: 6px 0 !important; }
+.as-bars { width: 100%; border-collapse: collapse; font-size: 13px; }
+.as-bars tr + tr { border-top: 1px solid var(--divider); }
 .as-cards { display: flex; flex-direction: column; gap: 10px; }
 .as-card-title { font-size: 13px; font-weight: 800; color: var(--text-strong); margin-bottom: 6px; }
 .as-flag { background: var(--amber-50); border-color: var(--amber-200); margin-bottom: 8px; }
@@ -203,38 +274,31 @@
 
 .as-board { display: flex; flex-direction: column; gap: 10px; }
 .as-headline {
-  font-family: var(--font-display);
-  font-size: 24px;
-  font-weight: 700;
-  line-height: 1.2;
+  margin: 0 0 2px;
+  font-size: 15px;
+  font-weight: 800;
+  line-height: 1.35;
   color: var(--text-strong);
 }
-.as-lead {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding: 16px;
-  border-radius: 16px;
-  background: var(--chrome);
-  color: var(--chrome-ink);
-}
-.as-lead-title { color: inherit; font-family: var(--font-display); font-size: 20px; font-weight: 700; line-height: 1.25; overflow-wrap: anywhere; }
-.as-lead-detail { color: var(--blue-100); }
-.as-amber, .as-open {
+.as-lead-title { color: var(--text-strong); font-family: var(--font-display); font-size: 19px; font-weight: 700; line-height: 1.25; overflow-wrap: anywhere; margin-bottom: 4px; }
+.as-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.as-go, .as-amber, .as-open {
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  gap: 6px;
   flex: none;
   min-height: 36px;
-  padding: 0 14px;
-  border-radius: 10px;
+  padding: 0 15px;
+  border-radius: var(--radius-pill);
   font: inherit;
   font-size: 13px;
   font-weight: 800;
   cursor: pointer;
 }
+.as-go { border: 0; background: var(--brand); color: var(--text-on-brand); min-height: 40px; box-shadow: 0 8px 16px -9px rgba(20, 34, 94, 0.7); }
+.as-go:hover { background: var(--blue-700); color: var(--text-on-brand); }
 .as-amber { border: 0; background: var(--amber-400); color: var(--blue-900); min-height: 40px; }
-a.as-amber:hover { background: var(--amber-300); }
 .as-open { border: 1px solid var(--border-strong); background: var(--surface); color: var(--blue-700); }
 .as-open:hover { background: var(--surface-brand-soft); }
 .as-rows { display: flex; flex-direction: column; gap: 8px; }
@@ -253,20 +317,53 @@ a.as-amber:hover { background: var(--amber-300); }
 .as-note { font-size: 12.5px; color: var(--text-muted); }
 .as-note a { font-weight: 700; color: var(--brand); }
 .as-error { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 13px; font-weight: 600; color: var(--danger-700); }
-.as-facts { display: flex; flex-direction: column; margin: 0; }
-.as-fact { display: flex; justify-content: space-between; gap: 12px; padding: 7px 0; border-top: 1px solid var(--chrome-line); }
-.as-fact dt { color: var(--blue-100); flex: none; }
-.as-fact dd { margin: 0; text-align: right; font-weight: 700; }
+.as-facts { display: flex; flex-direction: column; margin: 0; font-size: 13.5px; }
+.as-fact { display: flex; justify-content: space-between; gap: 12px; padding: 7px 0; border-top: 1px solid var(--divider); }
+.as-fact dt { color: var(--text-muted); flex: none; }
+.as-fact dd { margin: 0; text-align: right; font-weight: 700; color: var(--text-strong); }
+.as-card > .as-go { margin-top: 8px; }
 .as-plain li + li { margin-top: 6px; }
 .as-plain, .as-steps { font-size: 13px; }
 .as-steps li { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 0; border-top: 1px solid var(--border); }
 
-.as-ask { font-size: 12px; font-weight: 800; color: var(--text-muted); margin: 14px 0 6px; }
+.as-ask { font-size: 14px; font-weight: 800; color: var(--text-strong); margin: 16px 0 8px; }
+.as-indent { margin: 10px 0 0 39px; }
+.as-welcome { margin-left: 39px; }
+.as-welcome + .as-help, .as-indent + .as-help { margin-left: 39px; }
+.as-welcome + .as-help + .as-help-text, .as-indent + .as-help + .as-help-text { margin-left: 39px; }
+.as-tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 9px; }
+.as-welcome .as-chips { margin-top: 9px; }
+.as-tile {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 82px;
+  padding: 11px 12px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  box-shadow: 0 1px 3px rgba(20, 34, 94, 0.08);
+  color: var(--text-strong);
+  font: inherit;
+  font-size: 13.5px;
+  font-weight: 700;
+  line-height: 1.35;
+  text-align: left;
+  cursor: pointer;
+  transition: transform var(--dur-fast) var(--ease-out), border-color var(--dur-fast);
+}
+.as-tile svg { color: var(--brand); }
+.as-tile:hover { transform: translateY(-2px); border-color: var(--blue-500); }
+.as-tile:disabled { opacity: 0.6; cursor: default; }
 .as-chips { display: flex; flex-wrap: wrap; gap: 7px; }
-.as-board + .as-chips { margin-top: 12px; }
 .as-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   min-height: 34px;
-  padding: 5px 12px;
+  padding: 5px 13px;
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-pill);
   background: var(--surface);
@@ -277,9 +374,36 @@ a.as-amber:hover { background: var(--amber-300); }
   text-align: left;
   cursor: pointer;
 }
+.as-chip svg { color: var(--brand); flex: none; }
 .as-chip:hover { background: var(--surface-brand-soft); }
 .as-chip:disabled { opacity: 0.6; cursor: default; }
-.as-strip { padding: 8px 12px 0; border-top: 1px solid var(--border); max-height: 140px; overflow-y: auto; }
+/* The quick questions: one line that scrolls sideways; the padding keeps focus
+   rings whole. */
+.as-strip { padding-top: 6px; border-top: 1px solid var(--divider); }
+.as-strip .as-chips { flex-wrap: nowrap; overflow-x: auto; padding: 4px 14px; scrollbar-width: thin; }
+.as-strip .as-chip { flex: none; white-space: nowrap; }
+
+.as-suggest {
+  list-style: none;
+  margin: 0;
+  padding: 6px 10px 2px;
+  border-top: 1px solid var(--divider);
+}
+.as-option {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 40px;
+  padding: 6px 12px;
+  border-radius: 12px;
+  color: var(--text-strong);
+  font-weight: 600;
+  font-size: 13.5px;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+.as-option svg { color: var(--brand); flex: none; }
+.as-option[aria-selected="true"] { background: var(--surface-brand-soft); box-shadow: inset 0 0 0 2px var(--blue-500); }
 
 .as-run { display: flex; flex-direction: column; gap: 8px; margin-bottom: 14px; }
 .as-run-count { font-size: 12px; font-weight: 800; color: var(--text-muted); }
@@ -290,7 +414,6 @@ a.as-amber:hover { background: var(--amber-300); }
 .as-task[data-done="true"] > span:first-child { display: flex; align-items: center; gap: 6px; color: var(--success-700); font-weight: 700; }
 .as-run-clear { font-weight: 800; color: var(--text-strong); margin-top: 8px; }
 .as-run-buttons { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
-.as-run-start { align-self: flex-start; }
 
 /* The run's slim bar, where the launcher sits. Under drawers and modals, as
    the launcher is. */
@@ -326,18 +449,24 @@ a.as-amber:hover { background: var(--amber-300); }
   font-weight: 800;
   cursor: pointer;
 }
-@media screen { body.as-has-run-bar main { padding-bottom: 88px; } }
+@media screen {
+  body.as-has-run-bar .racco-shell main,
+  body.as-has-launcher .racco-shell main { padding-bottom: 92px; }
+}
 
 /* The global focus ring is a pale blue, lost on navy. */
-.as-runbar button:focus-visible, .as-lead :is(a, button):focus-visible {
+.as-runbar button:focus-visible {
   box-shadow: 0 0 0 3px var(--chrome-ink);
   border-radius: 10px;
 }
-.as-runbar .as-amber:focus-visible, .as-lead .as-amber:focus-visible {
-  box-shadow: 0 0 0 2px var(--chrome), 0 0 0 4px var(--chrome-ink);
-}
+.as-runbar .as-amber:focus-visible { box-shadow: 0 0 0 2px var(--chrome), 0 0 0 4px var(--chrome-ink); }
+.racco-assistant-panel .as-go:focus-visible { box-shadow: var(--shadow-focus); }
+/* The global ring squares off what it surrounds. */
+.racco-assistant-panel :is(.as-go, .as-amber, .as-open, .as-chip, .as-headbtn, .as-context, .as-thumb, .as-send):focus-visible { border-radius: var(--radius-pill); }
+.racco-assistant-panel .as-tile:focus-visible { border-radius: 16px; }
 
 .as-help {
+  margin-top: 12px;
   min-height: 32px;
   padding: 0;
   border: 0;
@@ -351,8 +480,8 @@ a.as-amber:hover { background: var(--amber-300); }
 .as-help-text { font-size: 12.5px; color: var(--text-muted); }
 
 .as-off { margin-bottom: 10px; font-size: 13px; }
-.as-lock { display: flex; gap: 8px; margin-top: 14px; font-size: 12px; color: var(--text-muted); line-height: 1.5; }
-.as-lock > :first-child { margin-top: 2px; }
+.as-lock { display: flex; justify-content: center; align-items: flex-start; gap: 6px; margin: 0; padding: 0 14px 10px; font-size: 12px; color: var(--text-muted); line-height: 1.4; text-align: center; }
+.as-lock > :first-child { flex: none; margin-top: 1px; }
 .as-hosted {
   display: flex;
   gap: 9px;
@@ -367,57 +496,73 @@ a.as-amber:hover { background: var(--amber-300); }
 
 .as-typing { display: flex; align-items: center; gap: 10px; font-size: 13px; color: var(--text-muted); }
 .as-dots { display: flex; gap: 4px; flex: none; }
-.as-dots span { width: 6px; height: 6px; border-radius: 50%; background: var(--text-muted); }
+.as-dots span { width: 7px; height: 7px; border-radius: 50%; background: var(--brand); }
+@media (prefers-reduced-motion: reduce) {
+  .as-orb.is-thinking, .as-dots span, .as-tile, .racco-assistant-panel { animation: none !important; transition: none !important; }
+  .as-tile:hover, .racco-assistant-launcher:hover { transform: none; }
+}
 
 .as-rate { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--text-muted); }
 .as-thumb {
-  width: 28px;
-  height: 28px;
+  width: 30px;
+  height: 30px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   padding: 0;
   border: 1px solid var(--border);
-  border-radius: var(--radius-md);
+  border-radius: 50%;
   background: var(--surface);
   color: var(--text-muted);
   cursor: pointer;
 }
 
-.as-form { display: flex; gap: 8px; align-items: center; padding: 10px 12px; border-top: 1px solid var(--divider); }
-.as-strip + .as-form { border-top: 0; }
-.as-form input {
+.as-form { padding: 8px 12px 6px; }
+.as-field {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 4px 4px 6px;
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-pill);
+  box-shadow: 0 6px 16px -12px rgba(20, 34, 94, 0.5);
+}
+.as-field:focus-within { border-color: var(--blue-500); box-shadow: 0 0 0 3px rgba(58, 78, 214, 0.35); }
+.as-field input {
   flex: 1;
   min-width: 0;
-  min-height: 42px;
-  padding: 8px 14px;
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  background: var(--surface-sunken);
+  min-height: 40px;
+  padding: 6px 12px;
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: transparent;
   color: var(--text-body);
   font: inherit;
-  font-size: 13.5px;
+  font-size: 14px;
   outline: none;
 }
-.as-form input:focus { box-shadow: var(--shadow-focus); }
+.racco-assistant-panel .as-field input:focus-visible { box-shadow: none !important; }
+.as-field input::placeholder { color: var(--text-faint); }
 .as-send {
-  width: 42px;
-  height: 42px;
+  width: 40px;
+  height: 40px;
   flex: none;
   display: flex;
   align-items: center;
   justify-content: center;
   border: 0;
-  border-radius: 10px;
+  border-radius: 50%;
   background: var(--brand);
   color: var(--text-on-brand);
   cursor: pointer;
 }
-.as-send[aria-disabled="true"] { opacity: 0.4; cursor: default; }
+.as-send[aria-disabled="true"] { opacity: 0.45; cursor: default; }
 .as-left { font-size: 12px; color: var(--text-muted); text-align: right; padding: 0 14px 8px; }
 
 @media (max-width: 639px) {
-  .racco-assistant-panel {
+  .racco-assistant-panel,
+  .racco-assistant-panel.is-tall {
     top: 0;
     left: 0;
     right: 0;
@@ -431,16 +576,16 @@ a.as-amber:hover { background: var(--amber-300); }
   }
   .racco-assistant-launcher[data-open="true"] { display: none; }
   /* 44px touch targets. */
-  .as-context, .as-headbtn, .as-amber, .as-open, .as-chip, .as-filters select, .as-thumb,
-  .as-send, .as-form input { min-height: 44px; }
+  .as-context, .as-headbtn, .as-go, .as-amber, .as-open, .as-chip, .as-filters select, .as-thumb,
+  .as-send, .as-field input, .as-option { min-height: 44px; }
   .as-headbtn, .as-thumb { min-width: 44px; }
   .as-send { width: 44px; height: 44px; }
   .as-note a { display: inline-block; padding: 12px 0; }
   /* A 44px hit area on a name in a list, without moving the lines around it. */
   .as-answer a:not(.as-open) { display: inline-block; padding: 13px 0; margin: -13px 0; }
-  /* One row that scrolls sideways; the padding keeps focus rings whole. */
-  .as-strip .as-chips { flex-wrap: nowrap; overflow-x: auto; padding: 3px; }
-  .as-strip .as-chip { flex: none; white-space: nowrap; }
+  .as-welcome, .as-indent,
+  :is(.as-welcome, .as-indent) + .as-help,
+  :is(.as-welcome, .as-indent) + .as-help + .as-help-text { margin-left: 0; }
   .as-runbar { left: 12px; right: 12px; bottom: 12px; max-width: none; }
   .as-runbar-main, .as-help { min-height: 44px; }
 }

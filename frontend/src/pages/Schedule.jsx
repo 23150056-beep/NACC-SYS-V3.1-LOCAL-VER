@@ -1,11 +1,11 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import api from '../api/client';
 import { useToast } from '../context/ToastContext';
 import { useConfirm, confirmIsOpen } from '../context/ConfirmContext';
 import { SESSION_MINUTES, scheduleName } from '../utils/child';
 import { agencyDay, clockRange, toWall } from '../utils/time';
-import { PAGE } from '../ui';
+import { PAGE, Segmented } from '../ui';
 import './schedule/panel.css';
 import { prefetchBriefs } from '../api/assistant';
 import { useAssistant } from '../context/AssistantContext';
@@ -24,6 +24,9 @@ import LeaveForm from './schedule/LeaveForm';
 import AppointmentCard from './schedule/AppointmentCard';
 import AwayBanner from './schedule/AwayBanner';
 import TodayTab from './schedule/TodayTab';
+import ToMarkTab from './schedule/ToMarkTab';
+import useToMark from './schedule/useToMark';
+import PhoneDay from './schedule/PhoneDay';
 import NeedsBookingTab from './schedule/NeedsBookingTab';
 import useNeedsBooking from './schedule/useNeedsBooking';
 import useMonthShading from './schedule/useMonthShading';
@@ -116,10 +119,37 @@ export default function Schedule() {
   const panelParam = linkParams.get('panel');
   const needsActive = canNeedsBooking && panelParam === 'needs';
   const needs = useNeedsBooking({ enabled: canNeedsBooking, active: needsActive, version: needsVersion });
+  const toMarkActive = isPsych && panelParam === 'mark';
+  const toMark = useToMark({ enabled: isPsych, userId: user?.id, active: toMarkActive, version: needsVersion });
+  // A phone opens on the day list; Month is one tap away.
+  const phone = width < 640;
+  const [phoneMode, setPhoneMode] = useState('day');
+  const phoneList = phone && phoneMode === 'day';
+  const focusDay = useRef(false);                   // the month cell just pressed is gone: focus its day
+  useEffect(() => { if (phone && !['month', 'agenda'].includes(calView)) setCalView('month'); }, [phone, calView, setCalView]);
+  // The calendar and the panel end at the foot of the window, wherever the
+  // header above them wraps to.
+  const gridRef = useRef(null);
+  const [schedH, setSchedH] = useState(0);
+  useLayoutEffect(() => {
+    const grid = gridRef.current;
+    if (!grid) return undefined;
+    const measure = () => {
+      const main = grid.closest('main');
+      const top = grid.getBoundingClientRect().top + (main ? main.scrollTop : window.scrollY);
+      setSchedH(Math.max(520, Math.floor(window.innerHeight - top - 16)));
+    };
+    measure();
+    const watch = new ResizeObserver(measure);
+    watch.observe(grid.parentElement);
+    for (const el of grid.parentElement.children) if (el !== grid) watch.observe(el);
+    window.addEventListener('resize', measure);
+    return () => { watch.disconnect(); window.removeEventListener('resize', measure); };
+  });
   /* Shading only where the calendar shows ONE psychologist's month: a
      psychologist's own, or the one picked. */
   const shadeFor = isPsych ? (user?.id ? String(user.id) : '') : calPsy;
-  const shading = useMonthShading({ psychologist: shadeFor, date: calDate, enabled: calView === 'month' && !!shadeFor });
+  const shading = useMonthShading({ psychologist: shadeFor, date: calDate, enabled: calView === 'month' && !phoneList && !!shadeFor });
   const { invalidate: invalidateShading } = shading;
   // A booking changes the calendar, who still needs one and what is open.
   const loadAll = useCallback(() => { setNeedsVersion((v) => v + 1); invalidateShading(); return load(); }, [load, invalidateShading]);
@@ -130,7 +160,7 @@ export default function Schedule() {
      are all somebody mid-task, so those ticks are skipped. */
   const liveRefresh = () => {
     invalidateShading();
-    return Promise.all([load({ quiet: true }), needsActive ? needs.refresh({ quiet: true }) : null]);
+    return Promise.all([load({ quiet: true }), needsActive ? needs.refresh({ quiet: true }) : null, toMarkActive ? toMark.refresh({ quiet: true }) : null]);
   };
   const liveWords = useLiveRefresh({
     refresh: liveRefresh,
@@ -142,9 +172,10 @@ export default function Schedule() {
   const tabs = useMemo(() => [
     ...(wide ? [] : [{ key: 'calendar', label: 'Calendar' }]),
     { key: 'today', label: 'Today' },
+    ...(isPsych ? [{ key: 'mark', label: 'To mark', badge: toMark.count || null, badgeNote: 'sessions' }] : []),
     ...(canNeedsBooking ? [{ key: 'needs', label: 'Needs booking', badge: needs.count || null, badgeNote: 'to book' }] : []),
     { key: 'availability', label: 'Availability' },
-  ], [wide, canNeedsBooking, needs.count]);
+  ], [wide, isPsych, toMark.count, canNeedsBooking, needs.count]);
   const activePanel = psyParam ? 'availability'
     : (tabs.some((t) => t.key === panelParam) ? panelParam : tabs[0].key);
   const setPanel = useCallback((key, { keepDay = false } = {}) => {
@@ -154,8 +185,12 @@ export default function Schedule() {
     setLinkParams(next, { replace: true });
     if (key === 'today' && !keepDay) setDay(null);
   }, [linkParams, setLinkParams]);
-  // A click on a calendar day shows that day in the Today tab.
-  const openDay = useCallback((date) => { setDay(date); setPanel('today', { keepDay: true }); }, [setPanel]);
+  // A click on a calendar day shows that day in the Today tab (on a phone, the
+  // day list).
+  const openDay = useCallback((date) => {
+    if (phone) { focusDay.current = true; setCalDate(date); setPhoneMode('day'); return; }
+    setDay(date); setPanel('today', { keepDay: true });
+  }, [setPanel, phone, setCalDate]);
   // A day picked in the calendar belongs to the month it was picked in.
   const dayRef = useRef(null);
   dayRef.current = day;
@@ -386,12 +421,17 @@ export default function Schedule() {
       childList={children} psychologists={psychologists} blocks={blocks} isPsych={isPsych} user={user}
     />
   );
+  // An empty list must not read as "no sessions" before the first answer, or
+  // when there never was one.
+  const readState = !firstLoaded ? 'loading' : (!updatedAt && !appointments.length && !todayAppointments.length ? 'failed' : '');
   const tabContent = activePanel === 'today' ? (
     <TodayTab
       appointments={appointments} todayAppointments={todayAppointments} leave={leave} filters={filters}
       day={day} onBackToToday={() => setDay(null)} user={user} role={role} isPsych={isPsych}
-      onPick={setSel} askOutcome={outcome.ask}
+      onPick={setSel} askOutcome={outcome.ask} readState={readState} onRetry={loadAll}
     />
+  ) : activePanel === 'mark' ? (
+    <ToMarkTab list={toMark} user={user} role={role} onPick={setSel} askOutcome={outcome.ask} />
   ) : activePanel === 'needs' ? (
     <NeedsBookingTab
       list={needs}
@@ -434,9 +474,25 @@ export default function Schedule() {
       />
       {!isPsych && <AwayBanner leave={leave} setCalPsy={setCalPsy} />}
       {!wide && <div className="racco-panel">{strip}</div>}
-      <div className={`racco-sched-grid${wide ? ' is-wide' : ''}`}>
-        {showCalendar && (
+      {showCalendar && phone && (
+        <div className="racco-phone-mode racco-solid">
+          <Segmented label="Calendar view" value={phoneMode} onChange={setPhoneMode}
+            options={[{ value: 'day', label: 'Day list' }, { value: 'month', label: 'Month' }]} />
+        </div>
+      )}
+      <div ref={gridRef} className={`racco-sched-grid${wide ? ' is-wide' : ''}`} style={schedH ? { '--sched-h': `${schedH}px` } : undefined}>
+        {showCalendar && phoneList && (
+          <PhoneDay
+            date={calDate} onDate={setCalDate} appointments={appointments} leave={leave} filters={filters}
+            user={user} role={role} isPsych={isPsych} onPick={setSel} askOutcome={outcome.ask}
+            focusDay={focusDay} readState={readState} onRetry={loadAll}
+            canBook={canBook} onBookDay={(date) => openBooking('', { date })}
+          />
+        )}
+        {showCalendar && !phoneList && (
           <ScheduleCalendar
+            setCalPsy={isPsych ? null : setCalPsy} role={role} askOutcome={outcome.ask}
+            views={phone ? ['month', 'agenda'] : undefined}
             appointments={appointments} leave={leave} calPsy={calPsy} isPsych={isPsych} user={user}
             calDate={calDate} setCalDate={setCalDate} calView={calView} setCalView={setCalView}
             canBook={canBook} setSel={setSel} startBooking={startBooking} setError={setError}

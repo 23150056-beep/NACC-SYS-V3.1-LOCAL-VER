@@ -113,6 +113,50 @@ export default function BookingForm({
   }, [error, booking]);
   useEffect(() => { if (!booking) setDroppedDay(''); }, [booking]);
 
+  // The soonest times, so a day need not be hunted for. From next-slots when
+  // the psychologist is the child's own (it only answers for them); otherwise
+  // from the month on screen, which is the same booking rule.
+  const [soonTick, setSoonTick] = useState(0);
+  const [soon, setSoon] = useState({ key: '', slots: [] });
+  const childRow = children.find((x) => String(x.id) === String(bookingChild));
+  const ownChild = !!childRow && !movingId && String(childRow.psychologist) === String(bookingPsy)
+    && (bookingDuration || SESSION_MINUTES) === SESSION_MINUTES;
+  const soonKey = ownChild ? `${bookingChild}|${bookingPsy}|${soonTick}` : '';
+  useEffect(() => {
+    if (!soonKey) return undefined;
+    let live = true;
+    api.get(`/availability/next-slots/?child=${bookingChild}`)
+      .then((r) => { if (live) setSoon({ key: soonKey, slots: r.data.slots || [] }); })
+      .catch(() => { if (live) setSoon({ key: soonKey, slots: [] }); });
+    return () => { live = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [soonKey]);
+  const fromMonth = () => {
+    const out = [];
+    for (const d of monthData?.days || []) {
+      if (d.state !== 'open') continue;
+      let until = '';
+      let n = 0;
+      for (const slot of d.slots) {
+        if (n >= 2 || slot.start < until) continue;
+        out.push({ date: d.date, ...slot });
+        until = slot.end; n += 1;
+        if (out.length >= 4) return out;
+      }
+    }
+    return out;
+  };
+  const soonest = !bookingChild || !bookingPsy || monthData?.blocked ? []
+    : ownChild ? (soon.key === soonKey ? soon.slots.slice(0, 4) : []) : fromMonth();
+  const timeRef = useRef(null);
+  const pickSlot = (slot) => {
+    setDroppedDay('');
+    month.setMonth(slot.date.slice(0, 7));
+    setBooking((b) => ({ ...b, date: slot.date, time: slot.start }));
+  };
+  // A day picked in the month is followed by its times; bring them up.
+  const scrollToTime = () => setTimeout(() => timeRef.current?.scrollIntoView?.({ block: 'nearest', behavior: 'smooth' }), 50);
+
   // What is still missing, in words. The button stays focusable and says it
   // here, in a toast, when pressed; it used to be `disabled` and said nothing.
   const missing = !booking ? ''
@@ -165,7 +209,7 @@ export default function BookingForm({
     } catch (err) {
       setError(firstError(err.response?.data));
       // Whatever was just refused must stop being offered.
-      if ([400, 409].includes(err.response?.status)) { month.refresh(); picker.refresh(); }
+      if ([400, 409].includes(err.response?.status)) { month.refresh(); picker.refresh(); setSoonTick((t) => t + 1); }
     }
   };
 
@@ -342,13 +386,20 @@ export default function BookingForm({
               </Select>
             </FormField>
           )}
-          {/* No length to pick: a new session is the standard hour, and a
-              moved one keeps its own (booking.duration). */}
-          <FormField label="Purpose">
-            <Select value={booking.purpose} onChange={(e) => setBooking({ ...booking, purpose: e.target.value })}>
-              {PURPOSES.map((p) => <option key={p.v} value={p.v}>{p.label}</option>)}
-            </Select>
-          </FormField>
+          {soonest.length > 0 && (
+            <FormField label={ownChild || month.month === month.first ? 'Soonest open' : `Soonest open in ${format(parse(month.month, 'yyyy-MM', new Date()), 'MMMM')}`}>
+              <div className="racco-soon" role="group" aria-label="Soonest open times">
+                {soonest.map((x) => {
+                  const on = booking.date === x.date && booking.time === x.start;
+                  return (
+                    <Button key={`${x.date}-${x.start}`} type="button" size="sm" variant={on ? 'primary' : 'secondary'} aria-pressed={on} onClick={() => pickSlot(x)}>
+                      {weekdayDate(x.date).replace(/, \d{4}$/, '')}, {clock(x.start)}
+                    </Button>
+                  );
+                })}
+              </div>
+            </FormField>
+          )}
           <FormField
             label="Day" required
             hint={bookingPsy && (monthData?.works || bookingWorkingDays).length
@@ -363,7 +414,7 @@ export default function BookingForm({
                 onMonth={(m) => { setDroppedDay(''); month.setMonth(m); }}
                 data={monthData} busy={month.busy} error={month.error} onRetry={month.refresh}
                 date={booking.date}
-                onPick={(iso) => { setDroppedDay(''); setBooking((b) => ({ ...b, date: iso, time: '' })); }}
+                onPick={(iso) => { setDroppedDay(''); setBooking((b) => ({ ...b, date: iso, time: '' })); scrollToTime(); }}
               />
             )}
             {/* Always in the page, so a sentence put into it is announced. */}
@@ -373,6 +424,7 @@ export default function BookingForm({
           {/* The time is chosen, not typed. Every option here comes from the
               month answer, which runs the same check the booking endpoint
               runs, so a slot on this grid cannot come back refused. */}
+          <div ref={timeRef} className="racco-time-field">
           <FormField label="Time" required>
             {(!bookingPsy || !booking.date) ? (
               <div style={SLOT_EMPTY}>
@@ -409,6 +461,15 @@ export default function BookingForm({
               </Alert>
             )}
           </FormField>
+          </div>
+          {/* No length to pick: a new session is the standard hour, and a
+              moved one keeps its own (booking.duration). */}
+          <FormField label="Purpose">
+            <Select value={booking.purpose} onChange={(e) => setBooking({ ...booking, purpose: e.target.value })}>
+              {PURPOSES.map((p) => <option key={p.v} value={p.v}>{p.label}</option>)}
+            </Select>
+          </FormField>
+
           {!booking.id && (
             <>
               <div style={{ display: 'grid', gridTemplateColumns: repeating ? '1fr 1fr' : '1fr', gap: 12 }}>

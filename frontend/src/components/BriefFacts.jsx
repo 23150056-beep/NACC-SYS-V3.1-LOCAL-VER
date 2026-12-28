@@ -118,7 +118,7 @@ function FactRows({ f, onOpenOverview, badgeSize }) {
           <>
             <span style={{ whiteSpace: 'pre-wrap' }}>{plan.objectives}</span>
             {plan.review_date && (
-              <span style={{ color: 'var(--text-muted)', fontWeight: 500 }}> · Review {plan.review_date}</span>
+              <span style={{ color: 'var(--text-muted)', fontWeight: 500 }}> · Review {shortDate(plan.review_date)}</span>
             )}
           </>
         ) : 'No active plan'}

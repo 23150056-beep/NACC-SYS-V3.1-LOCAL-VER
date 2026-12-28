@@ -1,0 +1,14 @@
+.racco-inst-btns button > span { display: none; }
+/* On a phone each row is a card, with its buttons in view and named. */
+@media (max-width: 639px) {
+  .racco-inst, .racco-inst tbody { display: block; }
+  .racco-inst thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .racco-inst tr { display: block; margin: 10px; padding: 12px; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); }
+  .racco-inst td { display: flex; justify-content: space-between; gap: 12px; padding: 3px 0 !important; border: 0 !important; text-align: right; overflow-wrap: anywhere; }
+  .racco-inst td[data-label]::before { content: attr(data-label); color: var(--text-muted); font-weight: 700; font-size: 12px; text-align: left; }
+  .racco-inst td:first-child { display: block; text-align: left; font-size: 14.5px !important; padding-bottom: 8px !important; }
+  .racco-inst td.racco-inst-actions { display: block; padding-top: 10px !important; }
+  .racco-inst .racco-inst-btns { display: flex !important; flex-wrap: wrap; gap: 8px !important; }
+  .racco-inst-btns button { flex: 1 1 90px; width: auto !important; height: 40px !important; gap: 6px; padding: 0 10px !important; font: inherit; font-size: 13px; font-weight: 700; }
+  .racco-inst-btns button > span { display: inline; }
+}

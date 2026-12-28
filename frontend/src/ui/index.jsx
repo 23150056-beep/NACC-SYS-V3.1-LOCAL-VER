@@ -636,7 +636,7 @@ export function Tabs({ tabs = [], active, onChange, style = {} }) {
       {tabs.map((t) => {
         const on = t.id === active;
         return (
-          <button key={t.id} type="button" onClick={() => onChange && onChange(t.id)}
+          <button key={t.id} type="button" aria-current={on ? 'true' : undefined} onClick={() => onChange && onChange(t.id)}
             onMouseEnter={(e) => { if (!on) e.currentTarget.style.color = 'var(--text-strong)'; }}
             onMouseLeave={(e) => { if (!on) e.currentTarget.style.color = 'var(--text-muted)'; }}
             style={{ position: 'relative', display: 'inline-flex', alignItems: 'center', gap: 8, padding: '12px 14px', background: 'transparent', border: 'none', cursor: 'pointer', fontFamily: 'var(--font-sans)', fontWeight: on ? 800 : 700, fontSize: 13.5, color: on ? 'var(--blue-700)' : 'var(--text-muted)', transition: 'color var(--dur-fast)' }}>
@@ -774,7 +774,7 @@ export function ConfirmDialog({ open = true, onClose, onConfirm, title, descript
 /* ----------------------------- Drawer ----------------------------- *
  * Right-hand panel for detail + edit. `dismissible` is expected to be wired to
  * a dirty check so a click on the backdrop cannot silently bin typed input. */
-export function Drawer({ open = true, onClose, title, subtitle = null, avatar = null, width = 460, dismissible = true, onDismissBlocked = null, children, footer = null, as = 'div', ...rest }) {
+export function Drawer({ open = true, onClose, title, subtitle = null, avatar = null, width = 460, dismissible = true, onDismissBlocked = null, children, footer = null, headStyle = null, as = 'div', ...rest }) {
   const close = useCallback(() => {
     if (dismissible) onClose?.(); else onDismissBlocked?.();
   }, [dismissible, onClose, onDismissBlocked]);
@@ -784,7 +784,7 @@ export function Drawer({ open = true, onClose, title, subtitle = null, avatar = 
   const isForm = as === 'form';
   const content = (
     <>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '16px 20px', borderBottom: '1px solid var(--border)' }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '16px 20px', borderBottom: '1px solid var(--border)', ...headStyle }}>
         {avatar}
         <div style={{ flex: 1, minWidth: 0 }}>
           <h2 id={titleId} style={{ fontFamily: 'var(--font-display)', fontWeight: 800, fontSize: 17, color: 'var(--text-strong)', margin: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{title}</h2>

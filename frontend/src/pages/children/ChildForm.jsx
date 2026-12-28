@@ -21,6 +21,7 @@ import { TYPED_KEYS, UNREADABLE_TEXT, typedAny, typedFromForm, typedProblems } f
 import CustodianFields from './CustodianFields';
 import PsychologistPicker from './PsychologistPicker';
 import PreferredSession from './PreferredSession';
+import { useDialogBehaviour } from '../../ui/useDialogBehaviour';
 import { EMPTY, NOT_AN_ANSWER, formFromRecord, newIntakeToken } from './recordForm';
 import './form.css';
 
@@ -154,7 +155,8 @@ const snapshot = (f) => JSON.stringify(Object.keys(f).sort()
 
 
 export default function ChildForm({ form, setForm, draftKey, psychologists, socialWorkers = null, blocks = [], error, fieldErrors = null, refusedWith = null, isPsych = false, canReopen = false, others = [], saving = false, onSubmit, onWithdraw, onClose, onReopen, onOpenExisting }) {
-  const [step, setStep] = useState(1);
+  // `_step` is where a link into the form asked it to open (the Assignment step).
+  const [step, setStep] = useState(form._step || 1);
   /* The ISA and the RACC Officer see every record and hold none, so a match is
      not "theirs": it says whose it is (a social worker's own match needs no such
      line, the record is theirs). */
@@ -173,12 +175,12 @@ export default function ChildForm({ form, setForm, draftKey, psychologists, soci
     polishReason.settle(saved.reason);
   };
   // Reopening the form for a different record starts at the beginning again.
-  useEffect(() => { setStep(1); }, [form.id]);
+  useEffect(() => { setStep(form._step || 1); }, [form.id]); // eslint-disable-line react-hooks/exhaustive-deps
   /* Steps already left: their empty required answers say "Required" (a step
      not yet reached is not nagging about what nobody has seen). Next never
      checks anything - the form may still be walked through freely. */
   const [left, setLeft] = useState(() => new Set());
-  const prevStep = useRef(1);
+  const prevStep = useRef(form._step || 1);
   useEffect(() => {
     if (prevStep.current !== step) {
       const was = prevStep.current;
@@ -186,7 +188,7 @@ export default function ChildForm({ form, setForm, draftKey, psychologists, soci
       prevStep.current = step;
     }
   }, [step]);
-  useEffect(() => { setLeft(new Set()); prevStep.current = 1; }, [form.id]);
+  useEffect(() => { setLeft(new Set()); prevStep.current = form._step || 1; }, [form.id]); // eslint-disable-line react-hooks/exhaustive-deps
   const referralInput = useRef(null);
   // The referrals an existing record already has, shown on step 3 of an edit.
   const [existingReferrals, setExistingReferrals] = useState([]);
@@ -237,11 +239,7 @@ export default function ChildForm({ form, setForm, draftKey, psychologists, soci
   };
   const closeRef = useRef(requestClose);
   closeRef.current = requestClose;
-  useEffect(() => {
-    const onKey = (e) => { if (e.key === 'Escape') closeRef.current(); };
-    document.addEventListener('keydown', onKey);
-    return () => document.removeEventListener('keydown', onKey);
-  }, []);
+  const dialog = useDialogBehaviour({ onClose: () => closeRef.current() });
   const isEdit = !!form.id;
   // Draft autosave (create mode only) — debounced write to localStorage so an
   // accidental modal close (or crash) never loses a half-typed intake record.
@@ -573,7 +571,7 @@ export default function ChildForm({ form, setForm, draftKey, psychologists, soci
   }, [focusReq, step]);
   useEffect(() => { if (blockers.length === 0) setNeedOpen(false); }, [blockers.length]);
   return createPortal(
-    <div className="racco-form-overlay" onClick={requestClose}>
+    <div ref={dialog} tabIndex={-1} className="racco-form-overlay" onClick={requestClose} role="dialog" aria-modal="true" aria-label={isEdit ? 'Edit Record' : 'Add Record'}>
       <form className="racco-form-shell" onSubmit={submit} onClick={(e) => e.stopPropagation()}>
         <div className="racco-form-head" style={{ padding: '18px 24px', borderBottom: '1px solid var(--border)', display: 'flex', alignItems: 'center', justifyContent: 'space-between', background: 'var(--ink-50)' }}>
           <div style={{ fontFamily: 'var(--font-display)', fontWeight: 800, fontSize: 17, color: 'var(--text-strong)' }}>{isEdit ? 'Edit Record' : 'Add Record'}</div>

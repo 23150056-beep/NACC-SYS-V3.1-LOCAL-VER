@@ -3,16 +3,33 @@ import api from '../api/client';
 import { useToast } from '../context/ToastContext';
 import { useAssistant } from '../context/AssistantContext';
 import {
-  Badge, Button, Card, Icon, LiveStatus, MiniBar, Note, PAGE, PageHeader, Segmented, StatCard,
+  Badge, Button, Card, EmptyState, Icon, LiveStatus, MiniBar, Note, PAGE, PageHeader, Segmented, StatCard,
   TD, TH, THEAD_ROW, TR,
 } from '../ui';
 import { sendFeedback, censusNarrative } from '../api/assistant';
+import './agencysummary.css';
 
+/* The server counts everything on record; the choice only groups the chart. */
 const RANGES = [
   { value: 'weekly', label: 'Weekly' },
   { value: 'monthly', label: 'Monthly' },
   { value: 'yearly', label: 'Annual' },
 ];
+
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+/* The server's bucket ("2026-07", "2026-W30", "2026") in words. A week is named
+ * by its first day: weeks start on Sunday, as the server's %U counts them. */
+function bucketLabel(bucket) {
+  const month = /^(\d{4})-(\d{2})$/.exec(bucket);
+  if (month) return `${MONTHS[Number(month[2]) - 1]} ${month[1]}`;
+  const week = /^(\d{4})-W(\d{2})$/.exec(bucket);
+  if (!week) return bucket;
+  const year = Number(week[1]);
+  const firstSunday = 1 + ((7 - new Date(Date.UTC(year, 0, 1)).getUTCDay()) % 7);
+  const day = new Date(Date.UTC(year, 0, Math.max(1, firstSunday + (Number(week[2]) - 1) * 7)));
+  return `${MONTHS[day.getUTCMonth()]} ${day.getUTCDate()}, ${year}`;
+}
 const EMPTY = { total: 0, children: 0, by_case_type: {}, per_psychologist: [], trend: [], terminations_by_reason: {}, pending_pre_assessments: 0, caseload_per_psychologist: [], nacc_service_users: { age_groups: [], case_categories: [] }, attendance: { sessions: 0, completed: 0, no_show: 0, unrecorded: 0, upcoming: 0, cancelled: 0, took_place: 0, no_show_rate: null }, first_session_wait: { seen: 0, median_days: null, longest_days: null, before_record: 0, waiting: 0, longest_waiting_days: null }, pre_assessment_duration: { completed: 0, median_days: null, longest_days: null, no_completion_date: 0, completed_before_start: 0, open: 0 } };
 
 const days = (n) => `${n} ${n === 1 ? 'day' : 'days'}`;
@@ -59,9 +76,9 @@ export default function AgencySummary() {
   const { drafting } = useAssistant();
   const [range, setRange] = useState('monthly');
   const [data, setData] = useState(null);
-  // Which range `data` was fetched for: a draft is written from the figures on
-  // screen, so it waits until they are the chosen period's.
-  const [dataRange, setDataRange] = useState(null);
+  const [dataRange, setDataRange] = useState(null); // how `data` is grouped
+  const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   const [narrative, setNarrative] = useState(null); // { text, jobId }
   const [narrativeBusy, setNarrativeBusy] = useState(false);
   // The server's sentence when it refused a draft (422); it stays until the next try.
@@ -72,34 +89,25 @@ export default function AgencySummary() {
   // The answer to "was it useful": null, 'useful' or 'not_useful'. One answer per
   // draft - the usage metrics count each draft once.
   const [verdict, setVerdict] = useState(null);
-  // The draft request that is out. A new period ends its wait and its answer is
-  // dropped (the server still finishes it and logs the job).
+  // The draft request that is out. Leaving the page ends its wait and its answer
+  // is dropped (the server still finishes it and logs the job).
   const narrativeFlight = useRef(null);
   const [note, setNote] = useState(''); // the page's polite announcement
 
   useEffect(() => {
     let live = true;
+    setFailed(false);
     api.get(`/reports/summary/?range=${range}`)
       .then((r) => { if (live) { setData(r.data); setDataRange(range); } })
-      .catch(() => { if (live) { setData(EMPTY); setDataRange(range); } });
+      // The figures already on screen stay: a failure must never read as zero.
+      .catch(() => { if (live) setFailed(true); });
     return () => { live = false; };
-  }, [range]);
-
-  // A narrative describes one period. Choosing another clears it - the old words
-  // under a new heading would be read as that period's - and ends any request
-  // still out for the old one.
-  const chooseRange = (next) => {
-    if (next === range) return;
-    narrativeFlight.current?.abort();
-    narrativeFlight.current = null;
-    setNarrative(null);
-    setNarrativeRefusal('');
-    setNarrativeBusy(false);
-    setVerdict(null);
-    setNote('');
-    setRange(next);
-  };
+  }, [range, attempt]);
   useEffect(() => () => narrativeFlight.current?.abort(), []);
+
+  // The newest bar is the one asked about: a long chart opens scrolled to it.
+  const chartRef = useRef(null);
+  useEffect(() => { const el = chartRef.current; if (el) el.scrollLeft = el.scrollWidth; }, [data]);
 
   const downloadCsv = async () => {
     try {
@@ -146,7 +154,7 @@ export default function AgencySummary() {
     try {
       // Only finished figures — the model restates these and computes nothing.
       const { draft, job_id } = await censusNarrative({
-        period: range,
+        period: 'all records to date',
         completed_pre_assessments: d.total,
         children_seen: d.children,
         pending_pre_assessments: d.pending_pre_assessments,
@@ -156,7 +164,7 @@ export default function AgencySummary() {
       setNarrative({ text: draft, jobId: job_id });
       setNote('Narrative drafted. Review it before it goes in any report.');
     } catch (err) {
-      // Ended by choosing another period (or leaving): nothing to report.
+      // Ended by leaving: nothing to report.
       if (controller.signal.aborted) return;
       const detail = err.response?.data?.detail;
       if (err.response?.status === 422 && detail) {
@@ -207,56 +215,77 @@ export default function AgencySummary() {
     ...(d.caseload_per_psychologist || []).map((p) => p.name),
   ])];
 
+  if (!data) {
+    return (
+      <div style={PAGE}>
+        <PageHeader title="Agency Summary" subtitle="All records to date · RACCO I" />
+        <Card padding="0">
+          {failed ? (
+            <EmptyState icon={<Icon name="alert-triangle" size={24} />} title="Could not load the summary"
+              description="Check your connection, then try again."
+              action={<Button variant="secondary" size="sm" onClick={() => setAttempt((n) => n + 1)}>Try again</Button>} />
+          ) : <p role="status" style={{ padding: 20, fontSize: 13.5, color: 'var(--text-muted)' }}>Loading the figures…</p>}
+        </Card>
+      </div>
+    );
+  }
+
   return (
-    <div style={PAGE} className="racco-print-area">
+    <div style={PAGE} className="racco-print-area racco-summary">
       <LiveStatus text={note} />
-      <PageHeader
-        title="Agency Summary"
-        subtitle={`${RANGES.find((r) => r.value === range)?.label || range} · RACCO I`}
-      >
+      <PageHeader title="Agency Summary" subtitle="All records to date · RACCO I">
         <span className="racco-no-print" style={{ display: 'inline-flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
-          <Segmented options={RANGES} value={range} onChange={chooseRange} label="Summary range" />
           <Button variant="secondary" onClick={downloadCsv} iconLeft={<Icon name="download" size={17} />}>Export CSV</Button>
           <Button variant="secondary" onClick={() => window.print()} iconLeft={<Icon name="printer" size={17} />}>Print</Button>
         </span>
       </PageHeader>
 
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 12 }}>
-        <StatCard label="Completed pre-assessments" value={d.total} tone="brand" icon={<Icon name="clipboard-check" size={18} />} hint="closed in this period" />
-        <StatCard label="Children seen" value={d.children} tone="success" icon={<Icon name="users" size={18} />} hint="distinct children" />
+      <div className="racco-sum-stats">
+        <StatCard label="Completed pre-assessments" value={d.total} tone="brand" icon={<Icon name="clipboard-check" size={18} />} hint="on record to date" />
+        <StatCard label="Children seen" value={d.children} tone="success" icon={<Icon name="users" size={18} />} hint="with a completed pre-assessment" />
         <StatCard label="Pending pre-assessments" value={d.pending_pre_assessments} tone="amber" icon={<Icon name="hourglass" size={18} />} hint="active children, not finished yet" />
       </div>
 
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: 12 }}>
-        <Card title="Completed sessions over time" padding="14px 16px">
+      <div className="racco-sum-charts">
+        <Card title="Completed pre-assessments over time" padding="14px 16px">
+          <div className="racco-no-print" style={{ marginBottom: 10 }}>
+            <Segmented options={RANGES} value={range} onChange={setRange} label="Group the chart by" />
+            {failed && (
+              <p role="alert" style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', marginTop: 8, fontSize: 13, color: 'var(--red-700)' }}>
+                Could not regroup the chart. It still shows the last one.
+                <Button variant="secondary" size="sm" onClick={() => setAttempt((n) => n + 1)}>Try again</Button>
+              </p>
+            )}
+          </div>
           {trend.length === 0 ? (
-            <p style={{ fontSize: 12.5, color: 'var(--text-muted)' }}>No sessions in this period.</p>
+            <p style={{ fontSize: 13, color: 'var(--text-muted)' }}>No completed pre-assessments yet.</p>
           ) : (
             <>
-              {/* Plain bars rather than a charting library: this is one series
-                  of six to nine integers, and the count is printed on each bar
-                  — a tooltip nobody can read on paper was doing the same job. */}
-              <div style={{ display: 'flex', alignItems: 'flex-end', gap: 8, height: 180, borderBottom: '1px solid var(--border)' }}>
-                {trend.map((t) => (
-                  <div key={t.bucket} style={{ flex: 1, display: 'flex', flexDirection: 'column', justifyContent: 'flex-end', alignItems: 'center', height: '100%' }}>
-                    <span className="racco-mono" style={{ fontSize: 10.5, fontWeight: 600, color: 'var(--text-muted)', marginBottom: 3 }}>{t.count}</span>
-                    <div style={{ width: '100%', background: 'var(--blue-600)', borderRadius: '5px 5px 0 0', height: `${Math.round((t.count / trendMax) * 92)}%` }} />
-                  </div>
-                ))}
+              {/* Plain bars rather than a charting library: one series of
+                  integers, and the count is printed on each bar - a tooltip
+                  nobody can read on paper was doing the same job. */}
+              <div ref={chartRef} className="racco-scroll racco-sum-scroll" role="region" aria-label="Completed pre-assessments over time" tabIndex={0}>
+                <ul className="racco-sum-bars">
+                  {trend.map((t) => (
+                    <li key={t.bucket}>
+                      <span className="racco-sum-count">{t.count}</span>
+                      <span className="racco-sum-track" aria-hidden="true"><span style={{ height: `${Math.round((t.count / trendMax) * 100)}%` }} /></span>
+                      <span className="racco-sum-bucket">{bucketLabel(t.bucket)}</span>
+                    </li>
+                  ))}
+                </ul>
               </div>
-              <div style={{ display: 'flex', gap: 8, paddingTop: 6 }}>
-                {trend.map((t) => (
-                  <span key={t.bucket} style={{ flex: 1, textAlign: 'center', fontWeight: 600, fontSize: 10.5, color: 'var(--text-muted)' }}>{t.bucket}</span>
-                ))}
-              </div>
+              <p style={{ fontSize: 12.5, color: 'var(--text-muted)', marginTop: 10 }}>
+                Grouped by each pre-assessment’s date{dataRange === 'weekly' ? ', weeks named by their first day' : ''}.
+              </p>
             </>
           )}
         </Card>
 
-        <Card title="Active case mix" padding="14px 16px">
+        <Card title="Completed pre-assessments by case type" padding="14px 16px">
           <div style={{ display: 'flex', flexDirection: 'column', gap: 11 }}>
             {caseMix.length === 0
-              ? <p style={{ fontSize: 12.5, color: 'var(--text-muted)' }}>No active cases.</p>
+              ? <p style={{ fontSize: 13, color: 'var(--text-muted)' }}>No completed pre-assessments yet.</p>
               : caseMix.map(([k, v]) => <MiniBar key={k} label={k} value={v} pct={`${Math.round((v / caseMixMax) * 100)}%`} />)}
           </div>
         </Card>
@@ -265,11 +294,13 @@ export default function AgencySummary() {
       {/* The whole card, not just its button: hiding only the button would
           leave "No narrative drafted yet." with no way to draft one. */}
       {drafting && (
+        // An undrafted narrative is left off the printed page.
+        <div className={narrative ? undefined : 'racco-no-print'}>
         <Card
           title="Narrative summary"
           actions={(
             <Button id="narrative-draft-btn" variant="secondary" size="sm" onClick={writeNarrative}
-                    disabled={narrativeBusy || dataRange !== range || !!narrativeOff} className="racco-no-print"
+                    disabled={narrativeBusy || !!narrativeOff} className="racco-no-print"
                     aria-describedby={narrativeOff ? 'narrative-off' : undefined}>
               {narrativeBusy ? 'Writing…' : narrative ? 'Re-draft' : 'Draft narrative'}
             </Button>
@@ -331,13 +362,14 @@ export default function AgencySummary() {
             )}
           </div>
         </Card>
+        </div>
       )}
 
       <Card eyebrow="NACC-SAMD reporting" title="Service users (current)" padding="0">
         {/* A table that can scroll sideways is a region the keyboard can reach and
             scroll (axe: scrollable-region-focusable); it overflows once the side
             rails take their share of a 1280px window. */}
-        <div className="racco-scroll" style={{ overflowX: 'auto' }} role="region" aria-label="Service users by age group and sex" tabIndex={0}>
+        <div className="racco-scroll racco-sum-scroll" style={{ overflowX: 'auto' }} role="region" aria-label="Service users by age group and sex" tabIndex={0}>
           <table style={{ width: '100%', borderCollapse: 'collapse' }}>
             <thead><tr style={THEAD_ROW}>
               {['Age group', 'Male', 'Female', 'Total'].map((h) => <th key={h} scope="col" style={TH}>{h}</th>)}
@@ -371,7 +403,7 @@ export default function AgencySummary() {
         </Note>
       </Card>
 
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: 12 }}>
+      <div className="racco-sum-three">
         {/* Attendance, by the one definition in clinical/reports.py that the
             assistant's statistics use too — so "what's our no-show rate?"
             and this card cannot disagree. The rule is printed on the card:
@@ -434,10 +466,13 @@ export default function AgencySummary() {
           rule="Counted from a pre-assessment’s start date to the day it was completed. Pending and in-progress ones are left out until they are completed."
         />
 
+      </div>
+
+      <div className="racco-sum-two">
         <Card title="Terminations by reason" padding="14px 16px">
           <div style={{ display: 'flex', flexDirection: 'column', gap: 11 }}>
             {terminations.length === 0
-              ? <p style={{ fontSize: 12.5, color: 'var(--text-muted)' }}>No terminations in this period.</p>
+              ? <p style={{ fontSize: 12.5, color: 'var(--text-muted)' }}>No cases have been closed.</p>
               : terminations.map(([k, v]) => (
                 <MiniBar key={k} label={k} value={v} pct={`${Math.round((v / termMax) * 100)}%`} color="var(--amber-500)" />
               ))}
@@ -445,14 +480,14 @@ export default function AgencySummary() {
         </Card>
 
         <Card eyebrow="Clinical team" title="Activity &amp; caseload" padding="0">
-          <div className="racco-scroll" style={{ overflowX: 'auto' }} role="region" aria-label="Completed pre-assessments and active caseload by psychologist" tabIndex={0}>
+          <div className="racco-scroll racco-sum-scroll" style={{ overflowX: 'auto' }} role="region" aria-label="Completed pre-assessments and active caseload by psychologist" tabIndex={0}>
             <table style={{ width: '100%', borderCollapse: 'collapse' }}>
               <thead><tr style={THEAD_ROW}>
-                {['Psychologist', 'Pre-assessments', 'Active caseload'].map((h) => <th key={h} scope="col" style={TH}>{h}</th>)}
+                {['Psychologist', 'Completed pre-assessments', 'Active caseload'].map((h) => <th key={h} scope="col" style={{ ...TH, whiteSpace: 'normal' }}>{h}</th>)}
               </tr></thead>
               <tbody>
                 {psychNames.length === 0
-                  ? <tr><td colSpan={3} style={{ padding: 16, color: 'var(--text-faint)', fontSize: 12.5 }}>No activity in this period.</td></tr>
+                  ? <tr><td colSpan={3} style={{ padding: 16, color: 'var(--text-faint)', fontSize: 12.5 }}>No caseload or completed pre-assessments yet.</td></tr>
                   : psychNames.map((name) => (
                     <tr key={name} style={TR}>
                       <td style={{ ...TD, fontWeight: 700, color: 'var(--text-strong)' }}>{name}</td>

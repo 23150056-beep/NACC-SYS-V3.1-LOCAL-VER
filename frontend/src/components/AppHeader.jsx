@@ -346,7 +346,7 @@ export default function AppHeader() {
           const badge = badgeFor(t.id);
           return (
             <button
-              key={t.id} type="button" title={t.label} aria-label={t.label} aria-current={on ? 'page' : undefined}
+              key={t.id} type="button" title={t.label} aria-label={badge > 0 ? `${t.label}, ${badge} waiting` : t.label} aria-current={on ? 'page' : undefined}
               onClick={() => navigate(t.to)}
               style={{
                 position: 'relative', width: layout.tabWidth, minWidth: layout.phone ? 32 : 36, height: 44, border: 'none',

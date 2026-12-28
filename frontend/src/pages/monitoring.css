@@ -20,21 +20,28 @@
 }
 .racco-mon-name:hover { text-decoration: underline; }
 .racco-mon-sub { font-size: 13px; line-height: 1.4; color: var(--text-muted); }
+.racco-mon-row { transition: background var(--dur-fast) var(--ease-out); }
 .racco-mon-row:hover { background: var(--blue-50); }
+
+.racco-mon-table { width: 100%; border-collapse: collapse; table-layout: fixed; font-family: var(--font-sans); }
+.racco-mon-table th { overflow: hidden; }
+.racco-mon-line { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.racco-mon-nowrap { white-space: nowrap; }
 
 .racco-mon-clamp {
   display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
-  font-size: 14px; line-height: 1.45; color: var(--text-body);
+  font-size: 14px; line-height: 1.45; color: var(--text-body); overflow-wrap: anywhere;
 }
 
-/* ---- Phone cards (under 640px) ---- */
+/* ---- Cards (a pane under 760px) ---- */
 .racco-mon-cards { list-style: none; margin: 0; padding: 0; }
 .racco-mon-card { display: block; padding: 12px 14px 14px; border-bottom: 1px solid var(--divider-row); cursor: pointer; }
 .racco-mon-card-top { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .racco-mon-card-main { flex: 1; min-width: 0; }
 .racco-mon-card .racco-mon-name { min-height: 28px; white-space: normal; }
-.racco-mon-card-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
-.racco-mon-card-note { margin: 8px 0 0; }
+.racco-mon-card-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin-top: 8px; }
+.racco-mon-card-note { margin: 6px 0 0; }
+.racco-mon-card-foot { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 12px; margin-top: 6px; }
 
 @media (max-width: 639px) {
   .racco-mon-search { flex: 1 1 100%; min-width: 0; }
@@ -43,5 +50,6 @@
   .racco-mon-toolbar button { min-height: 44px; }
   .racco-mon-toolbar [role="tablist"] button { padding-left: 16px !important; padding-right: 16px !important; font-size: 13px !important; }
   .racco-mon-clear { min-width: 44px; min-height: 44px; }
+  .racco-mon-card-top button[aria-label^="Add remark"] { min-width: 44px !important; min-height: 44px !important; }
   .racco-mon-empty button { min-height: 44px; }
 }

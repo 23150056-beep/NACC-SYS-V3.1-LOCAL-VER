@@ -6,19 +6,39 @@ import {
   Alert, Badge, Button, EmptyState, FilterPills, Icon, Input, PAGE, PageHeader, Select, Skeleton,
 } from '../ui';
 import { ACTION_META, eventDestination, eventText } from '../utils/activity';
-import { clock, exactDate, shortDate } from '../utils/time';
+import { addDays, agencyDay, agencyToday } from '../utils/agencyTime';
+import { clock, exactDate, weekdayDate } from '../utils/time';
+import { isIdle, onWake } from '../utils/idle';
 
 /* The audit trail: every line the feed behind the bell and the right rail
  * leaves out of view, filtered and paged (backend activity/views.py `trail`).
  * Every filter lives in the address, so a link reproduces the view. */
 
 const PAGE_SIZE = 50;
+const POLL_MS = 60000;
+
+// Rows arrive newest first, so a day's rows sit together.
+function byDay(rows) {
+  const today = agencyToday();
+  const yesterday = addDays(today, -1);
+  const groups = [];
+  rows.forEach((e) => {
+    const day = agencyDay(e.created_at);
+    if (groups[groups.length - 1]?.day !== day) {
+      const title = day === today ? 'Today' : day === yesterday ? 'Yesterday' : weekdayDate(day);
+      groups.push({ day, title, rows: [] });
+    }
+    groups[groups.length - 1].rows.push(e);
+  });
+  return groups;
+}
 
 const ACTION_LABEL = {
   created: 'Created', updated: 'Edited', archived: 'Archived', login: 'Signed in',
   requested: 'Asked a psychologist', accepted: 'Accepted a case', declined: 'Declined a case',
   withdrawn: 'Withdrew a request', finalized: 'Finalized a case study', reopened: 'Reopened',
   removed: 'Removed a duplicate', exported: 'Exported a list', transferred: 'Moved records', cancelled: 'Cancelled a session',
+  flagged: 'Session not marked, or a no-show',
 };
 
 const CATEGORY_PILLS = [
@@ -81,6 +101,7 @@ export default function AuditTrail() {
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
   const [reload, setReload] = useState(0);
+  const [fresh, setFresh] = useState(null);       // a newer first page, not yet shown
   const seq = useRef(0);
   const top = useRef(null);
   const statusRef = useRef(null);
@@ -109,10 +130,12 @@ export default function AuditTrail() {
   }, [qText, q, change]);
 
   const query = [category, action, q, from, to, child, page].join('|');
+  const params_ = useRef(null);
   useEffect(() => {
     const mine = ++seq.current;
     setLoading(true);
     setError('');
+    setFresh(null);
     const p = { page, page_size: PAGE_SIZE };
     if (category) p.category = category;
     if (action) p.action = action;
@@ -120,6 +143,7 @@ export default function AuditTrail() {
     if (from) p.date_from = from;
     if (to) p.date_to = to;
     if (child) p.child = child;
+    params_.current = p;
     api.get('/activity/trail/', { params: p })
       .then((r) => { if (mine === seq.current) { setData(r.data); setLoading(false); } })
       .catch((e) => {
@@ -129,6 +153,29 @@ export default function AuditTrail() {
       });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [query, reload]);
+
+  // Look for new lines while page 1 is in view. They wait behind a button, so
+  // the list never moves under the reader.
+  const newest = data?.results?.reduce((max, e) => Math.max(max, e.id), 0) ?? null;
+  useEffect(() => {
+    if (page !== 1 || newest === null || loading) return undefined;
+    const look = () => {
+      if (document.visibilityState !== 'visible' || isIdle()) return;
+      const mine = seq.current;
+      api.get('/activity/trail/', { params: params_.current })
+        .then((r) => { if (mine === seq.current && r.data.results.some((e) => e.id > newest)) setFresh(r.data); })
+        .catch(() => {});     // the next round tries again
+    };
+    const t = setInterval(look, window.__RACCO_LIVE_REFRESH_MS || POLL_MS);
+    const stopWake = onWake(look);
+    return () => { clearInterval(t); stopWake(); };
+  }, [page, newest, loading]);
+  const freshCount = fresh ? fresh.results.filter((e) => e.id > newest).length : 0;
+  const showFresh = () => {
+    setData(fresh);
+    setFresh(null);
+    statusRef.current?.focus({ preventScroll: true });
+  };
 
   // A new page starts at its top, not wherever the last one was scrolled to.
   useEffect(() => {
@@ -155,8 +202,7 @@ export default function AuditTrail() {
   const goTo = (n) => change({ page: n }, { keepPage: true });
 
   return (
-    <div style={PAGE}>
-      <div ref={top} style={{ scrollMarginTop: 8 }} />
+    <div ref={top} style={{ ...PAGE, scrollMarginTop: 8 }}>
       <PageHeader title="Audit trail" subtitle={SUBTITLE[role] || SUBTITLE.Staff} />
 
       <div className="racco-glass" style={{ background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 'var(--radius-lg)', overflow: 'hidden' }}>
@@ -181,14 +227,16 @@ export default function AuditTrail() {
                 {Object.keys(ACTION_META).map((a) => <option key={a} value={a}>{ACTION_LABEL[a] || a}</option>)}
               </Select>
             </div>
-            <label style={{ display: 'flex', flexDirection: 'column', gap: 2, fontSize: 11, fontWeight: 700, color: 'var(--text-muted)', flex: '0 1 140px', minWidth: 130 }}>
-              From
-              <Input size="sm" type="date" value={from} max={to || undefined} onChange={(e) => change({ from: e.target.value })} />
-            </label>
-            <label style={{ display: 'flex', flexDirection: 'column', gap: 2, fontSize: 11, fontWeight: 700, color: 'var(--text-muted)', flex: '0 1 140px', minWidth: 130 }}>
-              To
-              <Input size="sm" type="date" value={to} min={from || undefined} onChange={(e) => change({ to: e.target.value })} />
-            </label>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, flex: '1 1 260px', maxWidth: 330 }}>
+              <label style={{ display: 'flex', flexDirection: 'column', gap: 2, fontSize: 11, fontWeight: 700, color: 'var(--text-muted)', flex: '1 1 142px', minWidth: 0 }}>
+                From
+                <Input size="sm" type="date" value={from} max={to || undefined} onChange={(e) => change({ from: e.target.value })} />
+              </label>
+              <label style={{ display: 'flex', flexDirection: 'column', gap: 2, fontSize: 11, fontWeight: 700, color: 'var(--text-muted)', flex: '1 1 142px', minWidth: 0 }}>
+                To
+                <Input size="sm" type="date" value={to} min={from || undefined} onChange={(e) => change({ to: e.target.value })} />
+              </label>
+            </div>
             {active && <Button variant="outline" size="sm" onClick={clear}>Clear filters</Button>}
           </div>
           {child && (
@@ -205,8 +253,17 @@ export default function AuditTrail() {
           )}
         </div>
 
-        <div ref={statusRef} tabIndex={-1} role="status" aria-live="polite" style={{ outline: 'none', padding: '8px 14px', fontSize: 12, color: 'var(--text-muted)', borderBottom: '1px solid var(--divider-row)', minHeight: 33 }}>
-          {data && !error ? (count === 0 ? 'No events' : pastEnd ? `${count.toLocaleString()} events, none on page ${shown}` : `Showing ${firstN.toLocaleString()}-${lastN.toLocaleString()} of ${count.toLocaleString()}`) : ''}
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8, padding: '6px 14px', minHeight: 49, borderBottom: '1px solid var(--divider-row)' }}>
+          <div ref={statusRef} tabIndex={-1} role="status" aria-live="polite" style={{ outline: 'none', fontSize: 12, color: 'var(--text-muted)' }}>
+            {data && !error ? (count === 0 ? 'No events' : pastEnd ? `${count.toLocaleString()} events, none on page ${shown}` : `Showing ${firstN.toLocaleString()}-${lastN.toLocaleString()} of ${count.toLocaleString()}`) : ''}
+          </div>
+          <div role="status">
+            {freshCount > 0 && !error && (
+              <Button variant="secondary" size="sm" iconLeft={<Icon name="arrow-up" size={14} />} onClick={showFresh}>
+                {freshCount >= size ? `${size}+` : freshCount} new - show
+              </Button>
+            )}
+          </div>
         </div>
 
         {error ? (
@@ -235,8 +292,14 @@ export default function AuditTrail() {
             action={active ? <Button variant="outline" size="sm" onClick={clear}>Clear filters</Button> : null}
           />
         ) : (
-          <ul style={{ listStyle: 'none', margin: 0, padding: 0, opacity: loading ? 0.6 : 1, transition: 'opacity var(--dur-fast)' }}>
-            {rows.map((e) => {
+          <div style={{ opacity: loading ? 0.6 : 1, transition: 'opacity var(--dur-fast)' }}>
+          {byDay(rows).map((group) => (
+          <section key={group.day} aria-labelledby={`trail-${group.day}`}>
+          <h2 id={`trail-${group.day}`} style={{ margin: 0, padding: '9px 14px 7px', fontFamily: 'var(--font-sans)', fontSize: 12, fontWeight: 800, letterSpacing: '0.04em', textTransform: 'uppercase', color: 'var(--text-muted)', background: 'var(--ink-25)', borderBottom: '1px solid var(--divider-row)' }}>
+            {group.title}
+          </h2>
+          <ul style={{ listStyle: 'none', margin: 0, padding: 0 }}>
+            {group.rows.map((e) => {
               const meta = ACTION_META[e.action] || ACTION_META.created;
               const cat = CATEGORY_BADGE[e.category];
               return (
@@ -254,7 +317,7 @@ export default function AuditTrail() {
                     <div style={{ display: 'flex', flexWrap: 'wrap', gap: '2px 8px', alignItems: 'center', marginTop: 3, fontSize: 11.5, color: 'var(--text-muted)' }}>
                       <span>{e.actor_label || 'System'}</span>
                       <span aria-hidden="true">&middot;</span>
-                      <time dateTime={e.created_at} title={exactDate(e.created_at)}>{shortDate(e.created_at)}, {clock(e.created_at)}</time>
+                      <time dateTime={e.created_at} title={exactDate(e.created_at)}>{clock(e.created_at)}</time>
                       {isAdmin && cat && <Badge tone={cat.tone} size="sm">{cat.label}</Badge>}
                     </div>
                   </div>
@@ -262,6 +325,9 @@ export default function AuditTrail() {
               );
             })}
           </ul>
+          </section>
+          ))}
+          </div>
         )}
 
         {/* The nav's right padding keeps Next clear of the floating assistant button. */}

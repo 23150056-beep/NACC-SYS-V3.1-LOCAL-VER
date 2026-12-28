@@ -1,67 +1,29 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { agencyDay, clock, weekdayDate } from '../../utils/time';
-import { SESSION_MINUTES, lengthNote, scheduleName } from '../../utils/child';
 import { Button, Icon } from '../../ui';
-import { useToast } from '../../context/ToastContext';
-import {
-  PURPOSES, STATUS_COLOR, STATUS_LABEL, canRecordOutcome, daysOfLeave, filterAppointments, inWords, isoOf, todayIso,
-} from './scheduleHelpers';
+import { daysOfLeave, filterAppointments, inWords, isoOf, isUnmarked, canRecordOutcome, todayIso } from './scheduleHelpers';
+import { NoSessions, SessionList, endOf, sortByStart, useMinute } from './SessionList';
 
-/* The minute, from a clock that ticks once a minute: "in 20 min" must age. */
-function useMinute() {
-  const [now, setNow] = useState(() => new Date());
-  useEffect(() => {
-    const tick = () => setNow(new Date());
-    const id = setInterval(tick, 60000);
-    document.addEventListener('visibilitychange', tick);
-    return () => { clearInterval(id); document.removeEventListener('visibilitychange', tick); };
-  }, []);
-  return now;
-}
-
-const sortByStart = (list) => [...list].sort((x, y) => new Date(x.start) - new Date(y.start));
-
-/* One session in the list: the row opens the card; a past one that is still
-   scheduled offers its outcome to whoever may record it (the card's rule),
-   through the same confirm. The buttons sit beside the row button, not inside
-   it. */
-function Row({ a, now, user, role, onPick, askOutcome }) {
-  const toast = useToast();
-  const start = new Date(a.start);
-  const end = new Date(start.getTime() + (a.duration_minutes || SESSION_MINUTES) * 60000);
-  const purpose = PURPOSES.find((p) => p.v === a.purpose)?.label || a.purpose;
-  const quick = a.status === 'scheduled' && start <= now && canRecordOutcome(a, user, role);
-  return (
-    <li className="racco-today-row">
-      <button type="button" className="racco-btn racco-today-open" onClick={() => onPick(a)}>
-        <span aria-hidden="true" className="racco-today-dot" style={{ background: STATUS_COLOR[a.status] || 'var(--blue-600)' }} />
-        <span style={{ minWidth: 0, flex: 1 }}>
-          <span className="racco-today-time">{clock(start)} – {clock(end)}{lengthNote(a.duration_minutes)}</span>
-          <span className="racco-today-name">{scheduleName(a)}</span>
-          <span className="racco-today-sub">
-            {purpose} · {STATUS_LABEL[a.status] || a.status}{a.psychologist_name ? ` · ${a.psychologist_name}` : ''}
-          </span>
-        </span>
-      </button>
-      {quick && (
-        <div className="racco-today-actions" role="group" aria-label={`Record the outcome for ${scheduleName(a)}`}>
-          <Button size="sm" variant="primary" iconLeft={<Icon name="check" size={14} />}
-            onClick={() => askOutcome(a, 'complete')}>Completed</Button>
-          <Button size="sm" variant="secondary" iconLeft={<Icon name="alert-triangle" size={14} />}
-            onClick={() => { if (new Date(a.start) > new Date()) { toast.info('This session has not happened yet.'); return; } askOutcome(a, 'no_show'); }}>No-show</Button>
-        </div>
-      )}
-    </li>
-  );
+/* The names of those away on a day, for the lists. */
+export function awayNames(leave, iso, { isPsych, user, calPsy }) {
+  const names = new Map();
+  for (const l of leave) {
+    if (isPsych && String(l.psychologist) !== String(user?.id)) continue;
+    if (calPsy && String(l.psychologist) !== String(calPsy)) continue;
+    if (daysOfLeave(l).includes(iso)) names.set(l.psychologist, l.psychologist_name || 'Someone');
+  }
+  return [...names.values()];
 }
 
 /* The Today tab: today's sessions in time order, who is away, and what is
    next; or, after a click on a calendar day, that day's list with a way back.
-   It honours the status chips and "Only my children" the calendar honours. */
+   Sessions already over fold into "Earlier today". It honours the status chips
+   and "Only my children" the calendar honours. */
 export default function TodayTab({
-  appointments, todayAppointments, leave, filters, day, onBackToToday, user, role, isPsych, onPick, askOutcome,
+  appointments, todayAppointments, leave, filters, day, onBackToToday, user, role, isPsych, onPick, askOutcome, readState, onRetry,
 }) {
   const now = useMinute();
+  const [showEarlier, setShowEarlier] = useState(false);
   const iso = day ? isoOf(day) : todayIso();
   const isToday = iso === todayIso();
   // Today's list has its own read; another day comes from the calendar's.
@@ -69,23 +31,22 @@ export default function TodayTab({
     filterAppointments(isToday ? todayAppointments : appointments, filters)
       .filter((a) => agencyDay(a.start) === iso),
   ), [isToday, todayAppointments, appointments, filters, iso]);
-  const away = useMemo(() => {
-    const names = new Map();
-    for (const l of leave) {
-      if (isPsych && String(l.psychologist) !== String(user?.id)) continue;
-      if (filters.calPsy && String(l.psychologist) !== String(filters.calPsy)) continue;
-      if (daysOfLeave(l).includes(iso)) names.set(l.psychologist, l.psychologist_name || 'Someone');
-    }
-    return [...names.values()];
-  }, [leave, isPsych, user?.id, filters.calPsy, iso]);
+  const away = useMemo(() => awayNames(leave, iso, { isPsych, user, calPsy: filters.calPsy }), [leave, isPsych, user, filters.calPsy, iso]);
 
-  const next = isToday
-    ? items.find((a) => a.status === 'scheduled' && new Date(a.start) > now)
-    : null;
+  const next = isToday ? items.find((a) => a.status === 'scheduled' && new Date(a.start) > now) : null;
+  const tags = {};
+  if (isToday) {
+    for (const a of items) if (a.status === 'scheduled' && new Date(a.start) <= now && endOf(a) > now) tags[a.id] = 'Now';
+    if (next) tags[next.id] = 'Next';
+  }
+  const earlier = isToday ? items.filter((a) => endOf(a) <= now) : [];
+  const rest = items.filter((a) => !earlier.includes(a));
+  const unmarked = earlier.filter((a) => isUnmarked(a, now) && canRecordOutcome(a, user, role)).length;
   const heading = isToday ? 'Today' : weekdayDate(iso);
   const nextLine = !isToday ? '' : next
     ? `Next: ${clock(next.start)}, ${inWords(Math.max(0, Math.ceil((new Date(next.start) - now) / 60000)))}`
     : items.some((a) => a.status === 'scheduled') ? 'No more sessions to come today' : '';
+  const listProps = { now, tags, user, role, onPick, askOutcome };
 
   return (
     <div className="racco-today">
@@ -95,7 +56,7 @@ export default function TodayTab({
       <div>
         <h2 className="racco-panel-h">{heading}</h2>
         <div className="racco-panel-sub">
-          {isToday ? `${weekdayDate(iso)} · ` : ''}{items.length} {items.length === 1 ? 'session' : 'sessions'}
+          {isToday ? weekdayDate(iso) : ''}{readState ? '' : `${isToday ? ' · ' : ''}${items.length} ${items.length === 1 ? 'session' : 'sessions'}`}
         </div>
       </div>
       {nextLine && (
@@ -107,15 +68,17 @@ export default function TodayTab({
           <span><strong>{isToday ? 'Away today' : 'Away'}:</strong> {away.join(', ')}</span>
         </div>
       )}
-      {items.length === 0 ? (
-        <p className="racco-panel-empty">No sessions {isToday ? 'today' : `on ${weekdayDate(iso)}`}.</p>
-      ) : (
-        <ul className="racco-today-list">
-          {items.map((a) => (
-            <Row key={a.id} a={a} now={now} user={user} role={role} onPick={onPick} askOutcome={askOutcome} />
-          ))}
-        </ul>
+      {items.length === 0 && (
+        <NoSessions readState={readState} onRetry={onRetry}>No sessions {isToday ? 'today' : `on ${weekdayDate(iso)}`}.</NoSessions>
       )}
+      {earlier.length > 0 && (
+        <button type="button" className="racco-btn racco-today-fold" aria-expanded={showEarlier} onClick={() => setShowEarlier((v) => !v)}>
+          <Icon name={showEarlier ? 'chevron-down' : 'chevron-right'} size={15} />
+          Earlier today ({earlier.length}){unmarked > 0 && <span className="racco-today-foldnote">{unmarked} to mark</span>}
+        </button>
+      )}
+      {showEarlier && earlier.length > 0 && <SessionList items={earlier} {...listProps} />}
+      {rest.length > 0 && <SessionList items={rest} {...listProps} />}
     </div>
   );
 }

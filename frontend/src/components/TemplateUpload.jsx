@@ -1,3 +1,4 @@
+import '../pages/preassessment.css';
 import { useRef, useState } from 'react';
 import api from '../api/client';
 import { useConfirm } from '../context/ConfirmContext';
@@ -121,9 +122,9 @@ export default function TemplateUpload({ formType = 'clinical_interview', onSave
               {draft.fields.map((f, i) => {
                 const section = f.field_type === 'section';
                 return (
-                  <div key={i} style={{ display: 'flex', gap: 8, alignItems: 'center', padding: section ? '8px 8px 6px' : '0 8px', background: section ? 'var(--ink-50)' : 'transparent', borderRadius: 'var(--radius-md)', marginTop: section && i > 0 ? 6 : 0 }}>
+                  <div key={i} className="racco-tplrow" style={{ display: 'flex', gap: 8, alignItems: 'center', padding: section ? '8px 8px 6px' : '0 8px', background: section ? 'var(--ink-50)' : 'transparent', borderRadius: 'var(--radius-md)', marginTop: section && i > 0 ? 6 : 0 }}>
                     <span className="racco-mono" style={{ width: 26, flex: 'none', fontSize: 11.5, color: 'var(--text-faint)', textAlign: 'right' }}>{i + 1}</span>
-                    <div style={{ width: 172, flex: 'none' }}>
+                    <div className="racco-tpltype" style={{ width: 172, flex: 'none' }}>
                       <Select size="sm" value={f.field_type} aria-label={`Type of field ${i + 1}`}
                         onChange={(e) => setField(i, { field_type: e.target.value })}>
                         {FIELD_TYPES.map((t) => <option key={t.v} value={t.v}>{t.label}</option>)}
@@ -134,7 +135,7 @@ export default function TemplateUpload({ formType = 'clinical_interview', onSave
                       onChange={(e) => setField(i, { label: e.target.value })} />
                     <button type="button" title="Remove" aria-label={`Remove field ${i + 1}`}
                       onClick={() => setDraft({ ...draft, fields: draft.fields.filter((_, idx) => idx !== i) })}
-                      style={iconBtn('var(--red-500)', 28)}>
+                      className="racco-btn" style={iconBtn('var(--red-500)', 28)}>
                       <Icon name="trash-2" size={14} />
                     </button>
                   </div>

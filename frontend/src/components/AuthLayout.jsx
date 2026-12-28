@@ -46,7 +46,7 @@ export default function AuthLayout({ heading, subheading, children, footer = nul
             surface the signed-in header uses, so signing in reads as walking
             into the building rather than arriving somewhere else. */}
         <section className="racco-login-brand" aria-label="About NACC" style={{ background: 'var(--chrome)', color: '#fff' }}>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
+          <div className="racco-login-id" style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
             <img src="/racco-seal.webp" alt="NACC seal" width="72" height="72" className="racco-auth-seal"
                  style={{ borderRadius: '50%', objectFit: 'cover',
                           boxShadow: '0 6px 18px rgba(0,0,0,0.28)', flex: 'none' }} />

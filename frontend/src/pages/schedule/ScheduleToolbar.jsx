@@ -13,7 +13,17 @@ export default function ScheduleToolbar({
   hiddenStatuses, toggleStatus, canFilterMine, onlyMine, setOnlyMine, updatedWords,
 }) {
   return (
-    <PageHeader title="Calendar &amp; booking" subtitle="Appointments and psychologist availability">
+    <div className="racco-sched-head">
+    <PageHeader title="Calendar &amp; booking" subtitle="Appointments and psychologist availability" style={{ rowGap: 10 }}>
+      {/* One way in, so the drawer cannot be opened half-configured. This
+          used to be a second copy that prefilled 09:00 — the exact default
+          that had everybody booking the same slot. */}
+      {canBook && (
+        <Button variant="primary" data-schedule-book onClick={() => openBooking()} iconLeft={<Icon name="calendar-plus" size={18} />} aria-label="Book appointment">
+          <span className="racco-book-long">Book appointment</span><span className="racco-book-short" aria-hidden="true">Book</span>
+        </Button>
+      )}
+      <div className="racco-sched-filters">
       {/* Four psychologists' diaries drawn on top of each other is not a
           calendar anybody can read. A psychologist already sees only their
           own, so this is for the people looking at everybody's. */}
@@ -52,10 +62,8 @@ export default function ScheduleToolbar({
       </div>
       {/* Not a live region: it changes every minute and nobody needs it read out. */}
       {updatedWords && <span data-live-updated style={{ fontSize: 12, color: 'var(--text-muted)', whiteSpace: 'nowrap' }}>{updatedWords}</span>}
-      {/* One way in, so the drawer cannot be opened half-configured. This
-          used to be a second copy that prefilled 09:00 — the exact default
-          that had everybody booking the same slot. */}
-      {canBook && <Button variant="primary" data-schedule-book onClick={() => openBooking()} iconLeft={<Icon name="calendar-plus" size={18} />}>Book appointment</Button>}
+      </div>
     </PageHeader>
+    </div>
   );
 }

@@ -214,7 +214,16 @@ export function QueueLabel({ children, meta }) {
   );
 }
 
-function Tile({ queue, urgent, tight, open, onToggle, panelId }) {
+// 5 tiles in 4 columns is 3 then 2, not 4 then 1.
+function rowSizes(n, cols) {
+  const sizes = [];
+  for (let left = n; left > 0; left -= sizes[sizes.length - 1]) {
+    sizes.push(left === cols + 1 && cols > 2 ? Math.ceil(left / 2) : Math.min(cols, left));
+  }
+  return sizes;
+}
+
+function Tile({ queue, urgent, tight, open, onToggle, panelId, span }) {
   const navigate = useNavigate();
   const [hover, setHover] = useState(false);
   const meta = QUEUES[queue.key];
@@ -247,6 +256,7 @@ function Tile({ queue, urgent, tight, open, onToggle, panelId }) {
   // shows no focus cannot be used from the keyboard. The padding gives the
   // 3px back so the text does not move.
   const shell = {
+    gridColumn: `span ${span}`,
     background: hover || open ? 'var(--ink-25)' : 'var(--surface)', border: 'none', textAlign: 'left',
     borderLeft: action ? '3px solid var(--amber-400)' : 'none',
     padding: action ? '12px 8px 12px 11px' : '12px 8px 12px 14px',
@@ -426,21 +436,25 @@ export function NeedsYouNow({ needs, groups, footer, loadingText, error, canRetr
         const items = queuesHere.reduce((sum, q) => sum + q.count, 0);
         const opened = queuesHere.find((q) => q.key === openKey && q.count > 0 && q.items.length > 0);
         // The panel goes in after the last tile of the row the opened tile is in.
-        const openedRow = opened ? Math.floor(queuesHere.indexOf(opened) / cols) : -1;
+        // Rows are filled, never left with a grey gap: a lone last tile takes
+        // one from the row before it, and each row shares the width.
+        const sizes = rowSizes(queuesHere.length, cols);
+        const rowOf = sizes.flatMap((size, r) => Array(size).fill(r));
+        const openedRow = opened ? rowOf[queuesHere.indexOf(opened)] : -1;
         return (
           <div key={g.key} onKeyDown={closeOnEscape} style={{ borderTop: gi ? '1px solid var(--divider)' : 'none' }}>
             <QueueLabel meta={`${items} ${plural(items, 'item', 'items')}`}>{g.label}</QueueLabel>
-            <div className="racco-tiles" style={{ display: 'grid', gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))`, gap: 1, background: 'var(--divider)', borderTop: '1px solid var(--divider)' }}>
+            <div className="racco-tiles" style={{ display: 'grid', gridTemplateColumns: 'repeat(12, minmax(0, 1fr))', gap: 1, background: 'var(--divider)', borderTop: '1px solid var(--divider)' }}>
               {queuesHere.flatMap((q, i) => {
                 const tile = (
                   <Tile
                     key={q.key} queue={q} urgent={g.urgent || !!g.amber?.includes(q.key)} tight={tight}
                     open={opened?.key === q.key} panelId={`console-queue-${q.key}`}
                     onToggle={() => setOpenKey((k) => (k === q.key ? null : q.key))}
+                    span={12 / sizes[rowOf[i]]}
                   />
                 );
-                const endsOpenedRow = opened && Math.floor(i / cols) === openedRow
-                  && ((i + 1) % cols === 0 || i === queuesHere.length - 1);
+                const endsOpenedRow = opened && rowOf[i] === openedRow && rowOf[i + 1] !== openedRow;
                 return endsOpenedRow
                   ? [tile, <QueuePanel key={`panel-${opened.key}`} queue={opened} id={`console-queue-${opened.key}`} onChanged={onChanged} />]
                   : [tile];

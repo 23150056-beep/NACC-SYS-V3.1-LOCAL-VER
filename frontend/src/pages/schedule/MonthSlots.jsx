@@ -19,7 +19,7 @@ const dateOf = (iso) => { const [y, m, d] = iso.split('-').map(Number); return n
 // (no referral, nothing posted, a length no window fits) are the same next month.
 const NEXT_HELPS = new Set(['away', 'full', 'none']);
 const CELL = {
-  position: 'relative', minWidth: 0, height: 50, padding: '4px 1px',
+  position: 'relative', minWidth: 0, height: 42, padding: '2px 1px',
   borderRadius: 'var(--radius-control)', fontFamily: 'var(--font-sans)',
   display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 1,
 };
@@ -184,6 +184,14 @@ export default function BookingMonth({ month, first, last, onMonth, data, busy, 
           )}
         </Alert>
       )}
+      <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', marginBottom: 8, fontSize: 11.5, color: 'var(--text-muted)' }} aria-hidden="true">
+        {[['var(--blue-50)', 'var(--blue-300)', 'Open'], ['var(--ink-50)', 'var(--ink-400)', 'Full'], ['var(--amber-50)', 'var(--amber-400)', 'Away']].map(([bg, bd, label]) => (
+          <span key={label} style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+            <span style={{ width: 12, height: 12, borderRadius: 3, background: bg, border: `1px solid ${bd}` }} />{label}
+          </span>
+        ))}
+      </div>
+
       <div className="racco-month-grid" role="group" aria-label={heading} aria-busy={busy || undefined}>
         {['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map((w) => (
           <div key={w} aria-hidden="true" style={{ textAlign: 'center', fontSize: 10.5, fontWeight: 700, color: 'var(--text-muted)', paddingBottom: 2 }}>{w}</div>
@@ -225,14 +233,6 @@ export default function BookingMonth({ month, first, last, onMonth, data, busy, 
             </button>
           );
         })}
-      </div>
-
-      <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', marginTop: 8, fontSize: 11.5, color: 'var(--text-muted)' }} aria-hidden="true">
-        {[['var(--blue-50)', 'var(--blue-300)', 'Open'], ['var(--ink-50)', 'var(--ink-400)', 'Full'], ['var(--amber-50)', 'var(--amber-400)', 'Away']].map(([bg, bd, label]) => (
-          <span key={label} style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
-            <span style={{ width: 12, height: 12, borderRadius: 3, background: bg, border: `1px solid ${bd}` }} />{label}
-          </span>
-        ))}
       </div>
 
       {/* Always in the page, so the words put into it are announced. */}

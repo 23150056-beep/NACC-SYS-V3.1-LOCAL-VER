@@ -1,6 +1,13 @@
 import { Card, RoleAccessPanel } from '../../ui';
 import { exactDate, shortDate, timeAgo } from '../../utils/time';
 import { Fact } from './shared';
+import { signInOf } from '../users/accountTiles';
+
+const SIGN_IN_WORDS = {
+  password: 'Your password',
+  both: 'A 6-digit code emailed to this address, or your password',
+  code: 'A 6-digit code emailed to this address',
+};
 
 /* Who the account is and how it signs in. Read-only: the name, email and role
  * are set by an administrator. For Staff and Psychologists it sits on the
@@ -12,10 +19,13 @@ export default function IntroCard({ user }) {
       <div style={{ display: 'flex', flexDirection: 'column', gap: 14, marginTop: 4 }}>
         <Fact icon="mail" label="Email" mono>{user?.email}</Fact>
         <Fact icon="phone" label="Contact number">{user?.contact_details}</Fact>
-        <Fact icon={user?.google_linked ? 'badge-check' : 'key-round'} label="Signs in with">
-          {user?.google_linked
-            ? 'Google — this address, verified by Google'
-            : 'Email and password'}
+        <Fact icon={user && signInOf(user) === 'code' ? 'mail' : 'key-round'} label="Signs in with">
+          {user && SIGN_IN_WORDS[signInOf(user)]}
+          {user?.google_linked && (
+            <span style={{ display: 'block', fontSize: 12, color: 'var(--text-muted)' }}>
+              A Google account is linked. The sign-in page has no Google button.
+            </span>
+          )}
         </Fact>
         <Fact icon="clock" label="Last sign-in">
           {user?.last_login

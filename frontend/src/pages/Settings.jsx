@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import {
-  Alert, Badge, Button, Card, FormField, Icon, Input, Note, PAGE, PageHeader, Switch, TD, TH, THEAD_ROW, TR,
+  Alert, Button, Card, FormField, Icon, Input, Note, PAGE, PageHeader, Select, Skeleton, Switch, TD, TH, THEAD_ROW, TR,
 } from '../ui';
+import { useLayout } from '../context/LayoutContext';
 import { useToast } from '../context/ToastContext';
 import { useConfirm } from '../context/ConfirmContext';
 import { useAssistant } from '../context/AssistantContext';
@@ -15,6 +17,7 @@ import { checkSmsGateway, testSmsDelivery } from '../api/sms';
 import { assistantSwitchConfirm } from '../utils/assistantSwitch';
 import { smsTestConfirm } from '../utils/smsTestConfirm';
 import { useOpenFromLink } from '../utils/links';
+import './settings.css';
 
 const FEATURE_LABELS = {
   brief: 'Pre-session briefs',
@@ -46,9 +49,21 @@ const AGENCY_FIELDS = [
 ];
 const NO_AGENCY = Object.fromEntries(AGENCY_FIELDS.map(([key]) => [key, '']));
 
+// One section on screen at a time. `?section=<id>` opens one; agency is the
+// default, so the console's link (which is used up once) leaves it showing.
+const SECTIONS = [
+  { id: 'agency', label: 'Agency details', icon: 'building-2' },
+  { id: 'email', label: 'Email', icon: 'mail' },
+  { id: 'texts', label: 'Text messages', icon: 'message-square' },
+  { id: 'assistant', label: 'Assistant', icon: 'sparkles' },
+  { id: 'usage', label: 'Assistant usage', icon: 'bar-chart-3' },
+  { id: 'questions', label: 'Unanswered questions', icon: 'help-circle' },
+];
+
 const textarea = {
   width: '100%', resize: 'vertical', padding: '10px 13px', borderRadius: 'var(--radius-md)',
   border: '1px solid var(--border-strong)', fontFamily: 'var(--font-sans)', fontSize: 14, lineHeight: 1.5,
+  background: 'var(--surface)', color: 'var(--text-strong)',
 };
 
 export default function Settings() {
@@ -60,7 +75,6 @@ export default function Settings() {
   const [agency, setAgency] = useState(null);   // null = loading, 'error' = failed
   const [agencyDraft, setAgencyDraft] = useState(NO_AGENCY);
   const [agencySaving, setAgencySaving] = useState(false);
-  const [sync, setSync] = useState(true);
   const [cfg, setCfg] = useState(null);
   const [metrics, setMetrics] = useState(null);
   const [unanswered, setUnanswered] = useState(null);
@@ -86,8 +100,8 @@ export default function Settings() {
       setCfg(data);
       setDraft({ ollama_url: data.ollama_url, model_name: data.model_name });
     }).catch(() => setCfg('error'));
-    getAssistantMetrics().then(setMetrics).catch(() => setMetrics(null));
-    getUnansweredQuestions().then(setUnanswered).catch(() => setUnanswered(null));
+    getAssistantMetrics().then(setMetrics).catch(() => setMetrics('error'));
+    getUnansweredQuestions().then(setUnanswered).catch(() => setUnanswered('error'));
   }, []);
 
   /* "Agency details" on the ISA's admin console (/settings?section=agency, see
@@ -106,6 +120,16 @@ export default function Settings() {
     if (card && (top < 56 || top > window.innerHeight - 120)) card.scrollIntoView({ block: 'start' });
     card?.querySelector('input, textarea')?.focus();
   }, agency === null);
+
+  const { paneWidth } = useLayout();
+  const [params, setParams] = useSearchParams();
+  const section = SECTIONS.some((x) => x.id === params.get('section')) ? params.get('section') : 'agency';
+  const openSection = (id) => setParams((prev) => {
+    const next = new URLSearchParams(prev);
+    if (id === 'agency') next.delete('section'); else next.set('section', id);
+    return next;
+  }, { replace: true });
+  const wide = paneWidth >= 720;
 
   const save = async (patch) => {
     // Agency-wide: every account feels it the moment it saves.
@@ -164,11 +188,30 @@ export default function Settings() {
   };
 
   return (
-    <div style={{ ...PAGE, maxWidth: 780 }}>
+    <div style={{ ...PAGE, maxWidth: 986 }}>
       <PageHeader title="Settings" subtitle="Administrator only · agency-wide" />
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+      <div className={wide ? 'racco-set racco-set-wide' : 'racco-set'}>
+        {wide ? (
+          <nav className="racco-set-nav racco-glass" aria-label="Settings sections">
+            {SECTIONS.map((x) => (
+              <button key={x.id} type="button" className="racco-set-item racco-btn"
+                      aria-current={section === x.id ? 'true' : undefined} onClick={() => openSection(x.id)}>
+                <Icon name={x.icon} size={16} />
+                {x.label}
+              </button>
+            ))}
+          </nav>
+        ) : (
+          <div className="racco-set-pick racco-glass">
+            <Select value={section} aria-label="Settings section" onChange={(e) => openSection(e.target.value)}>
+              {SECTIONS.map((x) => <option key={x.id} value={x.id}>{x.label}</option>)}
+            </Select>
+          </div>
+        )}
+        <div className="racco-set-body">
+        {section === 'agency' && (
         <div ref={agencyCard} id="settings-agency" style={{ scrollMarginTop: 12 }}>
-        <Card eyebrow="Agency" title="Configuration" padding="16px">
+        <Card eyebrow="Agency" title="Agency details" padding="16px">
           <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
             {agency === 'error' && <Alert tone="warning">Could not load the agency details.</Alert>}
             {/* Real and saved: every printed report reads these. */}
@@ -195,21 +238,17 @@ export default function Settings() {
                 </div>
               </>
             )}
-            {/* Display-only. The national office's endpoint and the sync have
-                never had a backend here. */}
-            <FormField label="NACC API Endpoint" hint="Managed by the national office.">
-              <Input value="https://api.nacc.gov.ph/v1/sync" disabled trailing={<Badge tone="success" size="sm">PROD</Badge>} />
-            </FormField>
-            <Switch checked={sync} onChange={setSync} disabled label="Auto-sync signed reports to NACC" />
           </div>
         </Card>
         </div>
+        )}
 
         {/* Email is the one feature whose failures are invisible: the send
             happens on a background thread after the response, so a rejected
             message looks exactly like a delivered one. Diagnosing it meant
             reading server logs, which Render's free plan does not give an
             administrator. This asks Brevo and prints the answer. */}
+        {section === 'email' && (
         <Card eyebrow="Notifications" title="Email delivery" padding="16px">
           <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
             <div style={{ fontSize: 13.5, lineHeight: 1.6, color: 'var(--text-muted)' }}>
@@ -256,11 +295,13 @@ export default function Settings() {
             )}
           </div>
         </Card>
+        )}
 
         {/* The same reasoning as the email card beside it, and the same
             failure it guards against: every notification send happens on a
             background thread, so a gateway refusing a message looks exactly
             like one delivering it. This asks and prints the answer. */}
+        {section === 'texts' && (
         <Card eyebrow="Notifications" title="Text messages" padding="16px">
           <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
             <div style={{ fontSize: 13.5, lineHeight: 1.6, color: 'var(--text-muted)' }}>
@@ -333,7 +374,9 @@ export default function Settings() {
             )}
           </div>
         </Card>
+        )}
 
+        {section === 'assistant' && (
         <Card eyebrow="Assistant" title="Local writing assistant" padding="16px">
           {cfg === 'error' && <Alert tone="warning">Could not load the assistant settings.</Alert>}
           {cfg && cfg !== 'error' && (
@@ -404,8 +447,14 @@ export default function Settings() {
             </div>
           )}
         </Card>
+        )}
 
-        {metrics && (
+        {section === 'usage' && (!metrics || metrics === 'error') && (
+          <Card eyebrow="Assistant" title="Assistant usage" padding="16px">
+            {metrics ? <Alert tone="warning">Could not load the usage figures.</Alert> : <Skeleton height={120} radius="var(--radius-md)" />}
+          </Card>
+        )}
+        {section === 'usage' && metrics && metrics !== 'error' && (
           <Card eyebrow="Assistant" title={`Usage — last ${metrics.window_days} days`} padding="16px">
             <div tabIndex={0} role="region" aria-label="Assistant usage" style={{ overflowX: 'auto' }}>
               <table style={{ width: '100%', borderCollapse: 'collapse' }}>
@@ -438,7 +487,12 @@ export default function Settings() {
         {/* What to teach the assistant next, from what people actually asked.
             Roles, never names: the point is what the agency needs, not who
             asked it. */}
-        {unanswered && (() => {
+        {section === 'questions' && (!unanswered || unanswered === 'error') && (
+          <Card eyebrow="Assistant" title="Unanswered questions" padding="16px">
+            {unanswered ? <Alert tone="warning">Could not load the unanswered questions.</Alert> : <Skeleton height={120} radius="var(--radius-md)" />}
+          </Card>
+        )}
+        {section === 'questions' && unanswered && unanswered !== 'error' && (() => {
           const b = unanswered.breakdown;
           // Every question asked lands in exactly one clause, so the sentence
           // adds up to the total a careful reader will check it against.
@@ -491,6 +545,7 @@ export default function Settings() {
             </Card>
           );
         })()}
+        </div>
       </div>
     </div>
   );

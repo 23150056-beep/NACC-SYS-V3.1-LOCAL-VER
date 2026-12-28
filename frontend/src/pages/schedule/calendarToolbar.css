@@ -22,6 +22,14 @@
   .rbc-toolbar.racco-cal-toolbar .racco-cal-today { display: none; }
 }
 
+/* The library's sheet loads after index.css and wins ties: these outrank it.
+   Title on the left, round buttons with a little room between them. */
+.racco-shell .rbc-toolbar.racco-cal-toolbar .rbc-toolbar-label { order: 0; text-align: left; padding: 0 4px; }
+.racco-shell .rbc-toolbar.racco-cal-toolbar .rbc-btn-group { order: 1; display: inline-flex; gap: 4px; }
+.racco-shell .rbc-toolbar.racco-cal-toolbar .rbc-btn-group.racco-cal-viewbtns { order: 2; margin-left: 6px; }
+.racco-shell .rbc-toolbar.racco-cal-toolbar .racco-cal-viewselect { order: 1; border-radius: 999px; }
+.racco-shell .rbc-toolbar.racco-cal-toolbar .rbc-btn-group > button { margin: 0; border-radius: 999px; }
+
 /* Month cell: a count and up to six status dots in place of event chips. */
 .racco-cal-count,
 .rbc-month-view .racco-cal-count.rbc-show-more {
@@ -58,3 +66,4 @@
 .racco-shade-swatch.racco-shade-open { border-color: var(--success-500); }
 .racco-shade-swatch.racco-shade-full { border-color: var(--red-700); }
 .racco-shade-swatch.racco-shade-leave { border-color: var(--amber-500); }
+@media (max-width: 480px) { .racco-shell .rbc-toolbar.racco-cal-toolbar .rbc-btn-group.racco-cal-viewbtns { display: none; } }

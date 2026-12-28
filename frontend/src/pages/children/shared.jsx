@@ -18,7 +18,9 @@ export function StatusChip({ child, size = 'sm' }) {
 // appointments too, and neither should be importing out of a page.
 export { PURPOSE_LABEL } from '../../utils/child';
 export const fmtTime = (iso) => clock(iso);
-export const fmtDay = (iso) => agencyDateText(iso, { weekday: 'short', month: 'short', day: 'numeric' }, []);
+export const fmtDay = (iso) => agencyDateText(iso, { weekday: 'short', month: 'short', day: 'numeric' }, 'en-US');
+// "Dec 28, 2026" for a day or a moment; '' for none.
+export const fmtDate = (v) => (v ? agencyDateText(v, { month: 'short', day: 'numeric', year: 'numeric' }, 'en-US') : '');
 
 /* What each pre-assessment word means, read from Child.pre_assessment_status()
  * (children/models.py) and not from the words themselves. There are four

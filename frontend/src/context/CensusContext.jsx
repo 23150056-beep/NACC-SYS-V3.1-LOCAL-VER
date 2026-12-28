@@ -2,7 +2,9 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import api, { WRITE_EVENT } from '../api/client';
 import { getAccess } from '../api/session';
 import { agencyToday } from '../utils/time';
+import { isIdle, onWake } from '../utils/idle';
 import { useAuth } from './AuthContext';
+import { confirmIsOpen } from './ConfirmContext';
 
 /* /reports/dashboard/ answers two screens at once: the Dashboard's own body
  * and the right rail's census, day and care-gap counts. Fetched here so the
@@ -23,8 +25,11 @@ const EMPTY = {
 const CensusContext = createContext(null);
 
 // Each answer is tagged with whose it is, so another person never reads it.
-const BLANK = { owner: null, stats: EMPTY, loaded: false, failed: false, day: '' };
+const BLANK = { owner: null, stats: EMPTY, loaded: false, failed: false, day: '', at: null };
 const NO_COUNT = { owner: null, count: 0, loaded: false, failed: false, day: '' };
+
+// Somebody is in the middle of something: a timed refresh waits.
+const busyWithDialog = () => confirmIsOpen() || !!document.querySelector('[aria-modal="true"]');
 
 // The agency's date figures were fetched on: yesterday's are not today's board.
 export const localDay = () => agencyToday();
@@ -42,23 +47,25 @@ export function CensusProvider({ children }) {
   const seq = useRef({ census: 0, assignments: 0 });
   const lastAsked = useRef(0);
 
-  const refresh = useCallback(() => {
+  // `quiet` (the timed refresh) never raises the "could not be refreshed" flag.
+  const refresh = useCallback(({ quiet = false } = {}) => {
     if (!getAccess() || userId == null) return Promise.resolve();
     lastAsked.current = Date.now();
     const mine = ++seq.current.census;
     return api.get(`/reports/dashboard/?range=${range}`)
       .then((r) => {
         if (mine !== seq.current.census) return;
-        setCensus({ owner: userId, stats: { ...EMPTY, ...r.data }, loaded: true, failed: false, day: localDay() });
+        setCensus({ owner: userId, stats: { ...EMPTY, ...r.data }, loaded: true, failed: false, day: localDay(), at: Date.now() });
       })
       // Recorded rather than announced: this context feeds the right rail on
       // every screen. A failed refresh keeps the figures already held; only a
       // failed first load is EMPTY, which the Dashboard says in words.
       .catch(() => {
         if (mine !== seq.current.census) return;
-        setCensus((c) => (c.owner === userId && c.loaded
-          ? { ...c, failed: true }
-          : { owner: userId, stats: EMPTY, loaded: false, failed: true, day: '' }));
+        setCensus((c) => {
+          if (c.owner === userId && c.loaded) return quiet ? c : { ...c, failed: true };
+          return { owner: userId, stats: EMPTY, loaded: false, failed: true, day: '', at: null };
+        });
       });
   }, [range, userId]);
 
@@ -92,15 +99,15 @@ export function CensusProvider({ children }) {
 
   useEffect(() => { refreshPendingAssignments(); }, [refreshPendingAssignments]);
 
-  const refreshAll = useCallback(() => Promise.all(
-    [refresh(), refreshPendingAssignments()],
+  const refreshAll = useCallback((options) => Promise.all(
+    [refresh(options), refreshPendingAssignments()],
   ), [refresh, refreshPendingAssignments]);
 
   // Opening the assistant or coming back to the tab asks again, at most once a
   // minute.
   const refreshIfStale = useCallback(() => {
     if (Date.now() - lastAsked.current < 60000) return;
-    refreshAll();
+    refreshAll({ quiet: true });
   }, [refreshAll]);
 
   // After any save anywhere, once the saves have settled.
@@ -108,14 +115,21 @@ export function CensusProvider({ children }) {
     let timer = null;
     const onWrite = () => {
       clearTimeout(timer);
-      timer = setTimeout(refreshAll, 1500);
+      timer = setTimeout(() => refreshAll(), 1500);
     };
-    const onBack = () => { if (document.visibilityState === 'visible') refreshIfStale(); };
+    const onBack = () => { if (document.visibilityState === 'visible' && !busyWithDialog()) refreshIfStale(); };
+    // Every minute while the page is in view and somebody is at it.
+    const every = setInterval(() => {
+      if (document.visibilityState === 'visible' && !isIdle() && !busyWithDialog()) refreshAll({ quiet: true });
+    }, 60000);
+    const stopWake = onWake(onBack);
     window.addEventListener(WRITE_EVENT, onWrite);
     window.addEventListener('focus', onBack);
     document.addEventListener('visibilitychange', onBack);
     return () => {
       clearTimeout(timer);
+      clearInterval(every);
+      stopWake();
       window.removeEventListener(WRITE_EVENT, onWrite);
       window.removeEventListener('focus', onBack);
       document.removeEventListener('visibilitychange', onBack);
@@ -128,7 +142,7 @@ export function CensusProvider({ children }) {
     return {
       stats: mine.stats, range, setRange,
       loading: !mine.loaded && !mine.failed, loaded: mine.loaded, failed: mine.failed,
-      day: mine.day, refresh, refreshAll, refreshIfStale,
+      day: mine.day, updatedAt: mine.at, refresh, refreshAll, refreshIfStale,
       pendingAssignments: asg.count, assignmentsDay: asg.day, assignmentsLoaded: asg.loaded,
       assignmentsFailed: asg.failed, refreshPendingAssignments,
     };
@@ -140,7 +154,7 @@ export function CensusProvider({ children }) {
 export function useCensus() {
   return useContext(CensusContext) || {
     stats: EMPTY, range: 'monthly', setRange: () => {}, loading: false, loaded: false, failed: false,
-    day: '', assignmentsDay: '',
+    day: '', updatedAt: null, assignmentsDay: '',
     refresh: () => {}, refreshAll: () => {}, refreshIfStale: () => {},
     pendingAssignments: 0, assignmentsLoaded: false, assignmentsFailed: false,
     refreshPendingAssignments: () => {},

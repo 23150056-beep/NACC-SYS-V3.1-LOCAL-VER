@@ -10,7 +10,8 @@ export default function OverviewStrip({ users, value, onChange, loading }) {
   const counts = useMemo(() => countsFor(users), [users]);
   const breakdown = useMemo(() => roleBreakdown(users), [users]);
   // Six tiles: 6, 3 or 2 to a row, so no row is left short.
-  const cols = paneWidth >= 900 ? 6 : paneWidth >= 680 ? 3 : 2;
+  const cols = paneWidth >= 900 ? 6 : paneWidth >= 340 ? 3 : 2;
+  const tight = paneWidth < 560;   // a phone: the hint stays in the name only
 
   return (
     <div
@@ -32,15 +33,15 @@ export default function OverviewStrip({ users, value, onChange, loading }) {
             style={{
               background: on ? 'var(--blue-50)' : 'var(--surface)', border: 'none', textAlign: 'left',
               borderBottom: on ? '3px solid var(--blue-500)' : '3px solid transparent',
-              padding: '12px 12px 9px 14px', display: 'flex', flexDirection: 'column', gap: 4, minWidth: 0,
+              padding: tight ? '9px 8px 6px 10px' : '12px 12px 9px 14px', display: 'flex', flexDirection: 'column', gap: 4, minWidth: 0,
               fontFamily: 'var(--font-sans)', cursor: 'pointer',
             }}
           >
-            <span style={{ fontFamily: 'var(--font-display)', fontWeight: 800, fontSize: 28, lineHeight: 1, color: live ? 'var(--text-strong)' : 'var(--text-muted)', fontVariantNumeric: 'tabular-nums' }}>
+            <span style={{ fontFamily: 'var(--font-display)', fontWeight: 800, fontSize: tight ? 22 : 28, lineHeight: 1, color: live ? 'var(--text-strong)' : 'var(--text-muted)', fontVariantNumeric: 'tabular-nums' }}>
               {loading ? '–' : n}
             </span>
             <span style={{ fontWeight: 800, fontSize: 12.5, lineHeight: '16px', color: live ? 'var(--text-strong)' : 'var(--text-muted)' }}>{t.label}</span>
-            <span style={{ fontSize: 11, lineHeight: '15px', color: 'var(--text-muted)', overflowWrap: 'break-word' }}>{hint}</span>
+            {!tight && <span style={{ fontSize: 11, lineHeight: '15px', color: 'var(--text-muted)', overflowWrap: 'break-word' }}>{hint}</span>}
           </button>
         );
       })}

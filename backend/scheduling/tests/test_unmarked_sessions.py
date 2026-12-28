@@ -14,6 +14,7 @@ from unittest.mock import patch
 from django.core.management import call_command
 from django.test import override_settings
 from django.utils import timezone
+from rest_framework.test import APIClient
 
 from accounts import email_notifications
 from accounts.models import EmailOptOut
@@ -105,6 +106,30 @@ class SweepTest(UnmarkedBase):
         self.assertEqual([], sent_again)
         self.assertEqual(1, len(self.bell(self.psy)))
         self.assertEqual(1, len(self.bell(self.sw)))
+
+    def test_the_isa_reads_one_line_and_the_social_worker_their_own(self):
+        self.session(hours_ago=3)
+        self.sweep()
+        client = APIClient()
+        client.force_authenticate(self.admin)
+        rows = [r["entity_label"] for r in
+                client.get("/api/activity/trail/").data["results"]
+                if r["action"] == ActivityLog.FLAGGED]
+        self.assertEqual(
+            [f"Session on Wed 21 Oct, 12:00 PM for case {self.ref} is not marked - was it held?"],
+            rows)
+        client.force_authenticate(self.sw)
+        mine = [r["entity_label"] for r in client.get("/api/activity/").data
+                if r["action"] == ActivityLog.FLAGGED]
+        self.assertEqual(
+            [f"Session on Wed 21 Oct, 12:00 PM for case {self.ref} is not marked yet"], mine)
+
+    def test_with_no_psychologist_line_the_workers_is_not_a_copy(self):
+        type(self.psy).objects.filter(pk=self.psy.pk).update(is_active=False)
+        self.session(hours_ago=3)
+        self.sweep()
+        line = ActivityLog.objects.get(action=ActivityLog.FLAGGED)
+        self.assertEqual(("", self.sw.pk), (line.kind, line.recipient_id))
 
     def test_the_bell_words_and_no_name_anywhere(self):
         self.session(hours_ago=3)

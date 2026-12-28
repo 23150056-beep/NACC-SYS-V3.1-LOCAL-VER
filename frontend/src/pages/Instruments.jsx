@@ -1,10 +1,9 @@
-import { createPortal } from 'react-dom';
 import { useCallback, useEffect, useState } from 'react';
 import api from '../api/client';
 import { useActivity } from '../context/ActivityContext';
 import { useAuth } from '../context/AuthContext';
 import {
-  Alert, Badge, Button, ConfirmDialog, EmptyState, FormField, hoverLift, Icon, iconBtn, Input,
+  Alert, Badge, Button, ConfirmDialog, Drawer, EmptyState, FormField, hoverLift, Icon, iconBtn, Input,
   PAGE, PageHeader, Segmented, Select, TD, TH, THEAD_ROW, TR,
 } from '../ui';
 import { useToast } from '../context/ToastContext';
@@ -14,6 +13,7 @@ import { printBlankForm } from '../utils/printForm';
 import { FIELD_TYPES } from '../config/formFields';
 import InstrumentFormDrawer, { CATEGORIES, EMPTY_INSTRUMENT } from '../components/InstrumentFormDrawer';
 import { useSingleFlight } from '../utils/singleFlight';
+import './instruments.css';
 
 const FORM_TYPES = [
   { v: 'consent', label: 'Consent Form' },
@@ -163,7 +163,7 @@ export default function Instruments() {
             <EmptyState icon={<Icon name="clipboard-pen" size={24} />} title="No instruments in the catalog" description="Add the titles of the instruments you administer on paper." />
           ) : (
             <div className="racco-scroll" style={{ overflowX: 'auto' }}>
-              <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+              <table className="racco-inst" style={{ width: '100%', borderCollapse: 'collapse' }}>
                 <thead><tr style={THEAD_ROW}>
                   {['Instrument title', 'Publisher', 'Category', 'Age range', ...(isAdmin ? ['Owner'] : []), ''].map((h, i) => <th key={h || i} scope="col" style={{ ...TH, position: 'relative' }}>{h || <span className="racco-sr-only">Actions</span>}</th>)}
                 </tr></thead>
@@ -171,14 +171,14 @@ export default function Instruments() {
                   {instruments.map((i) => (
                     <tr key={i.id} style={TR}>
                       <td style={{ ...TD, fontWeight: 700, fontSize: 13.5, color: 'var(--text-strong)' }}>{i.title}</td>
-                      <td style={TD}>{i.publisher || '—'}</td>
-                      <td style={TD}><Badge tone="neutral" size="sm">{CATEGORIES.find((c) => c.v === i.category)?.label || i.category}</Badge></td>
-                      <td style={TD}>{i.age_range || '—'}</td>
-                      {isAdmin && <td style={TD}>{i.owner_name || '—'}</td>}
-                      <td style={{ ...TD, textAlign: 'right' }}>
-                        <div style={{ display: 'inline-flex', gap: 6 }}>
-                          <button title={`Edit ${i.title}`} aria-label={`Edit ${i.title}`} onClick={() => { setError(''); setForm({ ...i, owner: i.owner || '' }); }} {...hoverLift({ lift: -1, shadow: 'var(--shadow-md)' })} style={iconBtn('var(--blue-600)')}><Icon name="pencil" size={15} /></button>
-                          <button title={`Deactivate ${i.title}`} aria-label={`Deactivate ${i.title}`} onClick={() => setDeactivating({ kind: 'instrument', item: i })} {...hoverLift({ lift: -1, shadow: 'var(--shadow-md)' })} style={iconBtn('var(--red-700)')}><Icon name="archive" size={15} /></button>
+                      <td data-label="Publisher" style={TD}>{i.publisher || '—'}</td>
+                      <td data-label="Category" style={TD}><Badge tone="neutral" size="sm">{CATEGORIES.find((c) => c.v === i.category)?.label || i.category}</Badge></td>
+                      <td data-label="Age range" style={TD}>{i.age_range || '—'}</td>
+                      {isAdmin && <td data-label="Owner" style={TD}>{i.owner_name || '—'}</td>}
+                      <td className="racco-inst-actions" style={{ ...TD, textAlign: 'right' }}>
+                        <div className="racco-inst-btns" style={{ display: 'inline-flex', gap: 6 }}>
+                          <button type="button" className="racco-btn" title={`Edit ${i.title}`} aria-label={`Edit ${i.title}`} onClick={() => { setError(''); setForm({ ...i, owner: i.owner || '' }); }} {...hoverLift({ lift: -1, shadow: 'var(--shadow-md)' })} style={iconBtn('var(--blue-600)')}><Icon name="pencil" size={15} /><span>Edit</span></button>
+                          <button type="button" className="racco-btn" title={`Deactivate ${i.title}`} aria-label={`Deactivate ${i.title}`} onClick={() => setDeactivating({ kind: 'instrument', item: i })} {...hoverLift({ lift: -1, shadow: 'var(--shadow-md)' })} style={iconBtn('var(--red-700)')}><Icon name="archive" size={15} /><span>Deactivate</span></button>
                         </div>
                       </td>
                     </tr>
@@ -192,7 +192,7 @@ export default function Instruments() {
             <EmptyState icon={<Icon name="file-text" size={24} />} title="No agency forms yet" description="Create your consent form or clinical interview form template." />
           ) : (
             <div className="racco-scroll" style={{ overflowX: 'auto' }}>
-              <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+              <table className="racco-inst" style={{ width: '100%', borderCollapse: 'collapse' }}>
                 <thead><tr style={THEAD_ROW}>
                   {['Form title', 'Type', 'Fields', 'Version', ...(isAdmin ? ['Owner'] : []), ''].map((h, i) => <th key={h || i} scope="col" style={{ ...TH, position: 'relative' }}>{h || <span className="racco-sr-only">Actions</span>}</th>)}
                 </tr></thead>
@@ -200,17 +200,17 @@ export default function Instruments() {
                   {templates.map((t) => (
                     <tr key={t.id} style={TR}>
                       <td style={{ ...TD, fontWeight: 700, fontSize: 13.5, color: 'var(--text-strong)' }}>{t.title}</td>
-                      <td style={TD}><Badge tone="brand" size="sm">{FORM_TYPES.find((f) => f.v === t.form_type)?.label || t.form_type}</Badge></td>
-                      <td className="racco-mono" style={TD}>{t.fields?.length ?? 0}</td>
-                      <td className="racco-mono" style={TD}>v{t.version}</td>
-                      {isAdmin && <td style={TD}>{t.owner_name || '—'}</td>}
-                      <td style={{ ...TD, textAlign: 'right' }}>
-                        <div style={{ display: 'inline-flex', gap: 6 }}>
-                          <button title="Print blank form (e.g. for guardians to sign)" aria-label={`Print ${t.title}`} onClick={() => printBlankForm(t)} {...hoverLift({ lift: -1, shadow: 'var(--shadow-md)' })} style={iconBtn('var(--text-muted)')}><Icon name="printer" size={15} /></button>
+                      <td data-label="Type" style={TD}><Badge tone="brand" size="sm">{FORM_TYPES.find((f) => f.v === t.form_type)?.label || t.form_type}</Badge></td>
+                      <td data-label="Fields" className="racco-mono" style={TD}>{t.fields?.length ?? 0}</td>
+                      <td data-label="Version" className="racco-mono" style={TD}>v{t.version}</td>
+                      {isAdmin && <td data-label="Owner" style={TD}>{t.owner_name || '—'}</td>}
+                      <td className="racco-inst-actions" style={{ ...TD, textAlign: 'right' }}>
+                        <div className="racco-inst-btns" style={{ display: 'inline-flex', gap: 6 }}>
+                          <button type="button" className="racco-btn" title="Print blank form (e.g. for guardians to sign)" aria-label={`Print ${t.title}`} onClick={() => printBlankForm(t)} {...hoverLift({ lift: -1, shadow: 'var(--shadow-md)' })} style={iconBtn('var(--text-muted)')}><Icon name="printer" size={15} /><span>Print</span></button>
                           {(isAdmin || t.owner !== null) && (
                             <>
-                              <button title={`Edit ${t.title}`} aria-label={`Edit ${t.title}`} onClick={() => { setError(''); setTpl({ ...t, fields: t.fields?.length ? t.fields : [blankField()], attestation: false }); }} {...hoverLift({ lift: -1, shadow: 'var(--shadow-md)' })} style={iconBtn('var(--blue-600)')}><Icon name="pencil" size={15} /></button>
-                              <button title={`Deactivate ${t.title}`} aria-label={`Deactivate ${t.title}`} onClick={() => setDeactivating({ kind: 'template', item: t })} {...hoverLift({ lift: -1, shadow: 'var(--shadow-md)' })} style={iconBtn('var(--red-700)')}><Icon name="archive" size={15} /></button>
+                              <button type="button" className="racco-btn" title={`Edit ${t.title}`} aria-label={`Edit ${t.title}`} onClick={() => { setError(''); setTpl({ ...t, fields: t.fields?.length ? t.fields : [blankField()], attestation: false }); }} {...hoverLift({ lift: -1, shadow: 'var(--shadow-md)' })} style={iconBtn('var(--blue-600)')}><Icon name="pencil" size={15} /><span>Edit</span></button>
+                              <button type="button" className="racco-btn" title={`Deactivate ${t.title}`} aria-label={`Deactivate ${t.title}`} onClick={() => setDeactivating({ kind: 'template', item: t })} {...hoverLift({ lift: -1, shadow: 'var(--shadow-md)' })} style={iconBtn('var(--red-700)')}><Icon name="archive" size={15} /><span>Deactivate</span></button>
                             </>
                           )}
                         </div>
@@ -231,59 +231,53 @@ export default function Instruments() {
         />
       )}
 
-      {tpl && createPortal((
-        <div onClick={() => setTpl(null)} style={{ position: 'fixed', inset: 0, background: 'rgba(14,19,29,0.32)', display: 'flex', justifyContent: 'flex-end', zIndex: 70, animation: 'racco-fade-in var(--dur-base) var(--ease-out)' }}>
-          <div onClick={(e) => e.stopPropagation()} style={{ width: 560, maxWidth: '94%', height: '100%', background: 'var(--surface)', boxShadow: 'var(--shadow-xl)', display: 'flex', flexDirection: 'column', animation: 'racco-slide-left var(--dur-slow) var(--ease-out)' }}>
-            <div style={{ padding: '18px 20px', borderBottom: '1px solid var(--border)', display: 'flex', alignItems: 'center', justifyContent: 'space-between', background: 'var(--ink-50)' }}>
-              <div style={{ fontFamily: 'var(--font-display)', fontWeight: 800, fontSize: 17, color: 'var(--text-strong)' }}>{tpl.id ? `Edit Agency Form (v${tpl.version})` : 'New Agency Form'}</div>
-              <button type="button" onClick={() => setTpl(null)} aria-label="Close" {...hoverLift({ lift: -1, shadow: 'var(--shadow-md)' })} style={iconBtn('var(--text-muted)')}><Icon name="x" size={17} /></button>
-            </div>
-            <div className="racco-scroll" style={{ flex: 1, overflowY: 'auto', padding: 20, display: 'flex', flexDirection: 'column', gap: 14 }}>
-              {error && <Alert tone="danger" icon={<Icon name="alert-triangle" size={18} />}>{error}</Alert>}
-              <FormField label="Form Type" required>
-                <Select value={tpl.form_type} onChange={(e) => setTpl({ ...tpl, form_type: e.target.value })}>
-                  {FORM_TYPES.map((f) => <option key={f.v} value={f.v}>{f.label}</option>)}
-                </Select>
-              </FormField>
-              <FormField label="Title" required><Input value={tpl.title} onChange={(e) => setTpl({ ...tpl, title: e.target.value })} /></FormField>
-              <FormField label="Document text" hint="Optional. Shown before the fields on screen and in print. Lines starting with '## ' become section headings.">
-                <textarea value={tpl.body || ''} onChange={(e) => setTpl({ ...tpl, body: e.target.value })} rows={8}
-                  style={{ width: '100%', resize: 'vertical', padding: '11px 13px', borderRadius: 'var(--radius-md)', border: '1px solid var(--border-strong)', fontFamily: 'var(--font-sans)', fontSize: 13.5, lineHeight: 1.55 }} />
-              </FormField>
+      {tpl && (
+        <Drawer
+          onClose={() => setTpl(null)} width={560}
+          title={tpl.id ? `Edit Agency Form (v${tpl.version})` : 'New Agency Form'}
+          headStyle={{ padding: '18px 20px', background: 'var(--ink-50)' }}
+          footer={<Button variant="primary" fullWidth onClick={saveTemplate} disabled={!tpl.attestation || saving} iconLeft={<Icon name="save" size={16} />}>Save Form Template</Button>}
+        >
+          {error && <Alert tone="danger" icon={<Icon name="alert-triangle" size={18} />}>{error}</Alert>}
+          <FormField label="Form Type" required>
+            <Select value={tpl.form_type} onChange={(e) => setTpl({ ...tpl, form_type: e.target.value })}>
+              {FORM_TYPES.map((f) => <option key={f.v} value={f.v}>{f.label}</option>)}
+            </Select>
+          </FormField>
+          <FormField label="Title" required><Input value={tpl.title} onChange={(e) => setTpl({ ...tpl, title: e.target.value })} /></FormField>
+          <FormField label="Document text" hint="Optional. Shown before the fields on screen and in print. Lines starting with '## ' become section headings.">
+            <textarea value={tpl.body || ''} onChange={(e) => setTpl({ ...tpl, body: e.target.value })} rows={8}
+              style={{ width: '100%', resize: 'vertical', padding: '11px 13px', borderRadius: 'var(--radius-md)', border: '1px solid var(--border-strong)', fontFamily: 'var(--font-sans)', fontSize: 13.5, lineHeight: 1.55 }} />
+          </FormField>
 
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginTop: 6 }}>
-                <div className="racco-eyebrow" style={{ fontSize: 11 }}>Fields ({tpl.fields.length})</div>
-                <Button variant="ghost" onClick={() => setTpl({ ...tpl, fields: [...tpl.fields, blankField()] })} iconLeft={<Icon name="plus" size={15} />}>Add</Button>
-              </div>
-              {tpl.fields.map((f, i) => (
-                <div key={i} style={{ border: '1px solid var(--border)', borderRadius: 'var(--radius-lg)', padding: 12, background: 'var(--ink-50)', display: 'flex', gap: 8, alignItems: 'flex-start' }}>
-                  <span style={{ fontFamily: 'var(--font-mono)', fontSize: 12, color: 'var(--text-muted)', paddingTop: 9 }}>{i + 1}</span>
-                  <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 8 }}>
-                    <Input value={f.label} onChange={(e) => setTplField(i, { label: e.target.value })} placeholder="Field label" />
-                    <Select value={f.field_type} onChange={(e) => setTplField(i, { field_type: e.target.value })}>
-                      {FIELD_TYPES.map((t) => <option key={t.v} value={t.v}>{t.label}</option>)}
-                    </Select>
-                    {f.field_type === 'choice' && (
-                      <Input value={(f.options || []).join(', ')} onChange={(e) => setTplField(i, { options: e.target.value.split(',').map((s) => s.trim()).filter(Boolean) })} placeholder="Options, comma-separated" />
-                    )}
-                  </div>
-                  <button title="Remove" onClick={() => setTpl({ ...tpl, fields: tpl.fields.filter((_, idx) => idx !== i) })} {...hoverLift({ lift: -1, shadow: 'var(--shadow-md)' })} style={iconBtn('var(--red-500)', 28)}><Icon name="trash-2" size={14} /></button>
-                </div>
-              ))}
-
-              <div style={{ padding: '12px 14px', borderRadius: 'var(--radius-lg)', background: 'var(--warning-50)', border: '1px solid var(--warning-100)' }}>
-                <label style={{ display: 'flex', gap: 10, alignItems: 'flex-start', fontSize: 12.5, color: 'var(--text-strong)', cursor: 'pointer' }}>
-                  <input type="checkbox" checked={tpl.attestation} onChange={(e) => setTpl({ ...tpl, attestation: e.target.checked })} style={{ marginTop: 2, accentColor: 'var(--blue-600)' }} />
-                  <span><strong>Attestation (required):</strong> this form is agency-authored or an official government form, <strong>not</strong> a published assessment instrument.</span>
-                </label>
-              </div>
-            </div>
-            <div style={{ padding: 16, borderTop: '1px solid var(--border)' }}>
-              <Button variant="primary" fullWidth onClick={saveTemplate} disabled={!tpl.attestation || saving} iconLeft={<Icon name="save" size={16} />}>Save Form Template</Button>
-            </div>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginTop: 6 }}>
+            <div className="racco-eyebrow" style={{ fontSize: 11 }}>Fields ({tpl.fields.length})</div>
+            <Button variant="ghost" onClick={() => setTpl({ ...tpl, fields: [...tpl.fields, blankField()] })} iconLeft={<Icon name="plus" size={15} />}>Add</Button>
           </div>
-        </div>
-      ), document.body)}
+          {tpl.fields.map((f, i) => (
+            <div key={i} style={{ border: '1px solid var(--border)', borderRadius: 'var(--radius-lg)', padding: 12, background: 'var(--ink-50)', display: 'flex', gap: 8, alignItems: 'flex-start' }}>
+              <span style={{ fontFamily: 'var(--font-mono)', fontSize: 12, color: 'var(--text-muted)', paddingTop: 9 }}>{i + 1}</span>
+              <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 8 }}>
+                <Input value={f.label} onChange={(e) => setTplField(i, { label: e.target.value })} placeholder="Field label" />
+                <Select value={f.field_type} onChange={(e) => setTplField(i, { field_type: e.target.value })}>
+                  {FIELD_TYPES.map((t) => <option key={t.v} value={t.v}>{t.label}</option>)}
+                </Select>
+                {f.field_type === 'choice' && (
+                  <Input value={(f.options || []).join(', ')} onChange={(e) => setTplField(i, { options: e.target.value.split(',').map((s) => s.trim()).filter(Boolean) })} placeholder="Options, comma-separated" />
+                )}
+              </div>
+              <button type="button" className="racco-btn" title="Remove" onClick={() => setTpl({ ...tpl, fields: tpl.fields.filter((_, idx) => idx !== i) })} {...hoverLift({ lift: -1, shadow: 'var(--shadow-md)' })} style={iconBtn('var(--red-500)', 28)}><Icon name="trash-2" size={14} /></button>
+            </div>
+          ))}
+
+          <div style={{ padding: '12px 14px', borderRadius: 'var(--radius-lg)', background: 'var(--warning-50)', border: '1px solid var(--warning-100)' }}>
+            <label style={{ display: 'flex', gap: 10, alignItems: 'flex-start', fontSize: 12.5, color: 'var(--text-strong)', cursor: 'pointer' }}>
+              <input type="checkbox" checked={tpl.attestation} onChange={(e) => setTpl({ ...tpl, attestation: e.target.checked })} style={{ marginTop: 2, accentColor: 'var(--blue-600)' }} />
+              <span><strong>Attestation (required):</strong> this form is agency-authored or an official government form, <strong>not</strong> a published assessment instrument.</span>
+            </label>
+          </div>
+        </Drawer>
+      )}
 
       {deactivating && (
         <ConfirmDialog

@@ -61,7 +61,6 @@ export default function MonitoringSummary({ rows, value, onChange, loading }) {
           <button
             key={t.key} type="button" className="racco-queue-tile"
             aria-pressed={on}
-            aria-label={`${loading ? 'Loading' : n} ${t.label}. ${t.hint}`}
             onClick={() => onChange(t.key === 'all' || on ? null : t.key)}
             style={{
               background: on ? 'var(--blue-50)' : 'var(--surface)', border: 'none', textAlign: 'left',

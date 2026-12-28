@@ -1,31 +1,29 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import api from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import { useLayout } from '../context/LayoutContext';
 import { useToast } from '../context/ToastContext';
 import {
-  Avatar, Button, EmptyState, Icon, Input, PAGE, PageHeader, Segmented, TD, TH, THEAD_ROW, TOOLBAR, TR,
+  Avatar, Button, EmptyState, Icon, iconBtn, Input, PAGE, PageHeader, Segmented, TD, TH, THEAD_ROW, TOOLBAR, TR,
 } from '../ui';
-import { agencyParts } from '../utils/time';
 import { paProgressDetail, paProgressLabel, paProgressTone, shortMoment } from '../utils/preAssessment';
 import MonitoringSummary, { TILES, inTile, localDay } from './monitoring/MonitoringSummary';
+import RemarkModal from './monitoring/RemarkModal';
+import { saveChildList } from '../utils/childList';
 import './monitoring.css';
 
-/* One row per child. Four plain columns at a readable size; whatever a narrow
- * window cannot hold becomes a card, so no fact is lost, only moved. */
+/* One row per child, two lines at most; a narrow pane gets cards instead, so no
+ * fact is lost, only moved. */
 
 const SHORT_DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-const plainDay = (d, now = new Date()) => `${MONTHS[d.getMonth()]} ${d.getDate()}${d.getFullYear() === agencyParts(now).year ? '' : `, ${d.getFullYear()}`}`;
-
-/* A date with no time ("2026-12-03"): "today", "yesterday" or "Dec 3". Built
- * from the local day, so a UTC reading cannot shift it. */
-/* "2026-12-18 9:00 AM" from the server: "Fri, Dec 18 · 9:00 AM". */
+/* "2026-12-18 9:00 AM" from the server: "Fri, Dec 18 · 9:00 AM". Always ahead, so
+ * the year is said only for one far enough off to be misread. */
 function nextSessionText(text) {
   const d = localDay(text);
   if (!d) return '';
-  const day = `${SHORT_DAYS[d.getDay()]}, ${plainDay(d)}`;
+  const day = `${SHORT_DAYS[d.getDay()]}, ${MONTHS[d.getMonth()]} ${d.getDate()}${d - new Date() > 180 * 864e5 ? `, ${d.getFullYear()}` : ''}`;
   const time = String(text).slice(10).trim();
   return time ? `${day} · ${time}` : day;
 }
@@ -39,14 +37,25 @@ export default function Monitoring() {
   const [searchParams, setSearchParams] = useSearchParams();
   const [rows, setRows] = useState([]);
   const [loaded, setLoaded] = useState(false);
+  const [failed, setFailed] = useState(false);
   const [q, setQ] = useState('');
   const [sortMode, setSortMode] = useState('recent');
 
-  useEffect(() => {
-    api.get('/reports/monitoring/').then((r) => setRows(r.data))
-      .catch(() => toast.error('Could not load progress monitoring. Check your connection and refresh.'))
-      .finally(() => setLoaded(true));
+  const [remarkFor, setRemarkFor] = useState(null);
+
+  const asked = useRef(0); // only the newest request may write
+  const load = useCallback(() => {
+    const mine = ++asked.current;
+    setFailed(false);
+    return api.get('/reports/monitoring/')
+      .then((r) => { if (mine === asked.current) { setRows(r.data); setLoaded(true); } })
+      .catch(() => {
+        if (mine !== asked.current) return;
+        setFailed(true);
+        toast.error('Could not load progress monitoring. Check your connection and refresh.');
+      });
   }, [toast]);
+  useEffect(() => { load(); }, [load]);
 
   // A tile filter lives in the address as ?view=, so a link reproduces the view.
   const viewParam = searchParams.get('view');
@@ -70,20 +79,16 @@ export default function Monitoring() {
         : 0) || (a.child_name || '').localeCompare(b.child_name || '', undefined, { sensitivity: 'base' }));
   }, [rows, wanted, tileKey, sortMode]);
 
-  const open = (r) => navigate(`/report/child/${r.child_id}`);
+  const open = (r) => {
+    saveChildList(visible.map((x) => x.child_id));
+    navigate(`/report/child/${r.child_id}`);
+  };
 
   const subLine = (r) => [
     r.case_ref,
     r.case_type || null,
     !isPsych ? (r.psychologist_name || 'no psychologist') : null,
-    r.last_updated ? `updated ${shortMoment(r.last_updated)}` : null,
   ].filter(Boolean).join(' · ');
-
-  const classBadge = (r) => (r.latest_classification ? (
-    <span className="racco-mon-badge" data-tone={(r.latest_classification || '').startsWith('Borderline') ? 'amber' : 'brand'}>
-      {r.latest_classification}
-    </span>
-  ) : null);
 
   const paBadge = (r) => (
     <span className="racco-mon-badge" data-tone={paProgressTone(r.pre_assessment_progress)}>{paProgressLabel(r.pre_assessment_progress)}</span>
@@ -93,6 +98,28 @@ export default function Monitoring() {
     const detail = paProgressDetail(p);
     const edited = p?.step_edited_at ? `edited ${shortMoment(p.step_edited_at)}` : '';
     return [detail, edited].filter(Boolean).join(' · ');
+  };
+  // Named, or "Not started" above "Standard Adjustment" reads as one fact.
+  const paLine = (r) => [r.latest_classification && `Result: ${r.latest_classification}`, paEdited(r)].filter(Boolean).join(' · ');
+  const updated = (r) => (r.last_updated ? `Updated ${shortMoment(r.last_updated)}` : '');
+
+  const nameButton = (r) => (
+    <button type="button" className="racco-mon-name" title={r.child_name}
+      aria-label={`${r.child_name}, case ${r.case_ref}. Open progress report.`}
+      onClick={(e) => { e.stopPropagation(); open(r); }}>{r.child_name}</button>
+  );
+
+  const remarkButton = (r, iconOnly) => {
+    const label = `Add remark for ${r.child_name}`;
+    const press = (e) => { e.stopPropagation(); setRemarkFor(r); };
+    return iconOnly ? (
+      <button type="button" className="racco-btn" style={iconBtn('var(--text-body)', 36)} title={label} aria-label={label} onClick={press}>
+        <Icon name="file-pen" size={16} />
+      </button>
+    ) : (
+      <Button variant="outline" size="sm" onClick={press} aria-label={label} className="racco-mon-add"
+        iconLeft={<Icon name="file-pen" size={15} />}>Add remark</Button>
+    );
   };
 
   const emptyList = () => {
@@ -116,27 +143,29 @@ export default function Monitoring() {
   const renderCard = (r) => (
     <li key={r.child_id} className="racco-mon-card" onClick={() => open(r)}>
       <div className="racco-mon-card-top">
-        <Avatar name={r.child_name} size={36} />
+        <Avatar name={r.child_name} size={34} />
         <div className="racco-mon-card-main">
-          <button type="button" className="racco-mon-name" aria-label={`${r.child_name}, case ${r.case_ref}. Open progress report.`}
-            onClick={(e) => { e.stopPropagation(); open(r); }}>{r.child_name}</button>
+          {nameButton(r)}
           <div className="racco-mon-sub">{subLine(r)}</div>
         </div>
+        {isPsych && remarkButton(r, true)}
       </div>
       <div className="racco-mon-card-chips">
         {paBadge(r)}
-        {classBadge(r)}
+        {paLine(r) && <span className="racco-mon-sub">{paLine(r)}</span>}
       </div>
-      {paEdited(r) && <div className="racco-mon-sub" style={{ marginTop: 6 }}>Pre-assessment {paEdited(r)}</div>}
       {r.latest_remark && <p className="racco-mon-clamp racco-mon-card-note" title={r.latest_remark}>{r.latest_remark}</p>}
-      <div className="racco-mon-sub" style={{ marginTop: 6 }}>
-        Next session: <strong style={{ color: 'var(--text-strong)' }}>{r.next_session ? nextSessionText(r.next_session) : 'none booked'}</strong>
+      <div className="racco-mon-card-foot racco-mon-sub">
+        <span>Next: <strong style={{ color: 'var(--text-strong)' }}>{r.next_session ? nextSessionText(r.next_session) : 'none booked'}</strong></span>
+        {updated(r) && <span className="racco-mon-nowrap">{updated(r)}</span>}
       </div>
     </li>
   );
 
-  const phone = layout.width < 640;
-  const TD15 = { ...TD, fontSize: 14, padding: '12px 14px', verticalAlign: 'top' };
+  const cards = layout.paneWidth < 760;
+  const roomy = layout.paneWidth >= 1000;
+  const TD15 = { ...TD, fontSize: 14, padding: '9px 12px', verticalAlign: 'middle' };
+  const TH15 = { ...TH, fontSize: 12.5, padding: '10px 12px' };
 
   return (
     <div style={{ ...PAGE, position: 'relative' }}>
@@ -176,62 +205,74 @@ export default function Monitoring() {
         )}
 
         {visible.length === 0 ? (
-          <div className="racco-mon-empty">{loaded ? emptyList() : null}</div>
-        ) : phone ? (
+          <div className="racco-mon-empty">{loaded ? emptyList() : failed ? (
+            <EmptyState icon={<Icon name="alert-triangle" size={24} />} title="Could not load the children"
+              description="Check your connection, then try again."
+              action={<Button variant="secondary" size="sm" onClick={load}>Try again</Button>} />
+          ) : <p className="racco-mon-sub" style={{ margin: 0, padding: 20 }}>Loading…</p>}</div>
+        ) : cards ? (
           <ul className="racco-mon-cards" aria-label="Children">{visible.map(renderCard)}</ul>
         ) : (
-          <div className="racco-scroll" style={{ overflowX: 'auto' }}>
-            <table style={{ width: '100%', borderCollapse: 'collapse', fontFamily: 'var(--font-sans)' }}>
-              <thead>
-                <tr style={THEAD_ROW}>
-                  <th scope="col" style={{ ...TH, fontSize: 12.5, padding: '10px 14px' }}>Child</th>
-                  <th scope="col" style={{ ...TH, fontSize: 12.5, padding: '10px 14px' }}>Pre-assessment</th>
-                  <th scope="col" style={{ ...TH, fontSize: 12.5, padding: '10px 14px', minWidth: 220 }}>Latest remark</th>
-                  <th scope="col" style={{ ...TH, fontSize: 12.5, padding: '10px 14px' }}>Next session</th>
-                </tr>
-              </thead>
-              <tbody>
-                {visible.map((r) => (
-                  <tr
-                    key={r.child_id} className="racco-mon-row" onClick={() => open(r)}
-                    style={{ ...TR, cursor: 'pointer', transition: 'background var(--dur-fast) var(--ease-out)' }}
-                  >
-                    <td style={{ ...TD15, minWidth: 260 }}>
-                      <div style={{ display: 'flex', alignItems: 'flex-start', gap: 12 }}>
-                        <Avatar name={r.child_name} size={36} />
-                        <div style={{ minWidth: 0 }}>
-                          <button type="button" className="racco-mon-name" aria-label={`${r.child_name}, case ${r.case_ref}. Open progress report.`}
-                            onClick={(e) => { e.stopPropagation(); open(r); }}>{r.child_name}</button>
-                          <div className="racco-mon-sub">{subLine(r)}</div>
-                          {r.latest_classification && <div style={{ marginTop: 4 }}>{classBadge(r)}</div>}
-                        </div>
+          <table className="racco-mon-table">
+            <colgroup>
+              <col style={{ width: roomy ? '28%' : '29%' }} />
+              <col style={{ width: roomy ? '21%' : '23%' }} />
+              <col />
+              <col style={{ width: roomy ? 195 : 180 }} />
+              {isPsych && <col style={{ width: roomy ? 152 : 60 }} />}
+            </colgroup>
+            <thead>
+              <tr style={THEAD_ROW}>
+                <th scope="col" style={TH15}>Child</th>
+                <th scope="col" style={TH15}>Pre-assessment</th>
+                <th scope="col" style={TH15}>Latest remark</th>
+                <th scope="col" style={TH15}>Next session</th>
+                {isPsych && <th scope="col" style={TH15}><span className="racco-sr-only">Actions</span></th>}
+              </tr>
+            </thead>
+            <tbody>
+              {visible.map((r) => (
+                <tr key={r.child_id} className="racco-mon-row" onClick={() => open(r)} style={{ ...TR, cursor: 'pointer' }}>
+                  <td style={TD15}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                      {roomy && <Avatar name={r.child_name} size={34} />}
+                      <div style={{ minWidth: 0 }}>
+                        {nameButton(r)}
+                        <div className="racco-mon-sub racco-mon-line" title={subLine(r)}>{subLine(r)}</div>
                       </div>
-                    </td>
-                    <td style={TD15}>
-                      {paBadge(r)}
-                      {paEdited(r) && <div className="racco-mon-sub" style={{ marginTop: 4 }}>{paEdited(r)}</div>}
-                    </td>
-                    <td style={{ ...TD15, maxWidth: 340 }}>
-                      {r.latest_remark
-                        ? <span className="racco-mon-clamp" title={r.latest_remark}>{r.latest_remark}</span>
-                        : <span style={{ color: 'var(--text-faint)' }}>No remark yet</span>}
-                    </td>
-                    <td style={{ ...TD15, whiteSpace: 'nowrap', fontWeight: 600, color: r.next_session ? 'var(--text-strong)' : 'var(--text-faint)' }}>
+                    </div>
+                  </td>
+                  <td style={TD15}>
+                    <div className="racco-mon-line">{paBadge(r)}</div>
+                    {paLine(r) && <div className="racco-mon-sub racco-mon-line" title={paLine(r)}>{paLine(r)}</div>}
+                  </td>
+                  <td style={TD15}>
+                    {r.latest_remark
+                      ? <span className="racco-mon-clamp" title={r.latest_remark}>{r.latest_remark}</span>
+                      : <span style={{ color: 'var(--text-faint)' }}>No remark yet</span>}
+                  </td>
+                  <td style={TD15}>
+                    <div style={{ fontWeight: 600, color: r.next_session ? 'var(--text-strong)' : 'var(--text-faint)' }}>
                       {r.next_session ? nextSessionText(r.next_session) : 'None booked'}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                    </div>
+                    {updated(r) && <div className="racco-mon-sub racco-mon-line">{updated(r)}</div>}
+                  </td>
+                  {isPsych && <td style={{ ...TD15, padding: '9px 10px', textAlign: 'right' }}>{remarkButton(r, !roomy)}</td>}
+                </tr>
+              ))}
+            </tbody>
+          </table>
         )}
 
         <div style={{ padding: '9px 12px', display: 'flex', alignItems: 'center', gap: 10, background: 'var(--ink-25)', borderTop: '1px solid var(--divider)' }}>
           <span style={{ fontWeight: 600, fontSize: 13, color: 'var(--text-muted)' }}>
-            Showing <strong style={{ color: 'var(--text-strong)' }}>{visible.length}</strong> of {rows.length} children
+            {loaded && <>Showing <strong style={{ color: 'var(--text-strong)' }}>{visible.length}</strong> of {rows.length} children</>}
           </span>
         </div>
       </div>
+      {remarkFor && (
+        <RemarkModal row={remarkFor} onClose={() => setRemarkFor(null)} onSaved={() => { setRemarkFor(null); load(); }} />
+      )}
     </div>
   );
 }

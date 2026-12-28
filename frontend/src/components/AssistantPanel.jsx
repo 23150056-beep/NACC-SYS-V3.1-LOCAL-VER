@@ -5,12 +5,14 @@ import { WRITE_EVENT } from '../api/client';
 import { DOCK_FROM, useAssistant } from '../context/AssistantContext';
 import { useAuth } from '../context/AuthContext';
 import { useCensus } from '../context/CensusContext';
+import { useChildren } from '../context/ChildrenContext';
 import { useLayout } from '../context/LayoutContext';
 import { Icon, LiveStatus } from '../ui';
 import { useDialogBehaviour } from '../ui/useDialogBehaviour';
+import { fold, matchChildren } from '../utils/search';
 import { clock } from '../utils/time';
 import Answer, { Line } from './assistant/Answer';
-import { NowBoard, RecordBoard } from './assistant/NowBoard';
+import { Msg, NowBoard, RecordBoard } from './assistant/NowBoard';
 import { useNowBoard, waitingLabel } from './assistant/useNowBoard';
 import { RunCard } from './assistant/RunCard';
 import { leftWords, useChildRun } from './assistant/useChildRun';
@@ -30,9 +32,8 @@ import './assistant/assistant.css';
  * chrome around it changes.
  *
  * How it behaves for the keyboard and a screen reader:
- *  - The launcher is ONE toggle (aria-expanded / aria-controls) and stays on
- *    the page while the panel is open. The header button and Ctrl+/ are two
- *    more doors to the same panel.
+ *  - One toggle (aria-expanded / aria-controls): the header's button from
+ *    1024px, the floating launcher below it. Ctrl+/ opens the same panel.
  *  - The panel is a dialog named by its heading. Above 640px it is docked and
  *    leaves the page usable; Esc closes it and focus goes back to whatever
  *    opened it. From 1180 it can be kept beside the page instead: a column of
@@ -72,6 +73,8 @@ const UNAVAILABLE = {
   hosted_not_allowed: 'That is not available on this deployment.',
 };
 const UNAVAILABLE_DEFAULT = 'The assistant is unavailable right now. Everything else still works.';
+
+const OPENER = /^\s*(tell me about|what about|how is|how's|about|show|find|open|kumusta( na)?( si)?|sino si)\s+/i;
 
 // Which starter questions come first on which screen. Only reorders what the
 // server offered.
@@ -121,11 +124,29 @@ function Typing({ text }) {
   );
 }
 
+/* The icon each tool's question carries. */
+const TOOL_ICON = {
+  list_care_gaps: 'clipboard-list',
+  list_my_appointments: 'calendar',
+  get_statistics: 'bar-chart-3',
+  search_children_by_concern: 'search',
+  list_self_report_flags: 'alert-circle',
+  list_unassigned_children: 'user-x',
+  find_availability: 'clock',
+  count_people: 'users',
+  get_child_summary: 'user-round-search',
+};
+const iconFor = (s) => TOOL_ICON[s.tool] || 'message-square';
+const labelOf = (s) => (typeof s === 'string' ? s : s.label);
+
 /* A suggestion pill, for the starter questions, a child's and the follow-ups
  * under an answer, so they cannot drift apart. */
-function Chip({ children, onClick, disabled = false }) {
+function Chip({ children, onClick, disabled = false, icon }) {
   return (
-    <button type="button" className="as-chip" onClick={onClick} disabled={disabled}>{children}</button>
+    <button type="button" className="as-chip" onClick={onClick} disabled={disabled}>
+      {icon && <Icon name={icon} size={15} aria-hidden="true" />}
+      <span>{children}</span>
+    </button>
   );
 }
 
@@ -193,7 +214,7 @@ function statusOf({ enabled, health, hosted }) {
   if (health === 'ok') {
     return { key: 'ok', text: 'From your own records', dot: 'var(--success-500)', ink: 'var(--success-700)' };
   }
-  return { key: 'unknown', text: 'From your own records', dot: 'var(--ink-400)', ink: 'var(--text-muted)' };
+  return { key: 'unknown', text: 'Looks up what you can see', dot: null, ink: 'var(--text-muted)' };
 }
 
 export default function AssistantPanel() {
@@ -207,7 +228,7 @@ export default function AssistantPanel() {
   const { refreshAll, refreshIfStale, failed: censusFailed } = useCensus();
   const role = user?.role_name;
   const firstName = (user?.fullname || user?.username || '').split(' ')[0];
-  const { width, dockOpen: docked } = useLayout();
+  const { width, dockOpen: docked, utilityIconsOn } = useLayout();
   const narrow = width < 640;
   const { pathname } = useLocation();
   const navigate = useNavigate();
@@ -223,6 +244,12 @@ export default function AssistantPanel() {
   const form = useRef(null);
   const input = useRef(null);
   const launcher = useRef(null);
+  // From 1024px the header carries the button, so no launcher floats over the
+  // page; focus goes to whichever of the two is there.
+  const door = useCallback(
+    () => launcher.current || document.querySelector('[aria-controls="assistant-panel"]'),
+    [],
+  );
   const opener = useRef(null);
   const wasOpen = useRef(false);
   const boardRef = useRef(null);
@@ -268,6 +295,8 @@ export default function AssistantPanel() {
   const stage = busy
     ? (slow ? 'Still working. The buttons below answer at once.' : 'Reading your question')
     : '';
+  const off = status.key === 'off';
+  const examples = ordered(caps?.examples ?? SUGGESTIONS, pathname);
 
   // The newest turn starts at the top of the view, so its heading is read
   // before a long answer.
@@ -304,7 +333,7 @@ export default function AssistantPanel() {
     run.end();
     requestAnimationFrame(() => {
       const box = scroller.current;
-      (box?.querySelector('.as-board') || box || launcher.current)?.focus();
+      (box?.querySelector('.as-board') || box || door())?.focus();
     });
   };
   const showBar = run.active && !open;
@@ -314,6 +343,15 @@ export default function AssistantPanel() {
     document.body.classList.add('as-has-run-bar');
     return () => document.body.classList.remove('as-has-run-bar');
   }, [showBar]);
+
+  const floating = !showBar && !docked && !utilityIconsOn;
+  // The scrolling column keeps room at its foot, so the launcher never sits on
+  // a page's last button.
+  useEffect(() => {
+    if (!floating) return undefined;
+    document.body.classList.add('as-has-launcher');
+    return () => document.body.classList.remove('as-has-launcher');
+  }, [floating]);
 
   // Whatever had focus when the panel opened gets it back when it closes (the
   // header button, the launcher, the page's own control) - the launcher when
@@ -332,7 +370,7 @@ export default function AssistantPanel() {
       else input.current?.focus();
     } else if (!open && wasOpen.current) {
       const back = opener.current && document.contains(opener.current)
-        ? opener.current : bar.current || launcher.current;
+        ? opener.current : bar.current || door();
       back?.focus();
       opener.current = null;
     }
@@ -341,9 +379,39 @@ export default function AssistantPanel() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
 
+  /* What the box offers while a name or a question is being typed. The names
+   * come from the list this account already downloads, so nothing is asked of
+   * anybody and nothing reaches the model. */
+  const { children: kids, revalidate } = useChildren();
+  useEffect(() => { if (open) revalidate().catch(() => {}); }, [open, revalidate]);
+  const [typingFocus, setTypingFocus] = useState(false);
+  const [hiddenFor, setHiddenFor] = useState(null);
+  const [active, setActive] = useState(-1);
+  const listId = useId();
+  const needle = fold(question.trim());
+  // "Tell me about Ana" offers Ana too.
+  const nameTyped = question.replace(OPENER, '');
+  const offered = (needle.length >= 2 && !off && !busy && typingFocus && hiddenFor !== question)
+    ? [
+      ...(nameTyped.trim().length < 2 ? [] : matchChildren(kids, nameTyped))
+        .filter((m) => m.field === null)
+        .sort((a, b) => Number(a.child.status === 'inactive') - Number(b.child.status === 'inactive'))
+        .slice(0, 3)
+        .map((m) => ({ key: `child-${m.child.id}`, child: m.child, text: `Tell me about ${m.child.fullname}` })),
+      ...examples.filter((e) => fold(labelOf(e)).includes(needle))
+        .slice(0, 2)
+        .map((e) => ({ key: `q-${labelOf(e)}`, question: e, text: labelOf(e) })),
+    ]
+    : [];
+  const sugOpen = offered.length > 0;
+  const at = active < offered.length ? active : -1;
+  useEffect(() => { setActive(-1); }, [question]);
+
   // Below 640px the panel is modal: Tab stays inside, Esc closes, and focus
   // returns, from the one place that already does this for Drawer and Modal.
-  const dialogRef = useDialogBehaviour({ active: open && narrow, onClose: closeAssistant });
+  const dialogRef = useDialogBehaviour({
+    active: open && narrow, onClose: closeAssistant, closeOnEscape: !sugOpen,
+  });
   const onKeyDown = (e) => {
     if (e.key === 'Escape' && !narrow && !e.defaultPrevented) {
       e.preventDefault();
@@ -391,7 +459,7 @@ export default function AssistantPanel() {
   // appears at once, the answer replaces the dots, and a failure never breaks
   // the panel. `byModel` is a typed question, the only kind that proves the
   // model is running.
-  const submit = useCallback(async (asked, run, byModel, key) => {
+  const submit = useCallback(async (asked, run, byModel, key, sent) => {
     if (!asked || (byModel ? typing.current : running.current.has(key))) return;
     const id = (nextId.current += 1);
     if (byModel) typing.current = id;
@@ -402,7 +470,7 @@ export default function AssistantPanel() {
     const pressed = document.activeElement;
     const fromBox = form.current?.contains(pressed);
     if (!fromBox && narrow) focusTurn.current = id;
-    setTurns((prev) => [...prev, { id, asked, byModel, pending: true }]);
+    setTurns((prev) => [...prev, { id, asked, sent, byModel, pending: true }]);
     if (fromBox || (!narrow && boardRef.current?.contains(pressed))) input.current?.focus();
 
     let answered;
@@ -446,6 +514,35 @@ export default function AssistantPanel() {
     [submit],
   );
 
+  // Picking a name asks by the child's number. The name is only drawn here:
+  // what is sent says "this child".
+  const askAbout = (child) => submit(
+    `Tell me about ${child.fullname}`,
+    () => runFollowup({ label: 'Tell me about this child', tool: 'get_child_summary', args: { child_id: child.id } }),
+    false, JSON.stringify(['get_child_summary', child.id]), 'Tell me about this child',
+  );
+  const pick = (item) => {
+    setQuestion('');
+    input.current?.focus();
+    if (item.child) askAbout(item.child);
+    else if (typeof item.question === 'string') send(item.question);
+    else follow(item.question);
+  };
+  const onBoxKey = (e) => {
+    if (!sugOpen) return;
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      const n = offered.length;
+      setActive(e.key === 'ArrowDown' ? (at + 1) % n : (at <= 0 ? n - 1 : at - 1));
+    } else if (e.key === 'Enter' && at >= 0) {
+      e.preventDefault();
+      pick(offered[at]);
+    } else if (e.key === 'Escape') {
+      e.preventDefault();
+      setHiddenFor(question);
+    }
+  };
+
   // A filter runs the same tool again and replaces that answer where it is,
   // leaving the old one up until the new one lands.
   const refine = async (turn, f, index) => {
@@ -458,7 +555,7 @@ export default function AssistantPanel() {
     patch(turn.id, { refreshing: true, wanted: args, choice: { param: f.param, index }, problem: '' });
     const done = { refreshing: false, wanted: undefined, choice: null };
     try {
-      const answer = await runFollowup({ tool: turn.tool, args, label: turn.asked });
+      const answer = await runFollowup({ tool: turn.tool, args, label: turn.sent || turn.asked });
       if (latest.current.get(turn.id) !== seq) return;
       patch(turn.id, answer.ok
         ? { ...done, ...answer, args: answer.args ?? args, filters: answer.filters ?? [], rated: undefined, at: Date.now() }
@@ -505,8 +602,6 @@ export default function AssistantPanel() {
   const go = (to) => { onNavigate(); navigate(to); };
 
   const empty = turns.length === 0;
-  const off = status.key === 'off';
-  const examples = ordered(caps?.examples ?? SUGGESTIONS, pathname);
   const lastAnswered = turns.filter((t) => t.asked && !t.pending).at(-1)?.id;
   const sendable = !busy && !off && question.trim().length > 0;
   inRun.current = run.active;
@@ -534,12 +629,26 @@ export default function AssistantPanel() {
       </Chip>
     </Chips>
   );
-  const starters = !off && (
-    <Chips label="Questions to start with">
-      {examples.map((s) => (typeof s === 'string'
-        ? <Chip key={s} disabled={busy} onClick={() => send(s)}>{s}</Chip>
-        : <Chip key={s.label} onClick={() => follow(s)}>{s.label}</Chip>))}
-    </Chips>
+  const starterChips = (list) => list.map((s) => (typeof s === 'string'
+    ? <Chip key={s} icon={iconFor(s)} disabled={busy} onClick={() => send(s)}>{s}</Chip>
+    : <Chip key={s.label} icon={iconFor(s)} onClick={() => follow(s)}>{s.label}</Chip>));
+  const starters = !off && <Chips label="Questions to start with">{starterChips(examples)}</Chips>;
+  // The opening screen's four big questions; any more are pills under them.
+  const tiles = !off && (
+    <div className="as-welcome">
+      <p className="as-ask">What would you like to know?</p>
+      <div role="group" aria-label="Questions to start with" className="as-tiles">
+        {examples.slice(0, 4).map((s) => (
+          <button key={labelOf(s)} type="button" className="as-tile"
+                  disabled={typeof s === 'string' && busy}
+                  onClick={() => (typeof s === 'string' ? send(s) : follow(s))}>
+            <Icon name={iconFor(s)} size={20} aria-hidden="true" />
+            <span>{labelOf(s)}</span>
+          </button>
+        ))}
+      </div>
+      {examples.length > 4 && <Chips label="More questions">{starterChips(examples.slice(4))}</Chips>}
+    </div>
   );
 
   return (
@@ -552,13 +661,13 @@ export default function AssistantPanel() {
             {barText}
           </button>
           <button type="button" className="as-amber"
-                  onClick={run.atEnd ? () => { run.end(); requestAnimationFrame(() => launcher.current?.focus()); } : run.next}>
+                  onClick={run.atEnd ? () => { run.end(); requestAnimationFrame(() => door()?.focus()); } : run.next}>
             {run.atEnd ? 'End' : 'Next'}
           </button>
         </div>
       )}
       <LiveStatus text={runSaid} />
-      {!showBar && !docked && <button
+      {floating && <button
         ref={launcher}
         type="button"
         onClick={toggleAssistant}
@@ -570,7 +679,7 @@ export default function AssistantPanel() {
         aria-label={waitingLabel(total)}
         title="Ask the assistant (Ctrl+/)"
       >
-        <Icon name={open ? 'x' : 'message-square'} size={26} aria-hidden="true" />
+        <Icon name={open ? 'x' : 'sparkles'} size={26} aria-hidden="true" />
         {total > 0 && <span aria-hidden="true" className="as-count">{total > 99 ? '99+' : total}</span>}
       </button>}
 
@@ -583,16 +692,19 @@ export default function AssistantPanel() {
           aria-labelledby={titleId}
           tabIndex={-1}
           onKeyDown={onKeyDown}
-          className={`racco-no-print racco-solid racco-assistant-panel${docked ? ' is-docked' : ''}`}
+          className={`racco-no-print racco-solid racco-assistant-panel${docked ? ' is-docked' : ''}${utilityIconsOn ? ' is-tall' : ''}`}
         >
           <div className="as-head">
-            <span aria-hidden="true" className="as-mark"><Icon name="sparkles" size={18} /></span>
+            <span aria-hidden="true" className="as-orb"><Icon name="sparkles" size={20} /></span>
             <div className="as-head-text">
               <h2 id={titleId}>Assistant</h2>
-              <div className="as-status" style={{ color: status.ink }}>
-                <span aria-hidden="true" style={{ background: status.dot }} />
-                {busy ? 'Answering…' : status.text}
-              </div>
+              {/* The child's pill needs the room; only trouble is still said. */}
+              {!(empty && !run.active && followId != null && (status.key === 'ok' || status.key === 'unknown')) && (
+                <div className="as-status" style={{ color: status.ink }}>
+                  {status.dot && <span aria-hidden="true" style={{ background: status.dot }} />}
+                  {busy ? 'Answering…' : status.text}
+                </div>
+              )}
             </div>
             {empty && !run.active && followId != null && (
               <button type="button" className="as-context" aria-label={`${followName}, back to my day`}
@@ -656,7 +768,7 @@ export default function AssistantPanel() {
                   <>
                     <RecordBoard name={followName} childId={followId} facts={shown.data} failed={shown.failed}
                                  onRetry={loadFacts} onGo={go} onNavigate={onNavigate} />
-                    {!off && childChips(followId)}
+                    {!off && <div className="as-indent">{childChips(followId)}</div>}
                   </>
                 ) : (
                   <>
@@ -664,19 +776,16 @@ export default function AssistantPanel() {
                               greetingOnly={role === 'Administrator'}
                               onRetry={refreshAll} onNavigate={onNavigate}
                               runCount={run.waiting} onRun={() => moveRun('start')} />
-                    {!off && <p className="as-ask">Ask</p>}
-                    {starters}
+                    {tiles}
                   </>
                 )}
-                <p className="as-lock">
-                  <Icon name="lock" size={14} aria-hidden="true" />
-                  <span>It looks things up under your own access. It cannot book, edit or approve anything.</span>
-                </p>
-                <button type="button" className="as-help" aria-expanded={helpShown}
-                        onClick={() => setHelpShown((v) => !v)}>
-                  What can I ask?
-                </button>
-                {helpShown && (
+                {!off && (
+                  <button type="button" className="as-help" aria-expanded={helpShown}
+                          onClick={() => setHelpShown((v) => !v)}>
+                    What can I ask?
+                  </button>
+                )}
+                {!off && helpShown && (
                   /* Served, not hardcoded: it names what THIS role can reach. */
                   <p className="as-help-text">
                     {caps ? caps.can_ask : 'I answer from your own records.'} English or Tagalog.
@@ -693,78 +802,109 @@ export default function AssistantPanel() {
                    The name is shown here, on the screen it came from; what is
                    sent is the child's number. */
                 <div key={t.id} data-turn className="as-turn racco-chat-turn">
-                  <div className="as-card">
-                    <Line>Ask about <strong>{t.context.name || 'this child'}</strong>. These look the child up in your records; nothing is typed or sent to the model.</Line>
+                  <Msg>
+                    <div className="as-bubble">
+                      <Line>Ask about <strong>{t.context.name || 'this child'}</strong>. These look the child up in your records; nothing is typed or sent to the model.</Line>
+                    </div>
                     {childChips(t.context.id)}
-                  </div>
+                  </Msg>
                 </div>
               ) : (
                 <div key={t.id} data-turn data-id={t.id} className="as-turn racco-chat-turn">
                   <h3 className="as-asked" tabIndex={-1}><span className="racco-sr-only">You asked: </span>{t.asked}</h3>
-                  {t.pending ? (
-                    <div className="as-card" aria-busy="true">
-                      <Typing text={t.byModel ? stage : 'Looking it up'} />
-                    </div>
-                  ) : (
-                    <>
-                      {/* What the system understood, above the answer it gives.
-                          This is the mitigation for a silently dropped filter. */}
-                      {t.echo && <p className="as-echo">{t.echo}</p>}
-                      {t.ok && <Filters turn={t} onChange={refine} />}
-                      {t.problem && <p className="as-problem" role="alert">{t.problem}</p>}
-                      <div aria-busy={t.refreshing ? 'true' : undefined} className="as-answer">
-                        {t.ok
-                          ? <Answer result={t.result} role={role} onNavigate={onNavigate} />
-                          : <div className="as-card"><Line muted>{t.message}</Line></div>}
+                  <Msg thinking={t.pending}>
+                    {t.pending ? (
+                      <div className="as-bubble as-bubble-wait" aria-busy="true">
+                        <Typing text={t.byModel ? stage : 'Looking it up'} />
                       </div>
-                      {t.ok && t.result?.kind !== 'message' && (
-                        <p className="as-read">Read from your records at {clock(new Date(t.at))}</p>
-                      )}
-                      {t.ok && t.job && t.result?.reason !== 'greeting_or_closing' && (
-                        <Feedback rated={t.rated} onRate={(v) => rate(t.id, t.job, v)} />
-                      )}
-                    </>
-                  )}
-                  {/* Refinements of the latest answer. Offered by the server,
-                      run without the model. */}
-                  {t.id === lastAnswered && t.ok && t.followups?.length > 0 && (
-                    <Chips label="Follow-up questions">
-                      {t.followups.map((f) => <Chip key={f.label} onClick={() => follow(f)}>{f.label}</Chip>)}
-                    </Chips>
-                  )}
+                    ) : (
+                      <>
+                        {/* What the system understood, above the answer it gives.
+                            This is the mitigation for a silently dropped filter. */}
+                        {t.echo && <p className="as-echo">{t.echo}</p>}
+                        {t.ok && <Filters turn={t} onChange={refine} />}
+                        {t.problem && <p className="as-problem" role="alert">{t.problem}</p>}
+                        <div aria-busy={t.refreshing ? 'true' : undefined} className="as-answer">
+                          {t.ok
+                            ? <Answer result={t.result} role={role} onNavigate={onNavigate} />
+                            : <div className="as-card"><Line muted>{t.message}</Line></div>}
+                        </div>
+                        {t.ok && t.result?.kind !== 'message' && (
+                          <p className="as-read">Read from your records at {clock(new Date(t.at))}</p>
+                        )}
+                        {t.ok && t.job && t.result?.reason !== 'greeting_or_closing' && (
+                          <Feedback rated={t.rated} onRate={(v) => rate(t.id, t.job, v)} />
+                        )}
+                      </>
+                    )}
+                    {/* Refinements of the latest answer. Offered by the server,
+                        run without the model. */}
+                    {t.id === lastAnswered && t.ok && t.followups?.length > 0 && (
+                      <Chips label="Follow-up questions">
+                        {t.followups.map((f) => <Chip key={f.label} onClick={() => follow(f)}>{f.label}</Chip>)}
+                      </Chips>
+                    )}
+                  </Msg>
                 </div>
               )))}
             </div>
           </div>
 
-          {!empty && !off && <div className="as-strip">{starters}</div>}
+          {sugOpen && (
+            <ul id={listId} role="listbox" aria-label="Suggestions" className="as-suggest"
+                onMouseDown={(e) => e.preventDefault()}>
+              {offered.map((o, i) => (
+                <li key={o.key} id={`${listId}-${i}`} role="option" aria-selected={i === at}
+                    className="as-option" onMouseMove={() => setActive(i)} onClick={() => pick(o)}>
+                  <Icon name={o.child ? 'user' : iconFor(o.question)} size={16} aria-hidden="true" />
+                  <span>{o.text}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+          {!sugOpen && !empty && !off && <div className="as-strip">{starters}</div>}
 
           {/* Composer. readOnly, not disabled, while a typed question is on its
               way: a disabled box drops focus and the typing with it. */}
           <form ref={form} className="as-form" onSubmit={(e) => { e.preventDefault(); send(question); }}>
-            <input
-              ref={input}
-              value={question}
-              onChange={(e) => setQuestion(e.target.value.slice(0, MAX_QUESTION))}
-              placeholder={off ? 'The assistant is switched off' : 'Ask in English or Tagalog'}
-              readOnly={busy || off}
-              aria-busy={busy ? 'true' : undefined}
-              aria-label="Ask the assistant"
-            />
-            <button
-              type="submit"
-              className="as-send"
-              aria-disabled={sendable ? undefined : 'true'}
-              aria-label="Send"
-              onClick={(e) => { if (!sendable) e.preventDefault(); }}
-            >
-              <Icon name="arrow-up" size={17} aria-hidden="true" />
-            </button>
+            <div className="as-field">
+              <input
+                ref={input}
+                value={question}
+                onChange={(e) => { setTypingFocus(true); setQuestion(e.target.value.slice(0, MAX_QUESTION)); }}
+                onFocus={() => setTypingFocus(true)}
+                onBlur={() => setTypingFocus(false)}
+                onKeyDown={onBoxKey}
+                placeholder={off ? 'The assistant is switched off' : 'Ask, or type a child’s name'}
+                readOnly={busy || off}
+                aria-busy={busy ? 'true' : undefined}
+                aria-label="Ask the assistant"
+                role="combobox"
+                aria-autocomplete="list"
+                aria-expanded={sugOpen}
+                aria-controls={sugOpen ? listId : undefined}
+                aria-activedescendant={sugOpen && at >= 0 ? `${listId}-${at}` : undefined}
+                autoComplete="off"
+              />
+              <button
+                type="submit"
+                className="as-send"
+                aria-disabled={sendable ? undefined : 'true'}
+                aria-label="Send"
+                onClick={(e) => { if (!sendable) e.preventDefault(); }}
+              >
+                <Icon name="arrow-up" size={18} aria-hidden="true" />
+              </button>
+            </div>
           </form>
 
           {question.length > MAX_QUESTION - 30 && (
             <div className="as-left">{MAX_QUESTION - question.length} characters left</div>
           )}
+          <p className="as-lock">
+            <Icon name="shield-check" size={14} aria-hidden="true" />
+            <span>English or Tagalog. It cannot change a record.</span>
+          </p>
 
           {/* Spoken, never drawn: the stages of a typed question, and the header
               line when the model stops answering or the switch is thrown. */}

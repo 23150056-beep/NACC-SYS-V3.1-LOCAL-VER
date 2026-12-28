@@ -10,6 +10,8 @@ import {
 } from '../ui';
 import { useToast } from '../context/ToastContext';
 import { useConfirm, useNotice } from '../context/ConfirmContext';
+import { useLayout } from '../context/LayoutContext';
+import './users/users.css';
 import UserAvatar from '../components/UserAvatar';
 import { verifyPsychologist } from '../api/auth';
 import OverviewStrip from './users/OverviewStrip';
@@ -226,9 +228,7 @@ export default function Users() {
   const [resetResult, setResetResult] = useState(null);
 
   // Set when the drawer was opened from "Change role" rather than "Edit
-  // details": the role field sits below the account facts and the activity
-  // list, so without this the administrator lands on a panel scrolled to the
-  // top and has to hunt for the one field they came for.
+  // details", to put the cursor on the role field.
   const [seekRole, setSeekRole] = useState(false);
   const roleFieldRef = useRef(null);
 
@@ -240,6 +240,9 @@ export default function Users() {
   const [searchParams, setSearchParams] = useSearchParams();
   const navigate = useNavigate();
   const { user: me } = useAuth();
+  // The table needs about 900px; under it every account is a card.
+  const { paneWidth } = useLayout();
+  const cards = paneWidth < 920;
 
   // include_archived: deactivated accounts belong in the directory. Hiding
   // them made "this person is gone" indistinguishable from "this person was
@@ -347,7 +350,7 @@ export default function Users() {
   const pageRef = useRef(null);
   const restFocusOn = (id) => {
     const page = pageRef.current;
-    (page?.querySelector(`[data-actions-for="${id}"] button`)
+    (page?.querySelector(`[data-actions-for="${id}"] [aria-haspopup="menu"]`)
       || page?.querySelector('input[aria-label="Search users"]'))?.focus();
   };
 
@@ -401,16 +404,16 @@ export default function Users() {
     : null;
 
   useEffect(() => {
-    // Held until the activity list has resolved: it sits above the role field
-    // and grows from three skeleton rows to its real height, so scrolling
-    // before then puts the field on screen and immediately shoves it off again.
-    if (!seekRole || activity === null || !roleFieldRef.current) return;
-    // Runs after the Drawer's own effect has focused its first control (child
-    // effects fire before the parent's), so this wins rather than fights it.
-    roleFieldRef.current.scrollIntoView({ block: 'center', behavior: 'smooth' });
-    roleFieldRef.current.querySelector('select')?.focus();
-    setSeekRole(false);
-  }, [seekRole, activity, form?.id]);
+    // A tick later, so the Drawer has already focused its first control (twice
+    // in development, where effects run again).
+    if (!seekRole) return undefined;
+    const t = setTimeout(() => {
+      roleFieldRef.current?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+      roleFieldRef.current?.querySelector('select')?.focus();
+      setSeekRole(false);
+    }, 0);
+    return () => clearTimeout(t);
+  }, [seekRole, form?.id]);
 
   // The preview appears *below* the dropdown that summoned it, which on a
   // short window is below the fold — an explanation nobody sees is not one.
@@ -678,7 +681,118 @@ export default function Users() {
     ];
   };
 
+  const menuFor = (u) => <Menu label={`Actions for ${nameOf(u)}`} items={menuItems(u)} />;
+  const quickFor = (u) => needsVerifying(u) || (isNewSignup(u) && statusOf(u) !== 'deactivated');
+  // `menu` false in a card, where the menu sits in the card's corner.
+  const rowActions = (u, { menu = true } = {}) => {
+    const fresh = isNewSignup(u);
+    const off = statusOf(u) === 'deactivated';
+    return (
+      <div className="racco-users-actions" data-actions-for={u.id} onClick={(e) => e.stopPropagation()}>
+        {needsVerifying(u) && (
+          <Button variant="secondary" size="sm" disabled={busy} aria-label={`Verify ${nameOf(u)}`}
+                  iconLeft={<Icon name="badge-check" size={14} />} onClick={() => markVerified(u)}>Verify</Button>
+        )}
+        {fresh && !off && (
+          <Button
+            variant="ghost" size="sm" disabled={isLastAdmin(u)}
+            aria-label={`Remove ${nameOf(u)}`}
+            title="A new sign-up that looks wrong? Deactivating removes their access at once."
+            onClick={() => setConfirm({ kind: 'archive', user: u })}
+          >Remove</Button>
+        )}
+        {menu && menuFor(u)}
+      </div>
+    );
+  };
+
+  const nameButton = (u) => (
+    // The focusable thing in the row or card, rather than the box itself.
+    <button
+      type="button"
+      className="racco-users-name"
+      title={nameOf(u)}
+      onClick={(e) => { e.stopPropagation(); openEdit(u); }}
+      aria-label={`${nameOf(u)} — ${roleLabel(u.role_name) || 'no role'}, ${LIFECYCLE[statusOf(u)].label}. Open account.`}
+    >
+      {nameOf(u)}
+    </button>
+  );
+
+  const badges = (u) => (isNewSignup(u) || needsVerifying(u)) && (
+    <span style={{ display: 'inline-flex', gap: 5, flexWrap: 'wrap' }}>
+      {isNewSignup(u) && <Badge tone="brand" size="sm">New</Badge>}
+      {needsVerifying(u) && <Badge tone="warning" size="sm">Needs verifying</Badge>}
+    </span>
+  );
+
+  const lastSignIn = (u) => (u.last_login ? timeAgo(u.last_login) : 'Never');
+
+  const emptyState = filtered ? (
+    <EmptyState
+      icon={<Icon name="search-x" size={24} />}
+      title="No accounts match those filters"
+      description="Try a different name or email, or widen the status and role filters."
+      action={<Button variant="secondary" size="sm" onClick={clearFilters} iconLeft={<Icon name="rotate-ccw" size={15} />}>Clear filters</Button>}
+    />
+  ) : (
+    <EmptyState
+      icon={<Icon name="users" size={24} />}
+      title="No accounts yet"
+      description="Invite the agency's psychologists and staff by their Gmail address. They sign in with a code we email them."
+      action={<Button variant="primary" size="sm" onClick={openCreate} iconLeft={<Icon name="user-plus" size={15} />}>Invite someone</Button>}
+    />
+  );
+
   const formRole = roleName(form?.role);
+
+  /* A role used to be frozen once assigned, which left a mis-set role fixable
+   * only by deactivating the person and creating them again. It is editable
+   * now, minus the two directions the server refuses (see roleLockOf). */
+  const roleField = form && (
+          <div ref={roleFieldRef}>
+            {roleLock ? (
+              <FormField label="Role" hint={roleLock}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8, height: 42, padding: '0 13px', borderRadius: 'var(--radius-md)', background: 'var(--ink-50)', border: '1px solid var(--border)', color: 'var(--text-strong)', fontWeight: 700, fontSize: 14 }}>
+                  {roleLabel(form.role_name || formRole) || (form.requested_role_name ? `${roleLabel(form.requested_role_name)} (claimed)` : '—')}
+                  <Icon name="lock" size={13} style={{ color: 'var(--text-faint)', marginLeft: 'auto' }} />
+                </div>
+              </FormField>
+            ) : (
+              <FormField
+                label="Role"
+                hint={form.id
+                  ? 'What this person can reach. Changing it takes effect the moment you save.'
+                  : undefined}
+              >
+                <Select value={form.role || ''} onChange={(e) => setForm({ ...form, role: e.target.value })}>
+                  {/* No blank option once a role exists: emptying it would
+                      leave an active account that fails at sign-in with no
+                      explanation. Deactivating is how access is removed. */}
+                  {(!form.id || !pristine?.role) && <option value="">— Select role —</option>}
+                  {roles
+                    // Administrator is offered when creating an account (that
+                    // path runs the handover) but never as an edit: promoting
+                    // someone here would skip the handover and leave two live
+                    // administrators. The server refuses it either way.
+                    .filter((r) => !form.id || r.role_name !== 'Administrator')
+                    .map((r) => <option key={r.id} value={r.id}>{roleOption(r.role_name)}</option>)}
+                </Select>
+              </FormField>
+            )}
+
+            {roleChange && (
+              <div style={{ marginTop: 10, display: 'flex', flexDirection: 'column', gap: 10 }}>
+                <RoleAccessPanel from={roleChange.from} to={roleChange.to} />
+                <Alert tone="warning" icon={<Icon name="alert-triangle" size={18} />}>
+                  Not saved yet — you&rsquo;ll be asked to confirm. If {form.first_name || 'this person'} is
+                  signed in right now, the new access applies immediately, but their
+                  menu keeps the old shape until they sign out and back in.
+                </Alert>
+              </div>
+            )}
+          </div>
+  );
 
   return (
     <div ref={pageRef} style={{ ...PAGE, position: 'relative' }}>
@@ -697,7 +811,7 @@ export default function Users() {
 
         <>
           <div style={TOOLBAR}>
-            <div style={{ width: 280, maxWidth: '100%' }}>
+            <div style={{ width: paneWidth < 560 ? '100%' : 280 }}>
               <Input
                 size="sm"
                 value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search users"
@@ -714,13 +828,21 @@ export default function Users() {
               {tile && (
                 <Button variant="ghost" size="sm" onClick={() => setTile(null)} iconLeft={<Icon name="x" size={14} />}>Show everyone</Button>
               )}
-              <div style={{ width: 178 }}>
+              <div style={{ width: cards ? 156 : 178 }}>
                 <Select size="sm" value={roleFilter} onChange={(e) => setRoleFilter(e.target.value)} aria-label="Filter by role">
                   <option value="">All roles</option>
                   {roles.map((r) => <option key={r.id} value={r.id}>{ROLE_META[r.role_name]?.short || roleLabel(r.role_name)}</option>)}
                 </Select>
               </div>
             </div>
+            {cards && (
+              <div style={{ width: 172, maxWidth: '100%' }}>
+                <Select size="sm" aria-label="Sort accounts" value={sort.key}
+                        onChange={(e) => { const c = COLUMNS.find((x) => x.key === e.target.value); setSort({ key: c.key, dir: c.dir }); }}>
+                  {COLUMNS.map((c) => <option key={c.key} value={c.key}>Sort by {c.label.toLowerCase()}</option>)}
+                </Select>
+              </div>
+            )}
             <span style={{ flex: 1 }} />
             <div aria-live="polite" style={{ fontWeight: 600, fontSize: 11.5, color: 'var(--text-muted)', whiteSpace: 'nowrap' }}>
               Showing <strong style={{ color: 'var(--text-strong)' }}>{visible.length}</strong> of {users.length} accounts
@@ -737,6 +859,44 @@ export default function Users() {
                   </div>
                 </Alert>
               </div>
+            ) : cards ? (
+              <>
+                {!loading && visible.length === 0 ? emptyState : (
+                  <ul className="racco-users-cards">
+                    {loading && Array.from({ length: 4 }).map((_, i) => (
+                      <li key={`skeleton-${i}`} className="racco-users-card"><Skeleton height={88} radius="var(--radius-md)" /></li>
+                    ))}
+                    {!loading && visible.map((u) => {
+                      const state = statusOf(u);
+                      const off = state === 'deactivated';
+                      return (
+                        <li key={u.id} className={`racco-users-card${off ? ' is-off' : ''}`} onClick={() => openEdit(u)}>
+                          <div className="racco-users-head">
+                            <UserAvatar user={u} tone={off ? 'neutral' : toneFor(u.role_name)} size="sm" />
+                            <div style={{ minWidth: 0, flex: 1 }}>
+                              {nameButton(u)}
+                              <div className="racco-mono racco-users-email" title={u.email}>{u.email}</div>
+                            </div>
+                            <span data-actions-for={u.id} onClick={(e) => e.stopPropagation()}>{menuFor(u)}</span>
+                          </div>
+                          {badges(u)}
+                          <div className="racco-users-facts">
+                            {u.role_name && <RoleBadge role={u.role_name} size="sm" />}
+                            <StatusCell state={state} />
+                          </div>
+                          <div className="racco-users-facts">
+                            <SignInCell user={u} />
+                            <span title={exactDate(u.last_login)} style={{ fontSize: 12.5, color: 'var(--text-muted)' }}>
+                              Last sign-in: {lastSignIn(u)}
+                            </span>
+                          </div>
+                          {quickFor(u) && rowActions(u, { menu: false })}
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
+              </>
             ) : (
               <div className="racco-scroll" style={{ overflow: 'auto', maxHeight: 'max(340px, calc(100vh - 340px))' }}>
                 <table style={{ width: '100%', minWidth: 880, borderCollapse: 'collapse' }}>
@@ -784,8 +944,6 @@ export default function Users() {
                     {!loading && visible.map((u) => {
                       const state = statusOf(u);
                       const off = state === 'deactivated';
-                      const fresh = isNewSignup(u);
-                      const verify = needsVerifying(u);
                       return (
                         <tr
                           key={u.id}
@@ -794,77 +952,32 @@ export default function Users() {
                           onMouseLeave={(e) => { e.currentTarget.style.background = off ? 'var(--ink-50)' : 'transparent'; }}
                           style={{ borderBottom: '1px solid var(--divider-row)', cursor: 'pointer', transition: 'background var(--dur-fast) var(--ease-out)', background: off ? 'var(--ink-50)' : 'transparent' }}
                         >
-                          <td style={TD}>
+                          {/* maxWidth 0 lets a long name shorten instead of widening the table. */}
+                          <td style={{ ...TD, width: '30%', maxWidth: 0 }}>
                             <div style={{ display: 'flex', alignItems: 'center', gap: 11, minWidth: 0 }}>
                               <UserAvatar user={u} tone={off ? 'neutral' : toneFor(u.role_name)} size="sm" />
                               <div style={{ minWidth: 0 }}>
-                                {/* The focusable thing in the row, rather than
-                                    the row itself. Everything the row's old
-                                    aria-label said is said here, on a control
-                                    a keyboard can actually reach. */}
-                                <button
-                                  type="button"
-                                  onClick={(e) => { e.stopPropagation(); openEdit(u); }}
-                                  aria-label={`${nameOf(u)} — ${roleLabel(u.role_name) || 'no role'}, ${LIFECYCLE[state].label}. Open account.`}
-                                  style={{ all: 'unset', cursor: 'pointer', display: 'block', maxWidth: '100%', fontFamily: 'var(--font-sans)', fontWeight: 700, fontSize: 13.5, color: 'var(--text-strong)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
-                                >
-                                  {nameOf(u)}
-                                </button>
-                                <div className="racco-mono" style={{ fontSize: 11.5, color: 'var(--text-muted)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{u.email}</div>
+                                {nameButton(u)}
+                                <div className="racco-mono racco-users-email" title={u.email}>{u.email}</div>
+                                {badges(u)}
                               </div>
-                              {(fresh || verify) && (
-                                <span style={{ display: 'inline-flex', gap: 5, flex: 'none' }}>
-                                  {fresh && <Badge tone="brand" size="sm">New</Badge>}
-                                  {verify && <Badge tone="warning" size="sm">Needs verifying</Badge>}
-                                </span>
-                              )}
                             </div>
                           </td>
                           <td style={TD}>{u.role_name ? <RoleBadge role={u.role_name} size="sm" /> : <span style={{ color: 'var(--text-faint)' }}>—</span>}</td>
                           <td style={TD} title={LIFECYCLE[state].note}><StatusCell state={state} /></td>
                           <td style={TD}><SignInCell user={u} /></td>
                           <td style={{ ...TD, whiteSpace: 'nowrap' }} title={exactDate(u.last_login)}>
-                            {u.last_login
-                              ? <span style={{ color: 'var(--text-body)' }}>{timeAgo(u.last_login)}</span>
-                              : <span style={{ color: 'var(--text-faint)' }}>Never</span>}
+                            <span style={{ color: u.last_login ? 'var(--text-body)' : 'var(--text-faint)' }}>{lastSignIn(u)}</span>
                           </td>
-                          <td data-actions-for={u.id} style={{ ...TD, textAlign: 'right' }} onClick={(e) => e.stopPropagation()}>
-                            <div style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
-                              {fresh && !off && (
-                                <Button
-                                  variant="secondary" size="sm" disabled={isLastAdmin(u)}
-                                  aria-label={`Remove ${nameOf(u)}`}
-                                  title="A new sign-up that looks wrong? Deactivating removes their access at once."
-                                  onClick={() => setConfirm({ kind: 'archive', user: u })}
-                                >Remove</Button>
-                              )}
-                              <Menu label={`Actions for ${nameOf(u)}`} items={menuItems(u)} />
-                            </div>
+                          <td style={{ ...TD, textAlign: 'right' }} onClick={(e) => e.stopPropagation()}>
+                            {rowActions(u)}
                           </td>
                         </tr>
                       );
                     })}
 
                     {!loading && visible.length === 0 && (
-                      <tr>
-                        <td colSpan={6} style={{ padding: 0 }}>
-                          {filtered ? (
-                            <EmptyState
-                              icon={<Icon name="search-x" size={24} />}
-                              title="No accounts match those filters"
-                              description="Try a different name or email, or widen the status and role filters."
-                              action={<Button variant="secondary" size="sm" onClick={clearFilters} iconLeft={<Icon name="rotate-ccw" size={15} />}>Clear filters</Button>}
-                            />
-                          ) : (
-                            <EmptyState
-                              icon={<Icon name="users" size={24} />}
-                              title="No accounts yet"
-                              description="Invite the agency's psychologists and staff by their Gmail address. They sign in with a code we email them."
-                              action={<Button variant="primary" size="sm" onClick={openCreate} iconLeft={<Icon name="user-plus" size={15} />}>Invite someone</Button>}
-                            />
-                          )}
-                        </td>
-                      </tr>
+                      <tr><td colSpan={6} style={{ padding: 0 }}>{emptyState}</td></tr>
                     )}
                   </tbody>
                 </table>
@@ -897,6 +1010,7 @@ export default function Users() {
           {form.id && (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 10, padding: '14px 16px', background: 'var(--ink-50)', border: '1px solid var(--border)', borderRadius: 'var(--radius-md)' }}>
               <div className="racco-eyebrow" style={{ fontSize: 10 }}>Account</div>
+              <Fact label="Role">{form.role_name ? <RoleBadge role={form.role_name} size="sm" /> : '—'}</Fact>
               <Fact label="Status"><StatusCell state={statusOf(form)} /></Fact>
               <Fact label="Signs in with"><SignInCell user={form} /></Fact>
               <Fact label="Last sign-in">{form.last_login ? exactDate(form.last_login) : <span style={{ color: 'var(--text-faint)', fontWeight: 500 }}>Never</span>}</Fact>
@@ -943,6 +1057,32 @@ export default function Users() {
             </div>
           )}
 
+          {form.id && roleField}
+
+          {(form.id
+            ? [['first_name', 'First name'], ['middle_initial', 'Middle initial'], ['last_name', 'Last name'], ['email', 'Email'], ['contact_details', 'Contact details']]
+            : [['email', 'Gmail address'], ['first_name', 'First name'], ['middle_initial', 'Middle initial (optional)'], ['last_name', 'Last name'], ['contact_details', 'Mobile number (optional)']]
+          ).map(([k, label]) => (
+            <FormField
+              key={k} label={label}
+              error={k === 'email' ? fieldError || null : null}
+              hint={k === 'email'
+                ? (form.id
+                  ? 'Also their username. They sign in with this address.'
+                  : formRole === 'Administrator'
+                    ? 'An administrator signs in with a password: you will get a temporary one to hand over.'
+                    : 'They sign in with this Gmail address and a code we email them. No password.')
+                : undefined}
+            >
+              <Input
+                value={form[k] || ''} type={k === 'email' ? 'email' : 'text'}
+                onChange={(e) => { if (k === 'email') setFieldError(''); setForm({ ...form, [k]: e.target.value }); }}
+              />
+            </FormField>
+          ))}
+
+          {!form.id && roleField}
+
           {/* What has this person actually done? For an agency accountable
               under RA 10173 that is the question an account gets opened to
               answer, and until now the drawer could not answer it. */}
@@ -982,75 +1122,6 @@ export default function Users() {
               )}
             </div>
           )}
-
-          {(form.id
-            ? [['first_name', 'First name'], ['middle_initial', 'Middle initial'], ['last_name', 'Last name'], ['email', 'Email'], ['contact_details', 'Contact details']]
-            : [['email', 'Gmail address'], ['first_name', 'First name'], ['middle_initial', 'Middle initial (optional)'], ['last_name', 'Last name'], ['contact_details', 'Mobile number (optional)']]
-          ).map(([k, label]) => (
-            <FormField
-              key={k} label={label}
-              error={k === 'email' ? fieldError || null : null}
-              hint={k === 'email'
-                ? (form.id
-                  ? 'Also their username. They sign in with this address.'
-                  : formRole === 'Administrator'
-                    ? 'An administrator signs in with a password: you will get a temporary one to hand over.'
-                    : 'They sign in with this Gmail address and a code we email them. No password.')
-                : undefined}
-            >
-              <Input
-                value={form[k] || ''} type={k === 'email' ? 'email' : 'text'}
-                onChange={(e) => { if (k === 'email') setFieldError(''); setForm({ ...form, [k]: e.target.value }); }}
-              />
-            </FormField>
-          ))}
-
-          {/* A role used to be frozen once assigned, which left a mis-set role
-              fixable only by deactivating the person and creating them again —
-              losing their history to correct a dropdown. It is editable now,
-              minus the two directions the server refuses (see roleLockOf). */}
-          <div ref={roleFieldRef}>
-            {roleLock ? (
-              <FormField label="Role" hint={roleLock}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 8, height: 42, padding: '0 13px', borderRadius: 'var(--radius-md)', background: 'var(--ink-50)', border: '1px solid var(--border)', color: 'var(--text-strong)', fontWeight: 700, fontSize: 14 }}>
-                  {roleLabel(form.role_name || formRole) || (form.requested_role_name ? `${roleLabel(form.requested_role_name)} (claimed)` : '—')}
-                  <Icon name="lock" size={13} style={{ color: 'var(--text-faint)', marginLeft: 'auto' }} />
-                </div>
-              </FormField>
-            ) : (
-              <FormField
-                label="Role"
-                hint={form.id
-                  ? 'What this person can reach. Changing it takes effect the moment you save.'
-                  : undefined}
-              >
-                <Select value={form.role || ''} onChange={(e) => setForm({ ...form, role: e.target.value })}>
-                  {/* No blank option once a role exists: emptying it would
-                      leave an active account that fails at sign-in with no
-                      explanation. Deactivating is how access is removed. */}
-                  {(!form.id || !pristine?.role) && <option value="">— Select role —</option>}
-                  {roles
-                    // Administrator is offered when creating an account (that
-                    // path runs the handover) but never as an edit: promoting
-                    // someone here would skip the handover and leave two live
-                    // administrators. The server refuses it either way.
-                    .filter((r) => !form.id || r.role_name !== 'Administrator')
-                    .map((r) => <option key={r.id} value={r.id}>{roleOption(r.role_name)}</option>)}
-                </Select>
-              </FormField>
-            )}
-
-            {roleChange && (
-              <div style={{ marginTop: 10, display: 'flex', flexDirection: 'column', gap: 10 }}>
-                <RoleAccessPanel from={roleChange.from} to={roleChange.to} />
-                <Alert tone="warning" icon={<Icon name="alert-triangle" size={18} />}>
-                  Not saved yet — you&rsquo;ll be asked to confirm. If {form.first_name || 'this person'} is
-                  signed in right now, the new access applies immediately, but their
-                  menu keeps the old shape until they sign out and back in.
-                </Alert>
-              </div>
-            )}
-          </div>
 
           {/* Single-admin handover warning (product decision 2026-07-18). */}
           {!form.id && formRole === 'Administrator' && (

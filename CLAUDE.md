@@ -4174,12 +4174,52 @@ region that is always in the page. It was a plain `div`, so the only feedback of
 yet, was silent to a screen reader. A toast is still not a place for anything
 that must be read: the end dialogs (`useNotice`) are.
 
+## The glass look and the page layouts
+
+Owner, 28 Dec 2026: "use Embrace and start building it into the system", then
+full freedom over layouts and additions. Design and what was left out:
+`docs/superpowers/specs/2026-12-28-glass-look-design.md`.
+
+- **`src/glass.css` holds the look; the tokens are scoped to `.racco-shell`.**
+  Inside it `--surface`, the ink tints, borders and text greys are translucent
+  or darker; anything portalled to `<body>` (Drawer, Modal, toasts) keeps the
+  opaque ones. The background is `src/assets/embrace*.svg`, behind the shell and
+  sign-in only, never `/survey` or paper (all glass rules are `@media screen`).
+- **Three strengths**, account menu > Glass: `html[data-glass]`, kept in
+  `localStorage` `nacc-glass` per browser (`utils/glass.js`). Regular is the
+  default; a computer asking for less transparency or more contrast starts on
+  Solid. Without a graphics card scrolling Records ran at ~52 ms a frame on
+  glass against 17 on Solid: Solid is the answer for a slow PC.
+- **Classes**: `.racco-glass` an outer panel (never a row; nested ones do not
+  blur again), `.racco-tiles` a tile grid as one panel, `.racco-solid` for
+  anything that floats over content or sticks inside the shell,
+  `.racco-on-wall` a pill behind a word that would sit on the drawing.
+- **Traps**: a blurred panel traps `position: fixed` and is a stacking context,
+  so portal overlays and dropdowns. Never `#fff` or a grey hex for a panel or
+  row. Text is measured on real pixels (4.5:1) in all three strengths; axe does
+  not see it, nor placeholders. No dark theme.
+- **Changed on purpose, against older notes here**: the assistant opens as a
+  chat (greeting, four tiles, the to-do list behind "Show the list"), and its
+  floating launcher shows only under 1024px, the header button serving above;
+  typing suggests the asker's own children and sends the id, never the name.
+  Notification switches save when flipped, with an Undo, and do not ask first.
+  The Agency Summary has no right rail. The Officer's children needing
+  follow-up come straight after the figures, before the desk.
+- **Added**: a day timeline and Held/Missed on the Dashboard, reminders grouped
+  by child, figures that refresh every minute while someone is using the page
+  (paused after 10 idle minutes, or a forgotten tab keeps the free demo awake),
+  Previous/Next child (ids only in sessionStorage, `utils/childList.js`), a
+  Timeline tab built only from the page's own payload, the calendar's To mark
+  tab, soonest open times and phone day list, "Pick up where you left off", a
+  Missing tile on Results & Reports, a remark from a Monitoring row, sections
+  in Settings, day headings in the audit trail.
+
 ## Before committing or bundling anything
 
 Both of these, every time:
 
 ```
-cd backend && .venv/Scripts/python.exe manage.py test --parallel 4   # 4,455 tests, ~30 s; DATABASE_URL unset
+cd backend && .venv/Scripts/python.exe manage.py test --parallel 4   # 4,619 tests, ~30 s; DATABASE_URL unset
 cd frontend && npm run lint && npm run build
 ```
 

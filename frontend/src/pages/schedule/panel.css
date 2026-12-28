@@ -28,7 +28,7 @@
 .racco-form-panel { display: flex; flex-direction: column; gap: 14px; }
 .racco-form-panel-head { display: flex; align-items: center; gap: 8px; }
 .racco-form-panel-head h2 { flex: 1; margin: 0; font-family: var(--font-display); font-weight: 800; font-size: 17px; color: var(--text-strong); }
-.racco-form-panel-foot { position: sticky; bottom: -14px; background: var(--surface); padding: 12px 0 2px; margin-top: 4px; border-top: 1px solid var(--border); }
+.racco-form-panel-foot { position: sticky; bottom: -14px; background: var(--surface); padding: 12px 14px 14px; margin: 4px -14px -14px; border-radius: 0 0 var(--radius-card) var(--radius-card); border-top: 1px solid var(--border); }
 /* Beside a 320px panel under 1280px the calendar is ~440px wide: the month
    name gets a row of its own so the buttons do not squeeze it to a letter. */
 @media (max-width: 1279px) {
@@ -45,3 +45,64 @@
 .racco-needs-slots { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; }
 .racco-linkbtn { background: none; border: none; padding: 0; font: inherit; color: var(--blue-700); text-decoration: underline; cursor: pointer; }
 .racco-needs-link { text-decoration: underline; }
+
+/* Panel and calendar end at the foot of the window (--sched-h is measured by
+   the page); below 1100 the calendar sets its own height. */
+.racco-sched-grid.is-wide > .racco-panel,
+.racco-sched-grid.is-wide > .racco-cal-card { height: var(--sched-h, max(520px, calc(100vh - 280px))); }
+.racco-cal-card { display: flex; flex-direction: column; min-width: 0; }
+.racco-cal-body { height: max(520px, calc(100vh - 280px)); }
+.is-wide .racco-cal-body { height: auto; flex: 1; min-height: 0; }
+@media (min-width: 640px) {
+  .racco-sched-grid .racco-cal-card { height: var(--sched-h); }
+  .racco-sched-grid .racco-cal-body { height: auto; flex: 1; min-height: 0; }
+}
+/* The assistant button and the run bar sit over the panel's foot: the booking
+   form needs neither (the header opens the assistant), and the lists leave
+   room under the button. */
+body:has(.racco-sched-grid .racco-form-panel) :is(.racco-assistant-launcher, .as-runbar) { display: none; }
+.is-wide .racco-panel-body:not(:has(.racco-form-panel)) { padding-bottom: 76px; }
+
+.racco-today-tag { margin-left: 8px; padding: 1px 8px; border-radius: 999px; font-size: 11px; font-weight: 800; }
+.racco-today-tag-now { background: var(--success-50); color: var(--success-700); border: 1px solid var(--success-500); }
+.racco-today-tag-next { background: var(--blue-50); color: var(--blue-700); border: 1px solid var(--blue-300); }
+.racco-today-fold { display: flex; align-items: center; gap: 6px; width: 100%; padding: 8px 12px; border: 1px dashed var(--border-strong); border-radius: 8px; background: none; font: inherit; font-weight: 700; font-size: 13px; color: var(--text-strong); cursor: pointer; }
+.racco-today-foldnote { margin-left: auto; color: var(--amber-700); font-size: 12px; }
+.racco-today-grouphead { font-size: 12px; font-weight: 800; color: var(--text-muted); margin-bottom: 4px; }
+.racco-today-group { list-style: none; }
+
+/* The phone's day list. */
+.racco-phone-mode { display: flex; justify-content: center; }
+.racco-phoneday { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-card); padding: 12px; display: flex; flex-direction: column; gap: 12px; margin-bottom: 72px; }
+.racco-phoneday-nav { display: flex; justify-content: center; gap: 8px; }
+.racco-weekstrip { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; }
+.racco-weekday { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 6px 0; border: 1px solid var(--border); border-radius: 14px; background: var(--surface); font: inherit; font-size: 11px; font-weight: 700; color: var(--text-muted); cursor: pointer; }
+.racco-weekday strong { font-size: 16px; color: var(--text-strong); }
+.racco-weekday.is-today { border: 2px solid var(--blue-600); }
+.racco-weekday[aria-pressed="true"] { background: var(--blue-600); border-color: var(--blue-600); color: #fff; }
+.racco-weekday[aria-pressed="true"] strong { color: #fff; }
+.racco-weekday-n { font-size: 11px; }
+
+/* Who is which colour. */
+.racco-psy-key { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.racco-psy-key button, .racco-psy-key span.racco-psy-item { display: inline-flex; align-items: center; gap: 6px; font: inherit; font-size: 11.5px; font-weight: 700; color: var(--text-body); background: none; border: 1px solid var(--border); border-radius: 999px; padding: 2px 9px; cursor: pointer; }
+.racco-psy-swatch { width: 10px; height: 10px; border-radius: 3px; flex: none; }
+.racco-group-dots { display: flex; gap: 3px; flex-wrap: wrap; margin-top: 2px; }
+.racco-group-dots i { width: 9px; height: 9px; border-radius: 3px; border: 1px solid #fff; display: block; }
+
+.racco-soon { display: flex; flex-wrap: wrap; gap: 6px; }
+.racco-form-panel .racco-time-field, .racco-time-field { scroll-margin-bottom: 90px; }
+
+/* The page head: the title and Book on one line, filters under them. */
+.racco-sched-head > .racco-page-head > div:first-child { flex: 1 1 180px; }
+.racco-sched-head > .racco-page-head > span:not([data-live-updated]) { display: none; }
+.racco-sched-filters { flex: 1 1 100%; display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; }
+.racco-book-short { display: none; }
+@media (max-width: 479px) {
+  .racco-book-long { display: none; }
+  .racco-book-short { display: inline; }
+  .racco-sched-head > .racco-page-head > div:first-child { flex-basis: 150px; }
+  .racco-sched-head > .racco-page-head > div:first-child p { display: none; }
+  .racco-sched-filters > :not([role="group"]):not(span) { flex: 1 1 100%; width: 100% !important; }
+  .racco-sched-filters [role="group"] button { padding-left: 6px !important; padding-right: 6px !important; gap: 4px !important; }
+}

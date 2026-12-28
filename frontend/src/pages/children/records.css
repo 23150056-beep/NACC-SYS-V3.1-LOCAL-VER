@@ -49,6 +49,21 @@
 .racco-rec-row:hover .racco-rec-open-chev,
 .racco-rec-row:focus-within .racco-rec-open-chev { color: var(--blue-600); }
 
+/* A status that fixes what it names. */
+.racco-rec-fix {
+  display: inline-flex; align-items: center; gap: 6px; max-width: 100%;
+  margin: 0; padding: 4px 8px; margin-left: -8px; border: 1px solid transparent; border-radius: var(--radius-pill);
+  background: none; font-family: var(--font-sans); font-weight: 700; font-size: 14px; color: inherit;
+  white-space: nowrap; text-align: left; cursor: pointer;
+}
+.racco-rec-fix:hover { background: var(--ink-50); border-color: var(--border-strong); }
+.racco-rec-fix .racco-rec-fix-go { opacity: 0.75; flex: none; }
+.racco-rec-fix:hover .racco-rec-fix-go { opacity: 1; }
+.racco-rec-status { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 0 6px; }
+.racco-rec-status > span { white-space: nowrap; }
+button.racco-rec-chip { border: 1px solid currentColor; cursor: pointer; margin: 0; }
+.racco-rec-hint { font-size: 12.5px; line-height: 17px; color: var(--text-muted); overflow-wrap: break-word; }
+
 .racco-rec-legend { font-size: 11.5px; color: var(--text-muted); line-height: 1.45; }
 
 /* ---- Phone cards (the list switches to these under 640px) ---- */
@@ -57,7 +72,6 @@
   display: block; padding: 10px 12px 12px; border-bottom: 1px solid var(--divider-row);
   cursor: pointer;
 }
-.racco-rec-card[data-closed="true"] { opacity: 0.8; }
 .racco-rec-card-top { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .racco-rec-card-main { flex: 1; min-width: 0; }
 .racco-rec-card-name {
@@ -75,6 +89,8 @@
 @media (max-width: 639px) {
   /* A finger-sized target: the eye, Reopen, the caseload's Hide/Show. */
   .racco-rec-tap { min-width: 44px; min-height: 44px; }
+  .racco-rec-hint { display: none; }
+  button.racco-rec-chip { min-height: 44px; padding: 3px 14px; }
   /* The toolbar's own controls, at the size a finger needs. The Input and
    * the shared Segmented/FilterPills set their sizes inline, hence !important. */
   .racco-rec-search { flex: 1 1 100%; min-width: 0; }

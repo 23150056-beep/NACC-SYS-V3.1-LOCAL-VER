@@ -72,7 +72,7 @@ export default function RecordsSummary({ rows, apptsByChild, tiles, value, onCha
               {loading ? '–' : n}
             </span>
             <span style={{ fontWeight: 700, fontSize: 14, lineHeight: '19px', color: live ? 'var(--text-strong)' : 'var(--text-muted)' }}>{t.label}</span>
-            <span style={{ fontSize: 12.5, lineHeight: '17px', color: 'var(--text-muted)', overflowWrap: 'break-word' }}>{t.hint}</span>
+            <span className="racco-rec-hint">{t.hint}</span>
           </button>
         );
       })}

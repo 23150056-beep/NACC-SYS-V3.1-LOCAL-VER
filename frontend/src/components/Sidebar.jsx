@@ -8,6 +8,7 @@ import { railIsActive, railRowsFor, screenIdFor } from '../config/nav';
 import { initialsOf, PURPOSE_LABEL, scheduleName } from '../utils/child';
 import UserAvatar from './UserAvatar';
 import { clock } from '../utils/time';
+import { SESSION_STATE, useNow, withStates } from '../pages/dashboard/daySessions';
 
 /* The left rail: every destination, labelled, in the order the work happens.
  *
@@ -57,10 +58,12 @@ export default function Sidebar() {
   const rows = railRowsFor(role);
   const roleDot = (ROLE_META[role] || ROLE_META.Staff).color;
 
+  const now = useNow(60000);
+
   /* Shortcuts: the children this account is most likely to need to open in
    * the next ten minutes, which is not a list anybody has to curate. Today's
-   * appointments first — those are happening — then whichever care gaps the
-   * deterministic rules raised. Same rules the Dashboard shows, so the rail
+   * sessions still ahead first, then ones past and not marked, then whichever
+   * care gaps the deterministic rules raised. Same rules the Dashboard shows, so the rail
    * and the page can never name a different urgent child. */
   const pinned = useMemo(() => {
     const seen = new Set();
@@ -73,17 +76,19 @@ export default function Sidebar() {
     // scheduleName: a staff member sees a case reference, not a name, for a
     // child someone else referred - same as the calendar (CLAUDE.md, Names on
     // the schedule). child_name is null for those.
-    (stats.today_schedule || []).forEach((a) => push(a.child_id, {
+    const sessions = withStates(stats.today_schedule || [], now);
+    [...sessions.filter((a) => ['now', 'next', 'later'].includes(a.state)),
+      ...sessions.filter((a) => a.state === 'unmarked')].forEach((a) => push(a.child_id, {
       id: a.child_id, to: a.can_open === false ? '/schedule' : null, name: scheduleName(a), initials: a.child_name ? initialsOf(a.child_name) : '#',
-      meta: `${clock(a.time)} · ${PURPOSE_LABEL[a.purpose] || a.purpose}`,
-      dot: a.status === 'completed' ? 'var(--success-500)' : 'var(--amber-500)',
+      meta: `${SESSION_STATE[a.state].label} · ${clock(a.time)} · ${PURPOSE_LABEL[a.purpose] || a.purpose}`,
+      dot: a.state === 'unmarked' ? 'var(--amber-500)' : 'var(--blue-600)',
     }));
     (stats.care_gaps || []).forEach((g) => push(g.child_id, {
       id: g.child_id, name: g.child_name, initials: initialsOf(g.child_name), meta: g.message,
       dot: GAP_DOT[g.severity] || 'var(--blue-400)',
     }));
     return out;
-  }, [stats.today_schedule, stats.care_gaps]);
+  }, [stats.today_schedule, stats.care_gaps, now]);
 
   // Records carries the psychologist's unanswered assignment requests.
   const badgeFor = (id) => (id === 'records' ? pendingAssignments : 0);
@@ -172,7 +177,7 @@ export default function Sidebar() {
                 <span style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: 28, height: 28, borderRadius: '50%', background: 'var(--blue-100)', color: 'var(--blue-700)', fontFamily: 'var(--font-display)', fontWeight: 700, fontSize: 10.5 }}>
                   {p.initials}
                 </span>
-                <span style={{ position: 'absolute', right: -1, bottom: -1, width: 9, height: 9, borderRadius: '50%', background: p.dot, border: '2px solid #fff' }} />
+                <span style={{ position: 'absolute', right: -1, bottom: -1, width: 9, height: 9, borderRadius: '50%', background: p.dot, border: '2px solid var(--nav-on, var(--surface))' }} />
               </span>
               <span style={{ flex: 1, minWidth: 0 }}>
                 <span style={{ display: 'block', fontWeight: 700, fontSize: 12.5, color: 'var(--text-strong)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{p.name}</span>

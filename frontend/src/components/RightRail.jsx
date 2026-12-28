@@ -9,6 +9,9 @@ import { ACTION_META, eventDestination, eventText } from '../utils/activity';
 import { PURPOSE_LABEL, scheduleName } from '../utils/child';
 import { preAssessmentCounts } from '../utils/preAssessment';
 import { clock, clockRange, shortRange, timeAgo } from '../utils/time';
+import DayTimeline from '../pages/dashboard/DayTimeline';
+import { SESSION_STATE, useNow, withStates } from '../pages/dashboard/daySessions';
+import '../pages/dashboard/dashboard.css';
 
 /* Ambient context: the numbers, the day and the stream, in a third column.
  *
@@ -19,13 +22,6 @@ import { clock, clockRange, shortRange, timeAgo } from '../utils/time';
  * here is only here: the census is on the Dashboard, the day is on the
  * Calendar, the stream is behind the bell.
  */
-
-const STATUS_TONE = {
-  completed: { label: 'Done', tone: 'var(--success-500)', time: 'var(--text-faint)' },
-  scheduled: { label: 'Next', tone: 'var(--blue-600)', time: 'var(--text-body)' },
-  no_show: { label: 'No-show', tone: 'var(--warning-600)', time: 'var(--text-faint)' },
-  cancelled: { label: 'Cancelled', tone: 'var(--text-faint)', time: 'var(--text-faint)' },
-};
 
 // `wide`: in the Dashboard's main column, where the header matches the
 // Dashboard's own cards (CardHead) instead of the rail's smaller one.
@@ -61,7 +57,6 @@ function useRailData() {
     census: stats.census || {},
     gaps,
     today: stats.today_schedule || [],
-    dueToday: gaps.filter((g) => g.severity === 'danger').length,
     availability: stats.availability_today || [],
   };
 }
@@ -70,7 +65,11 @@ function useRailData() {
 // four figures side by side read better than a two-by-two block.
 export function CensusCard({ wide = false }) {
   const navigate = useNavigate();
-  const { isPsych, census, gaps, today, dueToday } = useRailData();
+  const { isPsych, census, gaps, today } = useRailData();
+  const { paneWidth } = useLayout();
+  const { pathname } = useLocation();
+  const reminded = new Set(gaps.map((g) => g.child_id)).size;
+  const gapHint = `for ${reminded} ${reminded === 1 ? 'child' : 'children'}`;
   const byPa = census.by_pre_assessment || {};
   const pa = preAssessmentCounts(byPa);
   const reNote = pa.reassessing ? ` · ${pa.reassessing} re-assessing` : '';
@@ -82,21 +81,29 @@ export function CensusCard({ wide = false }) {
     // Not finished = not started + in progress + re-assessing, as Monitoring counts it (owner, 15 Nov 2026; 18 Dec 2026).
     { label: 'In Pre-Assessment', value: pa.notFinished, hint: `${pa.finished} completed${reNote}`, color: 'var(--blue-600)', to: '/monitoring' },
     { label: 'Today', value: today.length, hint: 'appointments', color: 'var(--text-body)', to: '/schedule' },
-    { label: 'Care gaps', value: gaps.length, hint: `${dueToday} need today`, color: 'var(--red-700)', to: '/' },
+    { label: 'Reminders', value: gaps.length, hint: gapHint, color: 'var(--red-700)', to: '/' },
   ] : [
     { label: 'Active', value: census.active ?? 0, hint: 'children in care', color: 'var(--success-700)', to: '/children' },
     // A live re-assessment (the child is already Completed) counts as in progress, as Monitoring shows it.
     { label: 'Pre-assessed', value: byPa.completed ?? 0, hint: `${pa.inProgress} in progress`, color: 'var(--blue-600)', to: '/monitoring' },
-    { label: 'Archived', value: census.inactive ?? 0, hint: 'terminated cases', color: 'var(--text-body)', to: '/children' },
-    { label: 'Care gaps', value: gaps.length, hint: `${dueToday} need today`, color: 'var(--red-700)', to: '/' },
+    { label: 'Archived', value: census.inactive ?? 0, hint: 'terminated cases', color: 'var(--text-body)', to: '/children?status=inactive' },
+    { label: 'Reminders', value: gaps.length, hint: gapHint, color: 'var(--red-700)', to: '/' },
   ];
+
+  // On the Dashboard the reminders are further down the same page.
+  const open = (to) => {
+    const card = to === '/' && pathname === '/' && document.getElementById('dash-reminders');
+    if (!card) { navigate(to); return; }
+    card.scrollIntoView({ block: 'start' });
+    card.focus({ preventScroll: true });
+  };
 
   return (
     <RailCard icon="line-chart" title={isPsych ? 'My caseload' : 'Census at a glance'} wide={wide}>
-      <div className="racco-tiles" style={{ display: 'grid', gridTemplateColumns: wide ? 'repeat(auto-fit, minmax(140px, 1fr))' : '1fr 1fr', gap: 1, background: 'var(--divider)' }}>
+      <div className="racco-tiles" style={{ display: 'grid', gridTemplateColumns: wide && paneWidth >= 600 ? 'repeat(4, minmax(0, 1fr))' : 'repeat(2, minmax(0, 1fr))', gap: 1, background: 'var(--divider)' }}>
         {railStats.map((s) => (
           <button
-            key={s.label} type="button" onClick={() => navigate(s.to)}
+            key={s.label} type="button" className="dash-inset" onClick={() => open(s.to)}
             style={{ background: 'var(--surface)', padding: wide ? '13px 14px' : '11px 13px', display: 'flex', flexDirection: 'column', gap: 2, border: 'none', cursor: 'pointer', textAlign: 'left', fontFamily: 'var(--font-sans)' }}
             onMouseEnter={(e) => { e.currentTarget.style.background = 'var(--ink-25)'; }}
             onMouseLeave={(e) => { e.currentTarget.style.background = 'var(--surface)'; }}
@@ -140,7 +147,7 @@ function OnDutyToday({ availability }) {
   return (
     <div style={{ background: 'var(--ink-25)', borderTop: '1px solid var(--divider)' }}>
       <button
-        type="button" onClick={toggle} aria-expanded={open} aria-controls="on-duty-list"
+        type="button" className="dash-inset" onClick={toggle} aria-expanded={open} aria-controls="on-duty-list"
         style={{ width: '100%', display: 'flex', alignItems: 'center', gap: 7, padding: '8px 13px', border: 'none', background: 'transparent', cursor: 'pointer', fontFamily: 'var(--font-sans)', textAlign: 'left' }}
       >
         <Icon name="clock" size={13} style={{ color: 'var(--success-600)', flex: 'none' }} />
@@ -173,6 +180,8 @@ function OnDutyToday({ availability }) {
 export function TodayCard({ wide = false }) {
   const navigate = useNavigate();
   const { isPsych, today, availability } = useRailData();
+  const now = useNow();
+  const sessions = withStates(today, now);
   return (
     <RailCard
       icon="calendar-check"
@@ -181,25 +190,27 @@ export function TodayCard({ wide = false }) {
       meta={<span style={{ fontWeight: 600, fontSize: 11, color: 'var(--text-muted)' }}>{today.length} appt{today.length === 1 ? '' : 's'}</span>}
       footer={availability.length > 0 && <OnDutyToday availability={availability} />}
     >
-      {today.length === 0 ? (
+      {sessions.length > 0 && <DayTimeline sessions={sessions} now={now} />}
+      {sessions.length === 0 ? (
         <p style={{ padding: wide ? '16px 14px' : '16px 13px', fontSize: wide ? 12.5 : 12, color: 'var(--text-muted)' }}>Nothing booked today.</p>
-      ) : today.map((a) => {
-        const t = STATUS_TONE[a.status] || STATUS_TONE.scheduled;
+      ) : sessions.map((a) => {
+        const t = SESSION_STATE[a.state];
+        const past = a.state === 'done' || a.state === 'missed';
         return (
           <button
-            key={a.id} type="button" onClick={() => navigate(`/schedule?appointment=${a.id}`)}
+            key={a.id} type="button" className="dash-inset" onClick={() => navigate(`/schedule?appointment=${a.id}`)}
             style={{ width: '100%', display: 'flex', gap: 11, padding: wide ? '10px 14px' : '9px 13px', borderBottom: '1px solid var(--divider-row)', border: 'none', background: 'transparent', cursor: 'pointer', textAlign: 'left', fontFamily: 'var(--font-sans)' }}
             onMouseEnter={(e) => { e.currentTarget.style.background = 'var(--blue-50)'; }}
             onMouseLeave={(e) => { e.currentTarget.style.background = 'transparent'; }}
           >
-            <span className="racco-mono" style={{ width: wide ? 72 : 62, flex: 'none', whiteSpace: 'nowrap', fontWeight: 600, fontSize: wide ? 13 : 12, color: t.time, paddingTop: 1 }}>{clock(a.time)}</span>
+            <span className="racco-mono" style={{ width: wide ? 72 : 62, flex: 'none', whiteSpace: 'nowrap', fontWeight: 600, fontSize: wide ? 13 : 12, color: past ? 'var(--text-faint)' : 'var(--text-body)', paddingTop: 1 }}>{clock(a.time)}</span>
             <span style={{ flex: 1, minWidth: 0, borderLeft: `2px solid ${t.tone}`, paddingLeft: 10 }}>
               <span style={{ display: 'block', fontWeight: 700, fontSize: wide ? 13.5 : 12.5, color: 'var(--text-strong)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{scheduleName(a)}</span>
               <span style={{ display: 'block', fontSize: wide ? 12 : 11, color: 'var(--text-muted)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
                 {PURPOSE_LABEL[a.purpose] || a.purpose}{!isPsych && a.psychologist ? ` · ${a.psychologist}` : ''}
               </span>
             </span>
-            <span style={{ fontWeight: 700, fontSize: wide ? 10.5 : 9.5, letterSpacing: '0.05em', textTransform: 'uppercase', color: t.tone, flex: 'none', paddingTop: 2 }}>{t.label}</span>
+            <span style={{ fontWeight: 800, fontSize: wide ? 11 : 10, color: t.tone, flex: 'none', paddingTop: 2 }}>{t.label}</span>
           </button>
         );
       })}
@@ -215,10 +226,10 @@ export function ActivityCard() {
     <RailCard
       icon="history"
       title="Activity"
-      meta={<span style={{ fontWeight: 700, fontSize: 10, letterSpacing: '0.06em', textTransform: 'uppercase', color: 'var(--success-500)' }}>live</span>}
+      meta={<span style={{ fontWeight: 700, fontSize: 10, letterSpacing: '0.06em', textTransform: 'uppercase', color: 'var(--text-strong)' }}>live</span>}
       footer={(
         <button
-          type="button" onClick={() => navigate('/activity')}
+          type="button" className="dash-inset" onClick={() => navigate('/activity')}
           style={{ width: '100%', padding: '9px 13px', textAlign: 'center', background: 'var(--ink-25)', border: 'none', borderTop: '1px solid var(--divider)', cursor: 'pointer', fontFamily: 'var(--font-sans)', fontWeight: 700, fontSize: 12, color: 'var(--blue-600)' }}
         >
           View full audit trail
@@ -231,7 +242,7 @@ export function ActivityCard() {
         const meta = ACTION_META[e.action] || ACTION_META.created;
         return (
           <button
-            key={e.id ?? i} type="button" onClick={() => navigate(eventDestination(e, role))}
+            key={e.id ?? i} type="button" className="dash-inset" onClick={() => navigate(eventDestination(e, role))}
             style={{ width: '100%', display: 'flex', gap: 10, padding: '9px 13px', borderBottom: '1px solid var(--divider-row)', border: 'none', background: 'transparent', cursor: 'pointer', textAlign: 'left', fontFamily: 'var(--font-sans)' }}
             onMouseEnter={(el) => { el.currentTarget.style.background = 'var(--blue-50)'; }}
             onMouseLeave={(el) => { el.currentTarget.style.background = 'transparent'; }}

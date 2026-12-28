@@ -2,12 +2,13 @@
  * rows and the phone sizes. Lives here and not in index.css. */
 
 .racco-rep-tiles {
-  display: grid; grid-template-columns: repeat(3, minmax(0, 1fr));
+  display: grid;
   background: var(--border); border: 1px solid var(--border);
   border-radius: var(--radius-card); box-shadow: var(--shadow-card); overflow: hidden;
   gap: 1px;
 }
 .racco-rep-tile {
+  position: relative;
   background: var(--surface); border: none; text-align: left; cursor: pointer;
   border-bottom: 3px solid transparent;
   padding: 14px 16px 11px; display: flex; flex-direction: column; gap: 5px; min-width: 0;
@@ -28,32 +29,74 @@
   background: var(--blue-50); color: var(--blue-700);
 }
 
-.racco-rep-group {
-  width: 100%; padding: 12px 16px; background: var(--ink-25); display: flex; align-items: center; gap: 12px;
-  border: none; cursor: pointer; text-align: left; font-family: var(--font-sans); min-height: 56px;
+.racco-rep-clip { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.racco-rep-link { border: none; background: none; padding: 0; cursor: pointer; text-align: left; overflow-wrap: anywhere; }
+.racco-rep-link:hover { text-decoration: underline; }
+.racco-rep-list { list-style: none; margin: 0; padding: 0; }
+
+/* Every row is one grid: picture, child, what the row holds, date, actions.
+ * Narrow panes stack what and date under the name. */
+.racco-rep-group, .racco-rep-file, .racco-rep-missing, .racco-rep-ref {
+  display: grid; column-gap: 12px; row-gap: 2px; align-items: center; min-width: 0;
 }
+.racco-rep-av { grid-area: av; display: flex; }
+.racco-rep-who { grid-area: who; min-width: 0; }
+.racco-rep-what { grid-area: what; min-width: 0; }
+.racco-rep-when { grid-area: when; font-weight: 600; }
+.racco-rep-chev { grid-area: chev; display: flex; }
+.racco-rep-actions { grid-area: act; display: flex; gap: 8px; justify-content: flex-end; }
+.racco-rep-note { grid-column: 1 / -1; margin-top: 6px; }
+
+.racco-rep-group {
+  width: 100%; padding: 10px 16px; background: var(--ink-25); border: none; cursor: pointer;
+  text-align: left; font-family: var(--font-sans); min-height: 54px;
+  grid-template-columns: 34px minmax(0, 1fr) auto; grid-template-areas: 'av who chev' 'av what chev' 'av when chev';
+}
+.racco-rep-group[data-wide] {
+  grid-template-columns: 34px minmax(0, 1fr) minmax(0, 1.4fr) 210px 20px; grid-template-areas: 'av who what when chev';
+}
+.racco-rep-group .racco-rep-what { display: flex; align-items: center; gap: 10px; }
+.racco-rep-group:not([data-wide]) .racco-rep-what { flex-wrap: wrap; gap: 2px 8px; }
+.racco-rep-group .racco-rep-badge { flex: none; max-width: 100%; }
+.racco-rep-group[data-wide] .racco-rep-when { text-align: right; white-space: nowrap; }
+.racco-rep-group .racco-rep-what .racco-rep-title { font-weight: 600; color: var(--text-body); }
+
 .racco-rep-entry {
-  width: 100%; display: flex; align-items: center; gap: 14px; padding: 12px 16px 12px 64px;
+  width: 100%; display: flex; align-items: center; gap: 14px; padding: 10px 16px 10px 62px;
   border: none; border-top: 1px solid var(--divider-row); background: transparent; cursor: pointer;
   text-align: left; font-family: var(--font-sans);
 }
 .racco-rep-entry:hover { background: var(--blue-50); }
 
-.racco-rep-row { padding: 14px 16px; border-bottom: 1px solid var(--divider-row); }
-.racco-rep-line { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+.racco-rep-file, .racco-rep-missing, .racco-rep-ref { padding: 10px 16px; border-bottom: 1px solid var(--divider-row); }
+.racco-rep-file { grid-template-columns: 36px minmax(0, 1fr) auto; grid-template-areas: 'av who act' 'what what what'; }
+.racco-rep-file[data-wide] { grid-template-columns: 36px minmax(0, 0.8fr) minmax(0, 1.6fr) 94px auto; grid-template-areas: 'av who what when act'; }
+.racco-rep-file[data-wide] .racco-rep-date { grid-area: when; }
+.racco-rep-missing { grid-template-columns: 34px minmax(0, 1fr) auto; grid-template-areas: 'av who act' 'av what what'; }
+.racco-rep-missing[data-wide] { grid-template-columns: 34px minmax(0, 1fr) minmax(0, 1.4fr) auto; grid-template-areas: 'av who what act'; }
+.racco-rep-ref { grid-template-columns: 34px minmax(0, 1fr); grid-template-areas: 'av who' 'what what'; row-gap: 8px; align-items: start; }
+.racco-rep-ref[data-wide] { grid-template-columns: 34px minmax(0, 220px) minmax(0, 1fr); grid-template-areas: 'av who what'; }
+
+.racco-rep-tiles[data-cols="4"] { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.racco-rep-tiles[data-cols="2"] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.racco-rep-tiles[data-cols="1"] { grid-template-columns: minmax(0, 1fr); }
 
 @media (max-width: 639px) {
-  .racco-rep-tiles { grid-template-columns: 1fr; }
-  .racco-rep-tile { flex-direction: row; align-items: center; flex-wrap: wrap; gap: 4px 10px; }
-  .racco-rep-tile-hint { flex-basis: 100%; }
+  .racco-rep-tile { flex-direction: row; align-items: center; flex-wrap: wrap; gap: 4px 8px; padding: 10px 12px 7px; }
+  .racco-rep-tile-n { font-size: 22px; }
+  /* Kept for a screen reader; the label says enough on a phone. */
+  .racco-rep-tile-hint { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
   .racco-rep-search { flex: 1 1 100%; min-width: 0; }
   .racco-rep-search > div { height: 44px !important; width: 100% !important; }
   .racco-rep-search input { font-size: 16px !important; }
+  .racco-rep-clear, .racco-rep-link { min-height: 32px; }
   .racco-rep-clear { min-width: 44px; min-height: 44px; }
-  .racco-rep-entry { padding-left: 16px; flex-wrap: wrap; }
-  .racco-rep-group { flex-wrap: wrap; }
+  .racco-rep-actions button { min-height: 44px; }
+  .racco-rep-entry { padding-left: 16px; flex-wrap: wrap; justify-content: space-between; gap: 6px 14px; }
+  .racco-rep-entry > span:first-child { flex-basis: 100% !important; }
 }
 
 @media print {
   .racco-rep-group { background: transparent; }
+  .racco-rep-actions { display: none; }
 }

@@ -25,8 +25,8 @@
   }
 
   .racco-shell {
-    --surface: rgba(255, 255, 255, 0.6);
-    --surface-raised: rgba(255, 255, 255, 0.6);
+    --surface: rgba(255, 255, 255, 0.74);
+    --surface-raised: rgba(255, 255, 255, 0.74);
     --surface-sunken: rgba(20, 34, 94, 0.04);
     --ink-25: rgba(20, 34, 94, 0.025);
     --ink-50: rgba(20, 34, 94, 0.04);
@@ -56,8 +56,8 @@
     --glass-filter: blur(26px) saturate(1.9);
   }
   html[data-glass='clear'] .racco-shell {
-    --surface: rgba(255, 255, 255, 0.54);
-    --surface-raised: rgba(255, 255, 255, 0.54);
+    --surface: rgba(255, 255, 255, 0.66);
+    --surface-raised: rgba(255, 255, 255, 0.66);
     --text-muted: #2f3749;
     --text-faint: #373f52;
     --amber-700: #703600;

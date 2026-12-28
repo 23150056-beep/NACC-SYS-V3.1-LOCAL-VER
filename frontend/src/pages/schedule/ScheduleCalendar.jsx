@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Calendar, dateFnsLocalizer } from 'react-big-calendar';
 import withDragAndDrop from 'react-big-calendar/lib/addons/dragAndDrop';
 import { format, parse, startOfWeek, getDay } from 'date-fns';
@@ -6,7 +6,8 @@ import { enUS } from 'date-fns/locale';
 import 'react-big-calendar/lib/css/react-big-calendar.css';
 import 'react-big-calendar/lib/addons/dragAndDrop/styles.css';
 import './calendarToolbar.css';
-import { Icon } from '../../ui';
+import { Icon, Modal } from '../../ui';
+import { SessionList } from './SessionList';
 import { clock, wallClock, toWall, addWallMinutes, agencyDay, agencyNowWall } from '../../utils/time';
 import { SESSION_MINUTES, scheduleName, shortName } from '../../utils/child';
 import {
@@ -52,6 +53,7 @@ function AgendaEvent({ event }) {
   const a = event.resource;
   return (
     <span title={event.title}>
+      {a.many && <span aria-hidden="true" className="racco-psy-swatch" style={{ display: 'inline-block', marginRight: 6, background: psychologistColor(a.psychologist) }} />}
       <span aria-hidden="true" style={{ display: 'inline-block', width: 9, height: 9, borderRadius: 5, marginRight: 8, background: STATUS_COLOR[a.status] || 'var(--blue-600)' }} />
       {event.title} <span style={{ color: 'var(--text-muted)' }}>· {STATUS_LABEL[a.status] || a.status}</span>
     </span>
@@ -62,6 +64,17 @@ function AgendaEvent({ event }) {
    whole of it in the hover title. */
 function TimedEvent({ event }) {
   const a = event.resource;
+  if (event.group) {
+    const names = event.group.map((x) => x.psychologist_name).filter(Boolean).join(', ');
+    return (
+      <div title={`${clock(a.start)}, ${event.group.length} sessions: ${names}`} style={{ lineHeight: 1.2 }}>
+        <div style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{event.group.length} sessions</div>
+        <div className="racco-group-dots" aria-hidden="true">
+          {event.group.map((x) => <i key={x.id} style={{ background: psychologistColor(x.psychologist) }} />)}
+        </div>
+      </div>
+    );
+  }
   const purpose = PURPOSES.find((p) => p.v === a.purpose)?.label || a.purpose;
   const first = `${clock(a.start)} ${scheduleName(a)}`;
   return (
@@ -103,7 +116,9 @@ function CalendarToolbar({ label, date, view, views, onNavigate, onView }) {
 export default function ScheduleCalendar({
   appointments, leave, calPsy, isPsych, user, calDate, setCalDate, calView, setCalView,
   canBook, setSel, startBooking, setError, hiddenStatuses, onlyMine, onOpenDay, shading, drag,
+  setCalPsy, views = ['month', 'week', 'day', 'agenda'], role, askOutcome,
 }) {
+  const [group, setGroup] = useState(null);   // sessions at one time, listed
   /* Who is away on which day, for the calendar. A psychologist's calendar is
      their own, so only their own leave; with one psychologist picked it is
      theirs; with everyone showing it is everybody's, and a day is not closed
@@ -147,9 +162,38 @@ export default function ScheduleCalendar({
     };
   }), [appointments, calPsy, hiddenStatuses, onlyMine]);
 
+  // Whose diary an event belongs to, shown only when more than one is on screen.
+  const manyPsychologists = useMemo(
+    () => new Set(allEvents.map((e) => e.resource.psychologist)).size > 1,
+    [allEvents],
+  );
+  // The psychologists on screen, for the colour key.
+  const people = useMemo(() => [...new Map(allEvents.map((e) => [e.resource.psychologist, e.resource.psychologist_name || 'Psychologist']))]
+    .sort((x, y) => x[1].localeCompare(y[1])), [allEvents]);
+
   // Month cells carry a count and dots instead of chips, so the month grid
-  // draws no events of its own.
-  const events = calView === 'month' ? NO_EVENTS : allEvents;
+  // draws no events of its own. In a week with several psychologists, the
+  // sessions that start together are one block ("3 sessions") that opens the
+  // list: side by side they were slivers nobody could read.
+  const events = useMemo(() => {
+    if (calView === 'month') return NO_EVENTS;
+    const list = allEvents.map((e) => ({ ...e, resource: { ...e.resource, many: manyPsychologists } }));
+    if (calView !== 'week' || !manyPsychologists) return list;
+    const byStart = new Map();
+    for (const e of list) {
+      const k = e.start.getTime();
+      if (!byStart.has(k)) byStart.set(k, []);
+      byStart.get(k).push(e);
+    }
+    return [...byStart.values()].map((g) => (g.length === 1 ? g[0] : {
+      id: `g${g[0].start.getTime()}`,
+      title: `${g.length} sessions`,
+      start: g[0].start,
+      end: new Date(Math.max(...g.map((e) => e.end.getTime()))),
+      resource: g[0].resource,
+      group: g.map((e) => e.resource),
+    }));
+  }, [allEvents, calView, manyPsychologists]);
   const byDay = useMemo(() => {
     const map = new Map();
     for (const e of allEvents) {
@@ -219,21 +263,19 @@ export default function ScheduleCalendar({
     },
   }), [awayByDay, shadeAway, byDay, onOpenDay, shaded]);
 
-  // Whose diary an event belongs to, shown only when more than one is on screen.
-  const manyPsychologists = useMemo(
-    () => new Set(allEvents.map((e) => e.resource.psychologist)).size > 1,
-    [allEvents],
-  );
   // Drag is a pointer shortcut for Week and Day; Reschedule on the card stays
   // the keyboard way. Length is kept, so nothing resizes.
   const draggableAccessor = useCallback(
-    (ev) => (calView === 'week' || calView === 'day') && !!drag && canDragReschedule(ev.resource, canBook),
+    (ev) => (calView === 'week' || calView === 'day') && !!drag && !ev.group && canDragReschedule(ev.resource, canBook),
     [calView, drag, canBook],
   );
-  const eventStyleGetter = useCallback((event) => (calView === 'agenda' ? {} : {
+  const eventStyleGetter = useCallback((event) => (calView === 'agenda' ? {} : event.group ? {
+    style: { backgroundColor: 'var(--blue-700)', borderRadius: 8, border: 0, color: '#fff', fontSize: 12, fontWeight: 700,
+      ...(event.group.some((a) => isUnmarked(a)) ? { outline: '2px solid var(--amber-500)', outlineOffset: 1 } : {}) },
+  } : {
     style: {
       backgroundColor: STATUS_COLOR[event.resource.status] || 'var(--blue-600)',
-      borderRadius: 6, borderWidth: 0, borderStyle: 'solid', ...(manyPsychologists ? { borderLeftWidth: 5, borderLeftColor: psychologistColor(event.resource.psychologist) } : {}), color: '#fff', fontSize: 12, fontWeight: 600,
+      borderRadius: 6, borderWidth: 0, borderStyle: 'solid', ...(manyPsychologists ? { borderLeftWidth: 5, borderLeftColor: psychologistColor(event.resource.psychologist), boxShadow: 'inset 1.5px 0 0 #fff' } : {}), color: '#fff', fontSize: 12, fontWeight: 600,
       /* No opacity fade. Dimming the whole chip took the white label down to
          1.6:1 against its own washed-out background — a cancelled session was
          the least readable thing on the calendar, when it is still a fact
@@ -256,9 +298,11 @@ export default function ScheduleCalendar({
     list.setAttribute('aria-label', 'Agenda list');
   });
 
+  const openEvent = (ev) => (ev.group ? setGroup(ev) : setSel(ev.resource));
+
   return (
-      <div ref={rootRef} className="racco-glass" style={{ background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 'var(--radius-card)', boxShadow: 'var(--shadow-card)', overflow: 'hidden' }}>
-        <div style={{ height: 'max(520px, calc(100vh - 280px))' }}>
+      <div ref={rootRef} className="racco-glass racco-cal-card" style={{ background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 'var(--radius-card)', boxShadow: 'var(--shadow-card)', overflow: 'hidden' }}>
+        <div className="racco-cal-body">
           <DnDCalendar
             localizer={localizer}
             getNow={agencyNowWall}
@@ -266,7 +310,7 @@ export default function ScheduleCalendar({
             events={events}
             startAccessor="start"
             endAccessor="end"
-            views={['month', 'week', 'day', 'agenda']}
+            views={views}
             scrollToTime={SCROLL_TO}
             enableAutoScroll
             draggableAccessor={draggableAccessor}
@@ -278,7 +322,8 @@ export default function ScheduleCalendar({
             eventPropGetter={eventStyleGetter}
             dayPropGetter={dayPropGetter}
             components={calComponents}
-            onSelectEvent={(ev) => setSel(ev.resource)}
+            onSelectEvent={openEvent}
+            onKeyPressEvent={(ev, e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openEvent(ev); } }}
             selectable="ignoreEvents"
             date={calDate}
             onNavigate={setCalDate}
@@ -302,6 +347,17 @@ export default function ScheduleCalendar({
           />
         </div>
         <div className="racco-shade-legend">
+          {calView !== 'month' && manyPsychologists && (
+            <div className="racco-psy-key" role="group" aria-label="Psychologists by colour">
+              {people.map(([id, name]) => (setCalPsy ? (
+                <button key={id} type="button" className="racco-btn" title={`Show only ${name}`} onClick={() => setCalPsy(String(id))}>
+                  <span aria-hidden="true" className="racco-psy-swatch" style={{ background: psychologistColor(id) }} />{name}
+                </button>
+              ) : (
+                <span key={id} className="racco-psy-item"><span aria-hidden="true" className="racco-psy-swatch" style={{ background: psychologistColor(id) }} />{name}</span>
+              )))}
+            </div>
+          )}
           <span><span aria-hidden="true" className="racco-shade-swatch" style={{ background: AWAY_STRIPES, borderColor: 'var(--amber-500)' }} />Striped days: away on leave</span>
           {shading?.active && calView === 'month' && (
             <>
@@ -312,6 +368,15 @@ export default function ScheduleCalendar({
             </>
           )}
         </div>
+        {group && (
+          <Modal
+            title={`${clock(group.resource.start)}, ${group.group.length} sessions`} subtitle={format(group.start, 'EEE, MMM d, yyyy')}
+            onClose={() => setGroup(null)} width={440}
+          >
+            <SessionList items={group.group} byTime={false} now={new Date()} user={user} role={role}
+              onPick={(a) => { setGroup(null); setSel(a); }} askOutcome={(a, action) => { setGroup(null); askOutcome(a, action); }} />
+          </Modal>
+        )}
       </div>
   );
 }

@@ -19,7 +19,8 @@ import { shortDate } from '../utils/time';
 import { pdfObjectUrl } from '../utils/pdf';
 import { useSingleFlight } from '../utils/singleFlight';
 import { useTerminateCase } from '../components/TerminateCase';
-import { stepKeyFor, stepIndexFor, paProgressLabel, paIsOpen, paNotFinished, PA_DONE_INDEX, PA_STEPS, stepSummary, stepRailLine, stepEntry, formatDuration, shortMoment, formatStepMoment } from '../utils/preAssessment';
+import './preassessment.css';
+import { stepKeyFor, stepIndexFor, paIsOpen, paNotFinished, PA_DONE_INDEX, PA_STEPS, stepSummary, stepRailLine, stepEntry, formatDuration, shortMoment, formatStepMoment } from '../utils/preAssessment';
 
 const STEPS = ['Child', 'Consent', 'Interview', 'Instruments', 'Problems', 'Review'];
 
@@ -39,9 +40,14 @@ function FormBody({ body }) {
   );
 }
 
+// A step already behind the person whose times were never recorded (older
+// records) says so, rather than "Not started" under a green tick.
+const NO_TIME = 'Done, no time recorded';
+const hasTime = (e) => !!(e && (e.done_at || e.last_edited_at || e.started_at));
+
 // Time-on-step line for the Review timeline: stepSummary without "Today, ".
-const timelineLine = (e) => {
-  if (!e) return 'Not started';
+const timelineLine = (e, passed = false) => {
+  if (!hasTime(e)) return passed ? NO_TIME : 'Not started';
   const m = (iso) => formatStepMoment(iso).replace(/^Today, /, '');
   if (e.done_at) return `Done ${m(e.done_at)}${e.seconds != null ? ` · ${formatDuration(e.seconds)}` : ''}`;
   if (e.last_edited_at) return `Edited ${m(e.last_edited_at)}`;
@@ -198,7 +204,13 @@ export default function PreAssessment() {
     return stepIndexFor(data.current_step) || derivedStepFor(data);
   };
 
+  const starting = useRef(false);
   const start = async (c) => {
+    if (starting.current) return;
+    starting.current = true;
+    try { await openFor(c); } finally { starting.current = false; }
+  };
+  const openFor = async (c) => {
     setError('');
     // Resuming a pre-assessment already under way asks nothing; anything else
     // creates one (a re-assessment, for a child who has answered before), so
@@ -387,9 +399,11 @@ export default function PreAssessment() {
             // Rail positions 1-5 are the tracker's five steps (Review is the last).
             const trackKey = i >= 1 ? PA_STEPS[i - 1].key : null;
             const entry = trackKey && pa ? stepEntry(pa.step_times, trackKey) : null;
-            const full = trackKey && pa ? stepSummary(entry) : '';
+            const full = trackKey && pa ? (done && !hasTime(entry) ? NO_TIME : stepSummary(entry)) : '';
             let note = '';
             if (i === 0) note = child ? (child.fullname.split(' ')[0] || 'Chosen') : 'Pick a child';
+            else if (trackKey && pa && done && !hasTime(entry)) note = NO_TIME;
+            else if (trackKey && pa && now && !hasTime(entry)) note = 'In progress';
             else if (trackKey && pa) note = entry && entry.done_at ? `${shortMoment(entry.done_at)}${entry.seconds != null ? ` · ${formatDuration(entry.seconds)}` : ''}` : stepRailLine(entry);
             return (
               <li key={s} className="racco-pa-rail-cell" style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 5 }}>
@@ -444,7 +458,29 @@ export default function PreAssessment() {
             || a.fullname.localeCompare(b.fullname, undefined, { sensitivity: 'base' }));
         const chips = [{ key: 'all', label: 'All', count: children.length },
           ...PA_STATUSES.map((s) => ({ key: s, label: s, count: counts[s] || 0 }))];
+        // The open one touched most recently.
+        const editedAt = (c) => c.pre_assessment_progress?.step_edited_at || c.pre_assessment_progress?.updated_at || '';
+        const last = children.filter((c) => paIsOpen(c.pre_assessment_progress))
+          .sort((a, b) => editedAt(b).localeCompare(editedAt(a)))[0];
         return (
+          <>
+          {last && (
+            <section className="racco-pa-resume racco-glass" aria-labelledby="racco-pa-resume-h">
+              <Avatar name={last.fullname} tone="brand" size={44} />
+              <div style={{ flex: '1 1 170px', minWidth: 0 }}>
+                <h2 id="racco-pa-resume-h" className="racco-eyebrow" style={{ margin: 0 }}>Pick up where you left off</h2>
+                <div style={{ fontWeight: 800, fontSize: 16, color: 'var(--text-strong)', overflowWrap: 'anywhere' }}>{last.fullname}</div>
+                <div style={{ fontSize: 12.5, color: 'var(--text-muted)' }}>
+                  Step {last.pre_assessment_progress.step_number} of {STEPS.length} · {last.pre_assessment_progress.step_label}
+                  {editedAt(last) ? ` · ${formatStepMoment(editedAt(last))}` : ''}
+                </div>
+                <div className="racco-pa-bar" aria-hidden="true">
+                  <span style={{ width: `${((last.pre_assessment_progress.step_number - 1) / STEPS.length) * 100}%` }} />
+                </div>
+              </div>
+              <Button variant="primary" onClick={() => start(last)} iconLeft={<Icon name="arrow-right" size={16} />}>Resume</Button>
+            </section>
+          )}
           <Card eyebrow="Step 1" title="Select a child" padding="16px">
             <p style={{ fontSize: 13, color: 'var(--text-muted)', margin: '0 0 14px' }}>
               Start a guided pre-assessment for one of your assigned children.
@@ -453,9 +489,9 @@ export default function PreAssessment() {
               <EmptyState icon={<Icon name="users" size={24} />} title="No assigned children" description="Ask the administrator or staff to assign children to you." />
             ) : (
               <>
-                <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 14 }}>
+                <div role="group" aria-label="Show children by status" style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 14 }}>
                   {chips.map((f) => (
-                    <button key={f.key} onClick={() => setStatusFilter(f.key)}
+                    <button key={f.key} type="button" className="racco-btn" aria-pressed={statusFilter === f.key} onClick={() => setStatusFilter(f.key)}
                       style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '5px 12px', borderRadius: 'var(--radius-pill)', fontSize: 12, fontWeight: 700, cursor: 'pointer', fontFamily: 'var(--font-sans)', background: statusFilter === f.key ? 'var(--blue-600)' : 'var(--ink-50)', color: statusFilter === f.key ? '#fff' : 'var(--text-muted)', border: `1px solid ${statusFilter === f.key ? 'var(--blue-600)' : 'var(--border)'}` }}>
                       {f.label}
                       <span className="racco-mono" style={{ fontSize: 11, opacity: 0.85 }}>{f.count}</span>
@@ -469,14 +505,16 @@ export default function PreAssessment() {
                 ) : (
                   <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
                     {visible.map((c) => (
-                      <button key={c.id} onClick={() => start(c)} style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '12px 14px', borderRadius: 'var(--radius-lg)', border: '1px solid var(--border)', background: 'var(--surface)', cursor: 'pointer', textAlign: 'left', fontFamily: 'var(--font-sans)', transition: 'var(--transition-base)' }}
-                        onMouseEnter={(e) => (e.currentTarget.style.background = 'var(--blue-50)')} onMouseLeave={(e) => (e.currentTarget.style.background = 'var(--surface)')}>
+                      <button key={c.id} type="button" className="racco-btn racco-pa-row" onClick={() => start(c)} style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '12px 14px', borderRadius: 'var(--radius-lg)', border: '1px solid var(--border)', background: 'var(--surface)', cursor: 'pointer', textAlign: 'left', fontFamily: 'var(--font-sans)', transition: 'var(--transition-base)' }}>
                         <Avatar name={c.fullname} tone="brand" size="sm" />
-                        <div style={{ flex: 1 }}>
-                          <div style={{ fontWeight: 700, fontSize: 13.5, color: 'var(--text-strong)' }}>{c.fullname}</div>
-                          <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>{c.case_type || 'No case type'} · Pre-assessment: {['started', 'in_progress'].includes(c.pre_assessment_progress?.state) ? paProgressLabel(c.pre_assessment_progress) : c.pre_assessment_status}</div>
-                        </div>
-                        <Badge tone={PA_STATUS_TONES[groupOf(c)] || 'neutral'} size="sm" dot>{groupOf(c)}</Badge>
+                        <span style={{ flex: 1, minWidth: 0 }}>
+                          <span style={{ display: 'block', fontWeight: 700, fontSize: 13.5, color: 'var(--text-strong)', overflowWrap: 'anywhere' }}>{c.fullname}</span>
+                          <span style={{ display: 'block', fontSize: 11.5, color: 'var(--text-muted)' }}>
+                            {c.case_type || 'No case type'}
+                            {paIsOpen(c.pre_assessment_progress) ? ` · ${c.pre_assessment_progress.step_label}${c.pre_assessment_progress.reassessment ? ' (re-assessment)' : ''}` : ''}
+                          </span>
+                        </span>
+                        <span className="racco-pa-row-badge"><Badge tone={PA_STATUS_TONES[groupOf(c)] || 'neutral'} size="sm" dot>{groupOf(c)}</Badge></span>
                         <Icon name="chevron-right" size={16} style={{ color: 'var(--text-faint)' }} />
                       </button>
                     ))}
@@ -485,6 +523,7 @@ export default function PreAssessment() {
               </>
             )}
           </Card>
+          </>
         );
       })()}
 
@@ -597,15 +636,15 @@ export default function PreAssessment() {
               <div className="racco-eyebrow" style={{ marginBottom: 8 }}>Time on each step</div>
               <ol style={{ listStyle: 'none', margin: 0, padding: 0 }}>
                 {entries.map(({ ps, e }, idx) => {
-                  const isDone = !!e?.done_at;
                   const isNow = ps.key === 'review';
+                  const isDone = !!e?.done_at || (!isNow && !hasTime(e));
                   return (
                     <li key={ps.key} style={{ display: 'flex', alignItems: 'flex-start', gap: 10, padding: '6px 0', position: 'relative' }}>
                       {idx < entries.length - 1 && <span aria-hidden="true" style={{ position: 'absolute', left: 5, top: 20, bottom: -6, width: 2, background: isDone && entries[idx + 1].e?.done_at ? 'var(--success-500)' : 'var(--divider)' }} />}
                       <span aria-hidden="true" style={{ width: 12, height: 12, flex: 'none', marginTop: 3, boxSizing: 'border-box', borderRadius: '50%', position: 'relative', background: isDone ? 'var(--success-500)' : isNow ? 'var(--blue-600)' : 'var(--surface)', border: `2px solid ${isDone ? 'var(--success-500)' : isNow ? 'var(--blue-600)' : 'var(--border-strong)'}` }} />
                       <span className="racco-pa-tl-row" style={{ flex: 1, minWidth: 0 }}>
                         <span style={{ fontSize: 13, fontWeight: 700, color: 'var(--text-strong)' }}>{ps.label}</span>
-                        <span style={{ fontSize: 12.5, fontWeight: 500, color: 'var(--text-muted)' }}>{timelineLine(e)}</span>
+                        <span style={{ fontSize: 12.5, fontWeight: 500, color: 'var(--text-muted)' }}>{isNow && !hasTime(e) ? 'In progress' : timelineLine(e, !isNow)}</span>
                       </span>
                     </li>
                   );
@@ -760,11 +799,11 @@ function ConsentStep({ child, consents, templates, onLinked, onRefresh, setError
             <Button variant="ghost" onClick={() => printBlankForm(tpl)} iconLeft={<Icon name="printer" size={15} />}>Print blank form</Button>
           </div>
         )}
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+        <div className="racco-pa-pair">
           <FormField label="Accomplished by" required><Input value={form.signer_name} onChange={(e) => setForm({ ...form, signer_name: e.target.value })} placeholder="Guardian’s full name" /></FormField>
           <FormField label="Relationship to child"><Input value={form.signer_relationship} onChange={(e) => setForm({ ...form, signer_relationship: e.target.value })} placeholder="e.g. Foster mother" /></FormField>
         </div>
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+        <div className="racco-pa-pair">
           <FormField label="Status" hint={derivedStatus === 'signed'
             ? 'Set automatically — the signed scan is attached.'
             : 'Set automatically once the scanned signed form is uploaded.'}>
@@ -779,7 +818,7 @@ function ConsentStep({ child, consents, templates, onLinked, onRefresh, setError
               onChange={(f) => setForm({ ...form, fileObj: f })} />
           </FormField>
         </div>
-        <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+        <div className="racco-pa-foot">
           <Button variant="primary" onClick={recordNew} disabled={busy} iconLeft={<Icon name="save" size={16} />}>Record consent & continue</Button>
         </div>
       </div>
@@ -791,7 +830,7 @@ function ConsentStep({ child, consents, templates, onLinked, onRefresh, setError
           <div style={{ fontSize: 12.5, color: 'var(--text-muted)' }}>No consents recorded for {child.fullname} yet.</div>
         ) : (
           <div className="racco-scroll" style={{ overflowX: 'auto' }}>
-            <table style={{ width: '100%', minWidth: 640, borderCollapse: 'collapse' }}>
+            <table className="racco-pa-consents" style={{ width: '100%', borderCollapse: 'collapse' }}>
               <thead><tr style={{ background: 'var(--ink-50)', borderBottom: '1px solid var(--border)' }}>
                 {['Accomplished by', 'Relationship', 'Template', 'Date', 'Status', 'File', <span key="actions" className="racco-sr-only">Actions</span>].map((h, i) => <th key={i} style={{ ...th, position: 'relative' }}>{h}</th>)}
               </tr></thead>
@@ -799,11 +838,11 @@ function ConsentStep({ child, consents, templates, onLinked, onRefresh, setError
                 {consents.map((c) => (
                   <tr key={c.id} style={{ borderBottom: '1px solid var(--divider-row)' }}>
                     <td style={{ ...td, fontWeight: 700, color: 'var(--text-strong)' }}>{c.signer_name || '—'}</td>
-                    <td style={td}>{c.signer_relationship || '—'}</td>
-                    <td style={td}>{c.template_title || '—'}</td>
-                    <td style={td}>{c.date}</td>
-                    <td style={td}><Badge tone={c.status === 'signed' ? 'success' : c.status === 'declined' ? 'amber' : 'neutral'} size="sm" dot>{c.status}</Badge></td>
-                    <td style={td}>
+                    <td data-label="Relationship" style={td}>{c.signer_relationship || '—'}</td>
+                    <td data-label="Template" style={td}>{c.template_title || '—'}</td>
+                    <td data-label="Date" style={td}>{shortDate(c.date) || '—'}</td>
+                    <td data-label="Status" style={td}><Badge tone={c.status === 'signed' ? 'success' : c.status === 'declined' ? 'amber' : 'neutral'} size="sm" dot>{c.status}</Badge></td>
+                    <td data-label="File" style={td}>
                       {c.has_scan
                         ? <Button variant="ghost" onClick={() => openPreview(c)} iconLeft={<Icon name="eye" size={14} />}>Preview</Button>
                         : <span style={{ color: 'var(--text-faint)' }}>—</span>}
@@ -974,7 +1013,7 @@ function InterviewStep({ child, templates, onDone, setError, onTemplateAdded }) 
         </FormField>
         )
       ))}
-      <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10, marginTop: 14 }}>
+      <div className="racco-pa-foot">
         <Button variant="ghost" onClick={() => onDone(firstSavedId)} disabled={saving}>
           {savedCount > 0 ? 'Continue' : 'Skip for now'}
         </Button>
@@ -1018,7 +1057,7 @@ function ProblemsStep({ child, problems, setProblems, setError, onNext, onChange
       <p style={{ fontSize: 13, color: 'var(--text-muted)', margin: '0 0 14px' }}>
         Log the problems observed in {child.fullname} during this session (optional).
       </p>
-      <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr auto', gap: 10, marginBottom: 14 }}>
+      <div className="racco-pa-add">
         <Input value={desc} onChange={(e) => setDesc(e.target.value)} placeholder="Problem description…" />
         <Input value={cat} onChange={(e) => setCat(e.target.value)} placeholder="Category (optional)" />
         <Button variant="secondary" onClick={add} disabled={!desc.trim() || adding} iconLeft={<Icon name="plus" size={16} />}>Add</Button>
@@ -1034,7 +1073,7 @@ function ProblemsStep({ child, problems, setProblems, setError, onNext, onChange
           ))}
         </div>
       )}
-      <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+      <div className="racco-pa-foot">
         <Button variant="primary" onClick={onNext} iconLeft={<Icon name="chevron-right" size={16} />}>Continue to review</Button>
       </div>
     </Card>

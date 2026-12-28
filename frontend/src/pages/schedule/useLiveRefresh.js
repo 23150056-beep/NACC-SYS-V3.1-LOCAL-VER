@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
+import { isIdle, onWake } from '../../utils/idle';
 
 /* Re-reads the Calendar every minute while the page is visible, and once when
-   the tab becomes visible again. A tick is skipped while `paused()` says
+   the tab becomes visible again. Nothing is read from an idle page
+   (utils/idle.js) until somebody is back. A tick is skipped while `paused()` says
    somebody is in the middle of something (a form, the card, a dialog, a drag)
    and the next tick runs it. One refresh at a time. A test can shorten the
    interval with `window.__RACCO_LIVE_REFRESH_MS` before the page loads. */
@@ -27,14 +29,15 @@ export default function useLiveRefresh({ refresh, paused, updatedAt }) {
 
   useEffect(() => {
     const run = () => {
-      if (document.visibilityState !== 'visible' || running.current || pausedRef.current()) return;
+      if (document.visibilityState !== 'visible' || running.current || isIdle() || pausedRef.current()) return;
       running.current = true;
       Promise.resolve(refreshRef.current()).catch(() => {}).finally(() => { running.current = false; });
     };
     const id = setInterval(run, intervalMs());
     const onVisible = () => { if (document.visibilityState === 'visible') run(); };
     document.addEventListener('visibilitychange', onVisible);
-    return () => { clearInterval(id); document.removeEventListener('visibilitychange', onVisible); };
+    const stopWake = onWake(run);
+    return () => { clearInterval(id); stopWake(); document.removeEventListener('visibilitychange', onVisible); };
   }, []);
 
   // The wording moves on each minute, whether or not a refresh ran.

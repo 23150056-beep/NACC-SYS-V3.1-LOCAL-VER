@@ -9,8 +9,13 @@ import { useToast } from '../context/ToastContext';
 import { useConfirm } from '../context/ConfirmContext';
 import { useAssistant } from '../context/AssistantContext';
 import {
-  Alert, Avatar, Badge, Button, Card, ConfirmDialog, FormField, Icon, iconBtn, LiveStatus, Modal, Note, PAGE, Select, Tabs,
+  Alert, Avatar, Badge, Button, Card, ConfirmDialog, FormField, Icon, iconBtn, LiveStatus, Menu, Modal, Note, PAGE, Select, Tabs,
 } from '../ui';
+import { useLayout } from '../context/LayoutContext';
+import { readChildList } from '../utils/childList';
+import ChildTimeline from './childpage/ChildTimeline';
+import { timelineItems } from './childpage/timeline';
+import ChildPager from './childpage/ChildPager';
 import { SPECIAL_NEEDS, caseDate, reportTypeLabel } from '../config/caseData';
 import { EVERY_ROLE, KEEPS_RECORDS, SEES_EVERY_RECORD, SOCIAL_WORK } from '../config/roles';
 import { loadAll } from '../utils/load';
@@ -63,6 +68,8 @@ export default function ChildProgressReport() {
   const { user } = useAuth();
   const toast = useToast();
   const confirm = useConfirm();
+  const phone = useLayout().width < 640;
+  const consentAsked = useRef(false); // ?tab=consent: show the consent record once the data is here
   // One write at a time on this page (a survey link, a remark, a result, a plan):
   // a second press while the first is going added the row twice.
   const [once, writing] = useSingleFlight();
@@ -90,6 +97,7 @@ export default function ChildProgressReport() {
   // The case brief's "read the survey answers" step: the flagged words and
   // "Mark as read" are on Overview, which this page may have been left off.
   useOpenFromLink('tab', 'overview', () => setTab('overview'));
+  useOpenFromLink('tab', 'consent', () => { setTab('overview'); consentAsked.current = true; });
   const [ackBusy, setAckBusy] = useState(null);
   const [remarkText, setRemarkText] = useState('');
   const [result, setResult] = useState(null); // add-result drawer
@@ -124,6 +132,7 @@ export default function ChildProgressReport() {
   // dropped, so a slow request cannot fill another child's modal.
   const [brief, setBrief] = useState(null);
   const [briefBusy, setBriefBusy] = useState(false);
+  const [sessions, setSessions] = useState(null); // this child's sessions for the Timeline; 'failed' when they did not load
   const [pageFacts, setPageFacts] = useState(null); // brief facts for the key-facts block
   const [showAll, setShowAll] = useState(false); // the folded details
   // The child this page is on, for replies to compare against when they land;
@@ -148,6 +157,7 @@ export default function ChildProgressReport() {
     setBrief(null);
     setBriefBusy(false);
     setPageFacts(null);
+    setSessions(null);
     setShowAll(false);
     // A summary still being drafted for the last child must not open on this one.
     summaryAbort.current?.abort();
@@ -155,6 +165,21 @@ export default function ChildProgressReport() {
     setSummaryRun(null);
     setSummaryProblem(null);
     setSummary(null);
+    // Stepping to the next child must not carry the last one's words along.
+    setRemarkText('');
+    setPreRemarkText(null);
+    setPolishJob(null);
+    setPolishFailed('');
+    setAiNote('');
+    setResult(null);
+    setPlan(null);
+    setQr(null);
+    setOpenInterviews({});
+    setUpload(null);
+    setViewing(null);
+    setResolving(null);
+    setReplacingReferral(null);
+    setConfirmResummarize(null);
   }, [id]);
   useEffect(() => () => summaryAbort.current?.abort(), []);
   // `original` is the draft as the model wrote it: the modal is "edited" once
@@ -204,12 +229,19 @@ export default function ChildProgressReport() {
     .then((f) => { if (currentChild.current === forId && forId === id) setPageFacts(f); })
     .catch(() => {}); // the page is whole without it
 
+  // The calendar's own rows for this child: the server decides which this
+  // account may read (a psychologist's own sessions only).
+  const loadSessions = (forId, current) => api.get(`/appointments/?child=${forId}`)
+    .then((r) => { if (current()) setSessions(r.data || []); })
+    .catch(() => { if (current()) setSessions('failed'); });
+
   const load = () => {
     const forId = id;
     if (currentChild.current !== forId) return Promise.resolve();
     const seq = ++loadSeq.current;
     const current = () => seq === loadSeq.current && currentChild.current === forId;
     loadFacts(forId);
+    loadSessions(forId, current);
     return api.get(`/reports/child/${forId}/`)
       .then((r) => { if (current()) setData(r.data); })
       .catch(() => { if (current()) setData('error'); });
@@ -268,8 +300,65 @@ export default function ChildProgressReport() {
     ], 'Some options on this page could not load. Refresh to try again.');
   }, [isPsych, canStartSurvey, id, toast]);
 
-  if (data === 'error') return <div style={PAGE}><Alert tone="danger" icon={<Icon name="alert-triangle" size={18} />}>This report is unavailable.</Alert></div>;
-  if (!data) return <div style={PAGE}><div style={{ color: 'var(--text-muted)' }}>Loading report…</div></div>;
+  useEffect(() => {
+    if (!consentAsked.current || !dataIsThisChild) return;
+    consentAsked.current = false;
+    const el = document.getElementById('child-consent');
+    el?.scrollIntoView({ block: 'center' });
+    el?.focus({ preventScroll: true });
+  }, [dataIsThisChild, tab]);
+
+  // A tab opened from inside the page brings the strip into view, and the
+  // keyboard to it: the button pressed may be gone with its own tab.
+  const tabStrip = useRef(null);
+  const showTab = (key) => {
+    setTab(key);
+    requestAnimationFrame(() => {
+      tabStrip.current?.scrollIntoView({ block: 'start' });
+      tabStrip.current?.querySelector('[aria-current]')?.focus({ preventScroll: true });
+    });
+  };
+  // On a narrow screen the strip scrolls sideways; the open tab stays in sight.
+  useEffect(() => {
+    const strip = tabStrip.current;
+    const on = strip?.querySelector('[aria-current]');
+    if (!on) return;
+    const s = strip.getBoundingClientRect();
+    const r = on.getBoundingClientRect();
+    if (r.left < s.left) strip.scrollLeft += r.left - s.left - 14;
+    else if (r.right > s.right) strip.scrollLeft += r.right - s.right + 14;
+  }, [tab, dataIsThisChild]);
+
+  const bar = (onGo, settled) => (
+    <div className="racco-no-print racco-cp-bar">
+      <button type="button" className="racco-btn racco-cp-back" onClick={() => navigate('/children')}>
+        <Icon name="arrow-left" size={16} />All records
+      </button>
+      <ChildPager ids={readChildList()} id={Number(id)} onGo={onGo} settled={settled} />
+    </div>
+  );
+  const goTo = (nextId) => navigate(`/report/child/${nextId}`);
+  // The last child's report is still held for one render after the address changes.
+  if (!dataIsThisChild) {
+    const failed = data === 'error';
+    return (
+      <div style={PAGE}>
+        <div className="racco-glass racco-cp-hero racco-cp-hero-box">
+          {bar(goTo, failed)}
+          <h1 className="racco-sr-only">Child record</h1>
+          <div className="racco-cp-wait" role={failed ? 'alert' : 'status'}>
+            {failed ? (
+              <>
+                <Icon name="alert-triangle" size={20} style={{ color: 'var(--red-700)' }} />
+                <span style={{ flex: 1, minWidth: 180 }}>This report is unavailable. The record may have moved to someone else, or the connection dropped.</span>
+                <Button variant="secondary" size="sm" onClick={() => { setData(null); load(); }}>Try again</Button>
+              </>
+            ) : 'Loading report…'}
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   const { child } = data;
   const canWrite = isPsych && String(child.psychologist) === String(user?.id);
@@ -298,8 +387,10 @@ export default function ChildProgressReport() {
 
   /* The counts are the point of the tab strip: it says how much is behind
    * each section before you spend a click finding out. */
+  const timeline = timelineItems(data, Array.isArray(sessions) ? sessions : []);
   const chartTabs = [
     { id: 'overview', label: 'Overview' },
+    { id: 'timeline', label: 'Timeline', count: timeline.length || undefined },
     { id: 'interviews', label: 'Interviews', count: (data.interviews || []).length || undefined },
     { id: 'instruments', label: 'Results & reports', count: ((data.result_entries || []).length + (data.reports || []).length) || undefined },
     { id: 'remarks', label: 'Remarks', count: (data.remarks || []).length || undefined },
@@ -312,13 +403,13 @@ export default function ChildProgressReport() {
   const detailGroups = [
     ['Identity', [
       row('Case reference', caseRef(child.id)),
-      row('Age / date of birth or given date of birth', [age != null ? `${age} years` : null, child.birth_date].filter(Boolean).join(' · ')),
+      row('Age / date of birth or given date of birth', [age != null ? `${age} years` : null, shortDate(child.birth_date)].filter(Boolean).join(' · ')),
       ...(child.alias ? [row('Alias', child.alias)] : []),
       row('Gender', child.gender),
       row('Case type', child.case_type),
       row('Category', child.case_category),
       row('Legal status', child.legal_status),
-      ...(child.legal_status && child.legal_status_date ? [row('Date issued', child.legal_status_date)] : []),
+      ...(child.legal_status && child.legal_status_date ? [row('Date issued', shortDate(child.legal_status_date))] : []),
     ]],
     ['Care', [
       row('Health condition', child.health_condition === SPECIAL_NEEDS && child.special_needs ? `${child.health_condition}: ${child.special_needs}` : child.health_condition),
@@ -328,7 +419,7 @@ export default function ChildProgressReport() {
     ['People', [row('Assigned psychologist', child.psychologist_name)]],
     ['Address & dates', [
       row('Address', [[child.house_number, child.street].filter(Boolean).join(' '), child.barangay, child.municipality, child.province].filter(Boolean).join(', ')),
-      row(caseDate(child)[0], caseDate(child)[1]),
+      row(caseDate(child)[0], shortDate(caseDate(child)[1])),
     ]],
   ].map(([h, rows]) => [h, [...rows.filter((r) => r.v), ...rows.filter((r) => !r.v)]]);
   // Medical notes and Recommendation left the record form on 21 Dec 2026. What
@@ -356,6 +447,7 @@ export default function ChildProgressReport() {
     }))) return;
     try {
       const { data: inv } = await api.post('/opinionnaire-invites/', { child: Number(id), template: tpl.id });
+      if (currentChild.current !== id) return; // never one child's link on another's page
       setQr({ token: inv.token, url: `${window.location.origin}/survey/${inv.token}`, title: tpl.title });
       load();
     } catch (err) { toast.error(JSON.stringify(err.response?.data || 'Could not create the survey link.')); }
@@ -378,14 +470,17 @@ export default function ChildProgressReport() {
     setPolishing(true);
     setPolishFailed('');
     setAiNote('Polishing your remark… this can take up to a minute.');
+    const forId = id;
     try {
       const { draft, job_id } = await polishRemark(raw);
+      if (currentChild.current !== forId) return;
       setPreRemarkText(remarkText);
       setRemarkText(draft);
       setPolishJob({ id: job_id, draft });
       setAiNote("Polished draft in place. 'Revert to my text' restores what you wrote.");
       requestAnimationFrame(focusRemarkBox);
     } catch (err) {
+      if (currentChild.current !== forId) return;
       // 503 means the assistant is off or the runtime is down. That is a normal
       // state, not an error the psychologist caused: the server's sentence is
       // kept beside the button, which stays grey, and no alert is raised. A 422
@@ -656,8 +751,10 @@ export default function ChildProgressReport() {
         sendFeedback(polishJob.id, outcome).catch(() => {});
         setPolishJob(null);
       }
+      toast.success('Remark added');
+      if (currentChild.current !== id) return; // the next child's box may hold new words
       setPreRemarkText(null);
-      setRemarkText(''); load(); toast.success('Remark added');
+      setRemarkText(''); load();
     } catch (err) { toast.error(err.response?.data?.detail || 'Could not add the remark.'); }
   });
 
@@ -673,7 +770,9 @@ export default function ChildProgressReport() {
         summary: result.summary, classification: result.classification,
         baseline_category: result.baseline_category || '',
       });
-      setResult(null); load(); toast.success('Result entry saved');
+      toast.success('Result entry saved');
+      if (currentChild.current !== id) return;
+      setResult(null); load();
     } catch (err) { toast.error(JSON.stringify(err.response?.data || 'Could not save.')); }
   });
 
@@ -682,12 +781,14 @@ export default function ChildProgressReport() {
       description: plan.id ? `This saves your changes to ${child.fullname}'s treatment plan.`
         : `This starts a treatment plan for ${child.fullname}.`,
       confirmLabel: 'Yes, save the plan',
-      details: [['Review date', plan.review_date]],
+      details: [['Review date', shortDate(plan.review_date)]],
     }))) return;
     try {
       if (plan.id) await api.patch(`/treatment-plans/${plan.id}/`, { objectives: plan.objectives, interventions: plan.interventions, status: plan.status, review_date: plan.review_date || null });
       else await api.post('/treatment-plans/', { child: Number(id), objectives: plan.objectives, interventions: plan.interventions, review_date: plan.review_date || null });
-      setPlan(null); load(); toast.success('Treatment plan saved');
+      toast.success('Treatment plan saved');
+      if (currentChild.current !== id) return;
+      setPlan(null); load();
     } catch (err) { toast.error(JSON.stringify(err.response?.data || 'Could not save.')); }
   });
 
@@ -702,6 +803,68 @@ export default function ChildProgressReport() {
     } catch { toast.error('Could not download the file.'); }
   };
 
+  // On a phone one button stands out and the rest sit under More.
+  const canBook = child.status === 'active';
+  const bookIsMain = canBook && hasReferral && (isStaffOrAdmin || canWrite);
+  const briefLabel = briefBusy ? 'Preparing…' : caseBrief ? 'Case brief' : 'Pre-session brief';
+  const askAssistant = () => openAssistant({ child: { id: child.id, name: child.fullname } });
+  const book = () => navigate(`/schedule?book=1&child=${child.id}`);
+  const noReferralWhy = 'A case referral has to be on file before sessions can be booked.';
+  const briefButton = (variant) => (
+    // Stays where drafting is off: the facts need no model. A social worker's
+    // and the ISA's is the case brief, facts only.
+    <Button variant={variant} onClick={() => openBrief()} iconLeft={<Icon name="sparkles" size={17} />}>{briefLabel}</Button>
+  );
+  const bookButton = (variant) => (
+    <Button variant={variant} disabled={!hasReferral} onClick={book}
+      title={hasReferral ? 'Book a session for this child' : noReferralWhy}
+      iconLeft={<Icon name="calendar-plus" size={17} />}>
+      Book appointment
+    </Button>
+  );
+  const actions = phone ? (
+    <>
+      {bookIsMain ? bookButton('primary') : briefButton('primary')}
+      <Menu
+        label="More actions" size={44}
+        trigger={<Icon name="more-horizontal" size={20} />}
+        items={[
+          ...(bookIsMain ? [{ id: 'brief', label: briefLabel, icon: 'sparkles', onSelect: () => openBrief() }] : []),
+          ...(assistantOn ? [{ id: 'ask', label: 'Ask about this child', icon: 'message-square', onSelect: askAssistant }] : []),
+          { id: 'print', label: 'Print', icon: 'printer', onSelect: printPage },
+          ...(!bookIsMain && canBook ? [{ id: 'book', label: 'Book appointment', icon: 'calendar-plus', disabled: !hasReferral, hint: hasReferral ? undefined : noReferralWhy, onSelect: book }] : []),
+        ]}
+      />
+    </>
+  ) : (
+    <>
+      {briefButton('secondary')}
+      {/* Opens the assistant with chips for THIS child and nothing typed: the
+          chips look the child up by number with no model, so the child's name
+          never leaves the system. */}
+      {assistantOn && (
+        <Button variant="secondary" onClick={askAssistant} title="Ask the assistant about this child"
+          iconLeft={<Icon name="message-square" size={17} />}>
+          Ask about this child
+        </Button>
+      )}
+      <Button variant="secondary" onClick={printPage} title="Print this child's psychological report"
+        iconLeft={<Icon name="printer" size={17} />}>
+        Print
+      </Button>
+      {/* The link carries the child, so the booking form opens knowing who. */}
+      {canBook && bookButton('secondary')}
+    </>
+  );
+
+  const stepTo = async (nextId) => {
+    if (remarkText.trim() && !(await confirm({
+      title: 'Leave the remark unsaved?',
+      description: 'The remark you typed for this child has not been added. It will be lost.',
+      confirmLabel: 'Yes, leave it', cancelLabel: 'Keep editing', tone: 'warning',
+    }))) return;
+    goTo(nextId);
+  };
 
   return (
     <div style={PAGE} className="racco-print-area racco-psych-print-root">
@@ -711,31 +874,14 @@ export default function ChildProgressReport() {
       {/* What Print puts on paper: the psychological report, not this screen
           (index.css hides the page's other children when printing). */}
       <PsychReportPrint data={data} />
-      {/* Hero. Back out to Records, who this child is, and the three things
-          you came here to do — above the tab strip, so they stay put whichever
-          section you are reading. */}
-      <div className="racco-glass" style={{ background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 'var(--radius-card)', boxShadow: 'var(--shadow-card)', overflow: 'hidden' }}>
-        <div className="racco-no-print" style={{ height: 44, background: 'linear-gradient(100deg, var(--blue-900), var(--blue-600))', display: 'flex', alignItems: 'center', padding: '0 14px' }}>
-          <button
-            type="button" onClick={() => navigate('/children')}
-            style={{ display: 'inline-flex', alignItems: 'center', gap: 7, height: 30, padding: '0 12px', border: '1px solid rgba(255,255,255,0.28)', borderRadius: 'var(--radius-pill)', background: 'rgba(255,255,255,0.14)', color: '#fff', fontFamily: 'var(--font-sans)', fontWeight: 700, fontSize: 12, cursor: 'pointer' }}
-          >
-            <Icon name="arrow-left" size={16} />All records
-          </button>
-        </div>
+      {/* One card: who this child is, the four facts, the next step, then the
+          tabs, so the tabs sit directly on what they switch. */}
+      <div className="racco-glass racco-cp-hero racco-cp-hero-box">
+        {bar(stepTo, true)}
 
-          {/* The avatar sits BELOW the bar, not lapped over it.
-              Overlapping looks better and was what the mockup drew, but the
-              back control lives at the bar's leading edge and the avatar is
-              the first thing in the row underneath — so they land on the same
-              44px of the left margin and the avatar, being later in the DOM,
-              paints over the button. Measured at 1440px: 62px of horizontal
-              overlap. Separating them vertically instead would need a ~94px
-              bar to clear a 30px button and a 62px avatar, which is a lot of
-              navy to fix a 10px collision. */}
         <div className="racco-cp-head">
-          <Avatar name={child.fullname} size={62} style={{ alignSelf: 'flex-start' }} />
-          <div style={{ flex: 1, minWidth: 200 }}>
+          <Avatar name={child.fullname} size={phone ? 48 : 62} style={{ alignSelf: 'flex-start' }} />
+          <div style={{ flex: 1, minWidth: phone ? 0 : 240 }}>
             <h1 className="racco-cp-name">{child.fullname}</h1>
             <div className="racco-cp-sub">
               <span className="racco-mono">{caseRef(child.id)}</span>{subLine ? ` · ${subLine}` : ''}
@@ -755,80 +901,21 @@ export default function ChildProgressReport() {
               {!child.psychologist_name && child.status === 'active' && (
                 <Badge tone="warning" size="md">No assigned psychologist</Badge>
               )}
+              {/* A status, not a button: where the psychologist is in the
+                  pre-assessment wizard. Its own line, so it is never cut. */}
+              <span role="status" className="racco-cp-pa">
+                <Badge tone={paProgressTone(child.pre_assessment_progress)} size="md" dot style={{ whiteSpace: 'normal', textAlign: 'left', height: 'auto', lineHeight: 1.3 }}>
+                  Pre-assessment: {paProgressLabel(child.pre_assessment_progress)}
+                </Badge>
+                {paProgressDetail(child.pre_assessment_progress) && (
+                  <span className="racco-cp-pa-step">{paProgressDetail(child.pre_assessment_progress)}</span>
+                )}
+              </span>
             </div>
           </div>
-          <div className="racco-cp-actions racco-no-print">
-            {/* Stays where drafting is off: the facts need no model. A social
-                worker's and the ISA's is the case brief, facts only. */}
-            <Button variant="secondary" onClick={() => openBrief()} iconLeft={<Icon name="sparkles" size={17} />}>
-              {briefBusy ? 'Preparing…' : caseBrief ? 'Case brief' : 'Pre-session brief'}
-            </Button>
-            {/* Opens the assistant with chips for THIS child and nothing
-                typed: the chips look the child up by number with no model, so
-                the child's name never leaves the system. */}
-            {assistantOn && (
-              <Button
-                variant="secondary"
-                onClick={() => openAssistant({ child: { id: child.id, name: child.fullname } })}
-                title="Ask the assistant about this child"
-                iconLeft={<Icon name="message-square" size={17} />}
-              >
-                Ask about this child
-              </Button>
-            )}
-            <Button variant="secondary" onClick={printPage}
-              title="Print this child's psychological report"
-              iconLeft={<Icon name="printer" size={17} />}>
-              Print
-            </Button>
-            {/* Booking a session is the thing you most often want next while
-                reading a child's record, and it used to mean leaving for the
-                Calendar and picking the same child out of a list again. The
-                link carries the child, so the drawer opens knowing who. */}
-            {child.status === 'active' && (
-              <Button
-                variant="secondary"
-                disabled={!hasReferral}
-                title={hasReferral
-                  ? 'Book a session for this child'
-                  : 'A case referral has to be on file before sessions can be booked.'}
-                onClick={() => navigate(`/schedule?book=1&child=${child.id}`)}
-                iconLeft={<Icon name="calendar-plus" size={17} />}
-              >
-                Book appointment
-              </Button>
-            )}
-            {/* A status, not a button: where the psychologist is in the
-                pre-assessment wizard. Not focusable on purpose. */}
-            <div
-              role="status"
-              aria-label={`Pre-Assessment: ${paProgressLabel(child.pre_assessment_progress)}${paProgressDetail(child.pre_assessment_progress) ? `, ${paProgressDetail(child.pre_assessment_progress).toLowerCase()}` : ''}`}
-              style={{ display: 'inline-flex', alignItems: 'center', flexWrap: 'wrap', gap: '4px 8px', minWidth: 0, padding: '6px 12px', border: '1px solid var(--divider-row)', borderRadius: 'var(--radius-control)', background: 'var(--surface-card, #fff)' }}
-            >
-              <span style={{ fontSize: 11, fontWeight: 700, letterSpacing: '0.06em', textTransform: 'uppercase', color: 'var(--text-muted)' }}>Pre-Assessment</span>
-              <Badge tone={paProgressTone(child.pre_assessment_progress)} size="sm" dot>{paProgressLabel(child.pre_assessment_progress)}</Badge>
-              {paProgressDetail(child.pre_assessment_progress) && (
-                <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>{paProgressDetail(child.pre_assessment_progress)}</span>
-              )}
-            </div>
-          </div>
+          <div className="racco-cp-actions racco-no-print">{actions}</div>
         </div>
 
-        <div className="racco-no-print racco-cp-tabs">
-          <Tabs tabs={chartTabs} active={tab} onChange={setTab} style={{ borderBottom: 'none' }} />
-        </div>
-      </div>
-
-      {nextStep && (
-        <section className="racco-cp-next racco-no-print" aria-labelledby="cp-next-h">
-          <Icon name="info" size={20} style={{ color: 'var(--blue-600)', flex: 'none' }} />
-          <div style={{ flex: 1, minWidth: 180 }}>
-            <h2 id="cp-next-h" className="racco-cp-next-h">What to do next</h2>
-            <div className="racco-cp-next-text">{nextStep.text}</div>
-          </div>
-          {nextStep.link && <Button variant="primary" size="sm" onClick={() => navigate(nextStep.link)}>Go there</Button>}
-        </section>
-      )}
       <div className="racco-cp-facts racco-no-print" role="group" aria-label="Key facts">
         <div className="racco-cp-fact">
           <span className="racco-cp-flabel">Psychologist</span>
@@ -857,7 +944,7 @@ export default function ChildProgressReport() {
           <span className="racco-cp-flabel">Case referral</span>
           <span className="racco-cp-fmain">{hasReferral ? 'On file' : 'Not on file yet'}</span>
           {latestReferral && (
-            <span className="racco-cp-fsub">
+            <span className="racco-cp-fsub racco-cp-fsub-file">
               {(latestReferral.kind === 'typed'
                 ? [`Referred by ${referrerLine(latestReferral)}`, latestReferral.referred_on ? shortDate(latestReferral.referred_on) : '', latestReferral.uploaded_by_name]
                 : [latestReferral.original_filename || latestReferral.filename, latestReferral.uploaded_by_name, shortDate(latestReferral.created_at)]
@@ -868,11 +955,27 @@ export default function ChildProgressReport() {
           {!hasReferral && isStaffOrAdmin && child.status === 'active' && (
             <Button variant="secondary" size="sm" onClick={() => setUpload('case_referral')}>Add case referral</Button>
           )}
-          <Button variant="ghost" size="sm" onClick={() => setTab('casework')}>Open in Casework</Button>
+          <Button variant="ghost" size="sm" onClick={() => showTab('casework')}>Open in Casework</Button>
         </div>
         <div className="racco-cp-fact">
           <span className="racco-cp-flabel">Social worker</span>
           <span className="racco-cp-fmain">{child.social_worker_name || 'No social worker yet'}</span>
+        </div>
+      </div>
+
+      {nextStep && (
+        <section className="racco-cp-next racco-no-print" aria-labelledby="cp-next-h">
+          <Icon name="info" size={20} style={{ color: 'var(--blue-600)', flex: 'none' }} />
+          <div style={{ flex: 1, minWidth: 180 }}>
+            <h2 id="cp-next-h" className="racco-cp-next-h">What to do next</h2>
+            <div className="racco-cp-next-text">{nextStep.text}</div>
+          </div>
+          {nextStep.link && <Button variant="primary" size="sm" onClick={() => navigate(nextStep.link)}>Go there</Button>}
+        </section>
+      )}
+
+        <div ref={tabStrip} className="racco-no-print racco-cp-tabs">
+          <Tabs tabs={chartTabs} active={tab} onChange={setTab} style={{ borderBottom: 'none' }} />
         </div>
       </div>
 
@@ -911,8 +1014,6 @@ export default function ChildProgressReport() {
           )}
         </Card>
 
-        <PreAssessmentTracker progress={child.pre_assessment_progress} />
-
       {/* The child's own words, flagged as worth reading.
 
           Shown EXPANDED and immediately above the remarks. The words were
@@ -942,7 +1043,7 @@ export default function ChildProgressReport() {
                 </div>
                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, alignItems: 'center' }}>
                   <span style={{ fontSize: 11.5, color: 'var(--text-faint)' }}>
-                    {String(f.created_at || '').slice(0, 10)}
+                    {shortDate(f.created_at)}
                     {' · '}
                     {f.source === 'model' ? 'local model' : 'phrase'}: {f.matched}
                   </span>
@@ -965,7 +1066,7 @@ export default function ChildProgressReport() {
             <div>
               <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 8 }}>
                 <Badge tone={activePlan.status === 'active' ? 'success' : 'neutral'} size="sm" dot>{activePlan.status}</Badge>
-                {activePlan.review_date && <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>Review {activePlan.review_date}</span>}
+                {activePlan.review_date && <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>Review {shortDate(activePlan.review_date)}</span>}
               </div>
               <div style={{ fontSize: 11, fontWeight: 800, letterSpacing: '0.05em', textTransform: 'uppercase', color: 'var(--text-muted)' }}>Objectives</div>
               <p style={{ fontSize: 14.5, color: 'var(--text-strong)', margin: '4px 0 10px', lineHeight: 1.55 }}>{activePlan.objectives}</p>
@@ -1007,6 +1108,11 @@ export default function ChildProgressReport() {
         </Card>
       </div>
 
+      {/* The consent record lives here: the tracker's Consent step and the log. */}
+      <div id="child-consent" tabIndex={-1}>
+        <PreAssessmentTracker progress={child.pre_assessment_progress} needsConsent={!!child.needs_consent && child.status === 'active'} isPsych={isPsych} />
+      </div>
+
       {/* Pre-assessment log */}
       <Card eyebrow="Clinical workflow" title="Pre-assessment log" padding="0">
         {data.pre_assessments.length === 0 ? (
@@ -1022,7 +1128,7 @@ export default function ChildProgressReport() {
               <tbody>
                 {data.pre_assessments.map((p) => (
                   <tr key={p.id} style={{ borderBottom: '1px solid var(--divider-row)' }}>
-                    <td style={td}>{p.date}</td>
+                    <td style={td}>{shortDate(p.date)}</td>
                     <td style={td}><Badge tone={p.status === 'completed' ? 'success' : 'amber'} size="sm" dot>{p.status.replace('_', ' ')}</Badge></td>
                     <td style={td}>{p.consent ? (p.consent_status || 'linked') : '—'}</td>
                     <td style={td}>{p.interview ? (p.interview_respondent || 'recorded') : '—'}</td>
@@ -1036,6 +1142,10 @@ export default function ChildProgressReport() {
         )}
       </Card>
 
+      </div>
+
+      <div className="racco-stack racco-tabpanel racco-no-print" hidden={tab !== 'timeline'}>
+        <ChildTimeline key={id} items={timeline} sessionsFailed={sessions === 'failed'} onOpenTab={showTab} onView={setViewing} onOpenSession={(sid) => navigate(`/schedule?appointment=${sid}`)} />
       </div>
 
       <div className="racco-stack racco-tabpanel" hidden={tab !== 'interviews'}>
@@ -1059,7 +1169,7 @@ export default function ChildProgressReport() {
                       <span style={{ fontWeight: 700, fontSize: 13.5, color: 'var(--text-strong)' }}>{iv.template_title || 'Free-form interview'}</span>
                     </div>
                     <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
-                      <span style={{ fontSize: 11.5, color: 'var(--text-faint)' }}>{iv.date} · {iv.interviewer_name || '—'}</span>
+                      <span style={{ fontSize: 11.5, color: 'var(--text-faint)' }}>{shortDate(iv.date)} · {iv.interviewer_name || '—'}</span>
                       {entries.length > 0 && (
                         <Button variant="ghost" className="racco-no-print"
                           onClick={() => setOpenInterviews((s) => ({ ...s, [iv.id]: !s[iv.id] }))}
@@ -1109,7 +1219,7 @@ export default function ChildProgressReport() {
                   <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
                     {r.baseline_category && <Badge tone={r.baseline_category === 'Needs Counseling' ? 'amber' : 'success'} size="sm" dot>{r.baseline_category}</Badge>}
                     {r.classification && <Badge tone="brand" size="sm">{r.classification}</Badge>}
-                    <span style={{ fontSize: 11.5, color: 'var(--text-faint)' }}>{r.date}</span>
+                    <span style={{ fontSize: 11.5, color: 'var(--text-faint)' }}>{shortDate(r.date)}</span>
                   </div>
                 </div>
                 <p style={{ fontSize: 13.5, color: 'var(--text-body)', margin: 0, lineHeight: 1.6 }}>{r.summary}</p>
@@ -1138,7 +1248,7 @@ export default function ChildProgressReport() {
                 <Icon name="file-text" size={18} style={{ color: 'var(--blue-600)' }} />
                 <div style={{ flex: '1 1 220px', minWidth: 0 }}>
                   <div style={{ fontWeight: 700, fontSize: 13.5, color: 'var(--text-strong)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{f.original_filename}</div>
-                  <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>{reportTypeLabel(f.report_type)}{f.coverage ? ` · ${f.coverage}` : ''} · {f.author_name || '—'} · {(f.created_at || '').slice(0, 10)}</div>
+                  <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>{reportTypeLabel(f.report_type)}{f.coverage ? ` · ${f.coverage}` : ''} · {f.author_name || '—'} · {shortDate(f.created_at)}</div>
                   {f.ai_summary && f.ai_summary_confirmed && (
                     <div style={{ marginTop: 6, padding: '8px 10px', borderRadius: 'var(--radius-md)', background: 'var(--blue-50)', border: '1px solid var(--blue-100)' }}>
                       <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 4 }}>
@@ -1223,7 +1333,7 @@ export default function ChildProgressReport() {
           <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
             {data.remarks.map((n) => (
               <div key={n.id} style={{ borderLeft: '3px solid var(--blue-200)', paddingLeft: 12 }}>
-                <div style={{ fontSize: 12, color: 'var(--text-muted)', fontWeight: 700 }}>{n.date} · {n.author_name || '—'}</div>
+                <div style={{ fontSize: 12, color: 'var(--text-muted)', fontWeight: 700 }}>{shortDate(n.date)} · {n.author_name || '—'}</div>
                 <p style={{ fontSize: 13.5, lineHeight: 1.6, color: 'var(--text-strong)', margin: '4px 0 0' }}>{n.text}</p>
               </div>
             ))}
@@ -1257,7 +1367,7 @@ export default function ChildProgressReport() {
                   <div style={{ fontWeight: 700, fontSize: 13.5, color: 'var(--text-strong)' }}>{o.template_title}</div>
                   <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
                     <Badge tone={o.status === 'submitted' ? 'success' : o.is_open ? 'amber' : 'neutral'} size="sm" dot>
-                      {o.status === 'submitted' ? `Answered ${String(o.submitted_at || '').slice(0, 10)}` : o.is_open ? 'Waiting for answers' : 'Expired'}
+                      {o.status === 'submitted' ? `Answered ${shortDate(o.submitted_at)}` : o.is_open ? 'Waiting for answers' : 'Expired'}
                     </Badge>
                     {o.is_open && (isStaffOrAdmin || canWrite) && (
                       <Button variant="ghost" onClick={() => setQr({ token: o.token, url: `${window.location.origin}/survey/${o.token}`, title: o.template_title })} iconLeft={<Icon name="qr-code" size={14} />} className="racco-no-print">Show QR</Button>

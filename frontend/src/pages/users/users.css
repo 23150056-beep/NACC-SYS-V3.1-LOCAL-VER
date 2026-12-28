@@ -1,0 +1,27 @@
+/* The directory as cards, under the width its table needs. */
+.racco-users-cards {
+  list-style: none; margin: 0; padding: 10px; display: grid; gap: 10px;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr));
+}
+.racco-users-card {
+  display: flex; flex-direction: column; gap: 9px; min-width: 0; padding: 12px; cursor: pointer;
+  background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg);
+}
+.racco-users-card:hover { border-color: var(--blue-300); }
+.racco-users-card.is-off { background: var(--ink-50); }
+.racco-users-head { display: flex; align-items: center; gap: 11px; min-width: 0; }
+.racco-users-name {
+  all: unset; cursor: pointer; display: block; max-width: 100%; overflow: hidden;
+  text-overflow: ellipsis; white-space: nowrap; font-family: var(--font-sans);
+  font-weight: 700; font-size: 13.5px; color: var(--text-strong); border-radius: 4px;
+}
+.racco-users-name:focus-visible { outline: 3px solid var(--blue-500); outline-offset: 1px; }
+.racco-users-email {
+  font-size: 11.5px; color: var(--text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.racco-users-facts { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; }
+.racco-users-actions { display: inline-flex; align-items: center; justify-content: flex-end; gap: 6px; }
+.racco-users-card .racco-users-actions {
+  display: flex; margin-top: auto; padding-top: 8px; border-top: 1px solid var(--divider-row);
+}
+.racco-users-card button[aria-haspopup='menu'], .racco-users-card .racco-users-actions button { min-height: 40px; min-width: 40px; }

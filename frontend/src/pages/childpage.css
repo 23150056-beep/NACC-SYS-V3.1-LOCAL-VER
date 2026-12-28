@@ -7,15 +7,12 @@
 .racco-cp-sw { font-size: 14px; color: var(--text-muted); margin-top: 2px; }
 .racco-cp-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
 .racco-cp-actions { display: flex; gap: 8px; flex-wrap: wrap; flex: 0 1 auto; min-width: 0; }
-/* Beside a docked assistant the pane is narrower: the
-   tabs scroll sideways. */
-.is-dock-open .racco-cp-tabs { overflow-x: auto; }
-.is-dock-open .racco-cp-tabs :is([role="tab"], button) { white-space: nowrap; flex: none; }
 .racco-cp-next { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 14px 16px; border-radius: var(--radius-lg); background: var(--blue-50); border: 1px solid var(--blue-200); }
-.racco-cp-next-h { font-size: 14px; font-weight: 800; color: var(--text-strong); margin: 0; }
+.racco-cp-next-h { font-family: var(--font-sans); font-size: 14px; font-weight: 800; color: var(--text-strong); margin: 0; }
 .racco-cp-next-text { font-size: 15px; font-weight: 600; line-height: 1.45; color: var(--text-strong); margin-top: 2px; }
 .racco-cp-facts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); background: var(--border); gap: 1px; border: 1px solid var(--border); border-radius: var(--radius-card); box-shadow: var(--shadow-card); overflow: hidden; }
 .racco-cp-fact { background: var(--surface); padding: 14px 16px; display: flex; flex-direction: column; align-items: flex-start; gap: 4px; min-width: 0; }
+.racco-cp-fact > button[type="button"] { margin-left: -12px !important; }
 .racco-cp-flabel { font-size: 13px; font-weight: 600; color: var(--text-muted); }
 .racco-cp-fmain { font-size: 15px; font-weight: 700; color: var(--text-strong); overflow-wrap: anywhere; }
 .racco-cp-fsub { font-size: 13.5px; color: var(--text-muted); line-height: 1.45; overflow-wrap: anywhere; }
@@ -27,16 +24,92 @@
 .racco-cp-toggle { all: unset; box-sizing: border-box; display: inline-flex; align-items: center; gap: 6px; cursor: pointer; font-family: var(--font-sans); font-size: 14px; font-weight: 700; color: var(--text-link); padding: 6px 2px; }
 .racco-cp-pair { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 18px; }
 
+/* The hero card: bar, identity, facts, next step, tabs. */
+.racco-cp-hero { container-type: inline-size; }
+.racco-cp-hero-box { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-card); box-shadow: var(--shadow-card); overflow: hidden; }
+.racco-cp-wait { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; min-height: 120px; padding: 18px 20px; font-size: 15px; color: var(--text-body); }
+.racco-cp-bar { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; min-height: 44px; padding: 6px 14px; background: linear-gradient(100deg, var(--blue-900), var(--blue-600)); }
+.racco-cp-back { display: inline-flex; align-items: center; justify-content: center; gap: 7px; height: 30px; min-width: 30px; padding: 0 12px; border: 1px solid rgba(255, 255, 255, 0.34); border-radius: var(--radius-pill); background: rgba(255, 255, 255, 0.14); color: #fff; font-family: var(--font-sans); font-weight: 700; font-size: 12.5px; cursor: pointer; }
+.racco-cp-back:hover:not(:disabled) { background: rgba(255, 255, 255, 0.26); }
+.racco-cp-back:disabled { opacity: 0.45; cursor: default; }
+.racco-cp-back:focus-visible { box-shadow: 0 0 0 3px #fff !important; }
+.racco-cp-pager { display: flex; align-items: center; gap: 10px; }
+.racco-cp-pager-count { color: #fff; font-size: 13px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.racco-cp-pa { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-width: 0; }
+.racco-cp-pa-step { font-size: 13px; color: var(--text-muted); }
+.racco-shell .racco-cp-hero .racco-cp-facts { border-width: 1px 0 0; border-radius: 0; box-shadow: none; backdrop-filter: none; -webkit-backdrop-filter: none; }
+@container (min-width: 820px) { .racco-cp-facts { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+.racco-cp-hero .racco-cp-next { border-width: 1px 0 0; border-radius: 0; padding: 12px 20px; }
+.racco-cp-tabs { border-top: 1px solid var(--divider); padding-top: 2px; overflow-x: auto; scroll-margin-top: 12px; }
+.racco-cp-tabs :is([role="tab"], button) { white-space: nowrap; flex: none; }
+.racco-cp-tabs button:focus-visible { outline: 2px solid var(--blue-600); outline-offset: -3px; }
+
+/* Pre-assessment tracker: six steps in one row. */
+.racco-cp-track-head { padding: 10px 15px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; border-bottom: 1px solid var(--divider-row); }
+.racco-cp-track-detail { font-size: 13px; color: var(--text-muted); }
+.racco-cp-track-note { margin: 0; padding: 10px 15px; display: flex; gap: 8px; align-items: center; font-size: 14px; font-weight: 600; color: var(--amber-700); background: var(--amber-50); }
+.racco-cp-steps { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); }
+.racco-cp-steps li { position: relative; display: flex; }
+.racco-cp-steps li + li::before { content: ''; position: absolute; top: 18px; left: calc(-50% + 17px); right: calc(50% + 17px); height: 2px; background: var(--border-strong); }
+.racco-cp-steps li:is([data-kind="done"], [data-kind="current"])::before { background: var(--success-500); }
+.racco-cp-step { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 5px; padding: 5px 2px; margin: 0; background: none; border: 0; border-radius: var(--radius-md); cursor: default; font-family: var(--font-sans); }
+.racco-cp-step:hover { background: var(--ink-50); }
+.racco-cp-dot { width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; font-size: 12.5px; font-weight: 800; border: 2px solid var(--border-strong); color: var(--text-muted); background: var(--surface); }
+[data-kind="done"] .racco-cp-dot { background: var(--success-50); border-color: var(--success-600); color: var(--success-700); }
+[data-kind="current"] .racco-cp-dot { background: var(--blue-600); border-color: var(--blue-600); color: #fff; }
+.racco-cp-steplabel { font-size: 12px; font-weight: 700; color: var(--text-muted); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+[data-kind="current"] .racco-cp-steplabel { color: var(--text-strong); }
+.racco-cp-readout { margin: 8px 5px 4px; font-size: 13.5px; line-height: 1.45; color: var(--text-muted); min-height: 1.45em; }
+.racco-cp-readout strong { color: var(--text-strong); }
+.racco-cp-times { margin: 4px 5px 0; }
+
+/* Timeline */
+.racco-cp-chips-row { display: flex; flex-wrap: wrap; gap: 8px; padding: 12px 15px; border-bottom: 1px solid var(--divider-row); }
+.racco-cp-chip { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; padding: 4px 13px; border-radius: var(--radius-pill); border: 1px solid var(--border-strong); background: var(--surface); color: var(--text-body); font-family: var(--font-sans); font-size: 13.5px; font-weight: 700; cursor: pointer; }
+.racco-cp-chip[aria-pressed="true"] { background: var(--blue-50); border-color: var(--blue-600); color: var(--blue-700); }
+.racco-cp-chip-n { font-size: 12px; font-variant-numeric: tabular-nums; }
+.racco-cp-line { list-style: none; margin: 0; padding: 0 15px; }
+.racco-cp-event { display: flex; gap: 12px; align-items: flex-start; padding: 13px 0; border-bottom: 1px solid var(--divider-row); }
+.racco-cp-event:last-child { border-bottom: none; }
+.racco-cp-event-icon { width: 30px; height: 30px; flex: none; border-radius: 50%; display: grid; place-items: center; background: var(--blue-50); color: var(--blue-700); }
+.racco-cp-event-main { flex: 1; min-width: 0; }
+.racco-cp-event-head { display: flex; flex-wrap: wrap; gap: 2px 10px; font-size: 13px; }
+.racco-cp-event-date { font-weight: 800; color: var(--text-strong); }
+.racco-cp-event-kind { color: var(--text-muted); }
+.racco-cp-event-title { margin-top: 2px; font-size: 14.5px; font-weight: 700; color: var(--text-strong); overflow-wrap: anywhere; }
+.racco-cp-event-text { margin: 3px 0 0; font-size: 14px; line-height: 1.5; color: var(--text-body); overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
+
 @media (max-width: 639px) {
-  .racco-cp-head { padding: 14px; }
-  .racco-cp-name { font-size: 21px; }
-  .racco-cp-actions { width: 100%; }
-  .racco-cp-actions > button, .racco-cp-actions > [role="status"] { flex: 1 1 100%; min-height: 44px; justify-content: center; }
-  .racco-cp-facts { grid-template-columns: 1fr; }
+  .racco-cp-head { padding: 12px; gap: 10px; }
+  .racco-cp-name { font-size: 20px; }
+  .racco-cp-bar { padding: 4px 10px; }
+  .racco-cp-back { height: 36px; }
+  .racco-cp-pager { gap: 6px; }
+  .racco-cp-pager-word { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .racco-cp-actions { width: 100%; align-items: center; flex-wrap: nowrap; }
+  .racco-cp-actions > button:first-child { flex: 1; min-height: 44px; justify-content: center; }
+  .racco-cp-actions > button:last-child:not(:first-child) { width: 44px !important; height: 44px !important; border-color: var(--border-strong) !important; flex: none; }
+  .racco-cp-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .racco-cp-fact { padding: 10px 12px; }
+  .racco-cp-fact > button { min-height: 44px; white-space: normal; text-align: left; }
   .racco-cp-pair { grid-template-columns: 1fr; }
   .racco-cp-row { flex-direction: column; gap: 2px; }
   .racco-cp-label { flex: none; }
   .racco-cp-toggle { min-height: 44px; }
-  .racco-cp-tabs { overflow-x: auto; }
-  .racco-cp-tabs [role="tab"], .racco-cp-tabs button { white-space: nowrap; flex: none; }
+  .racco-cp-chip { min-height: 44px; }
+  .racco-cp-readout { min-height: 2.9em; }
+  /* The file's name is one tap away in Casework; here it pushed the tabs off the screen. */
+  .racco-cp-fsub-file { display: none; }
+  .racco-cp-event-go { min-height: 44px; margin: -8px -8px 0 0; }
+  .racco-cp-hero .racco-cp-next { padding: 12px; }
+  .racco-cp-steplabel { font-size: 10.5px; }
+  .racco-cp-steps li:not([data-kind="current"]) .racco-cp-steplabel { visibility: hidden; }
+  .racco-cp-steps li[data-kind="current"] .racco-cp-steplabel { overflow: visible; }
+  .racco-cp-step { min-height: 52px; }
+}
+
+@media (max-width: 379px) {
+  .racco-cp-event { flex-wrap: wrap; }
+  .racco-cp-event-main { flex: 1 1 calc(100% - 42px); }
+  .racco-cp-event-go { margin: -6px 0 -6px 30px; }
 }

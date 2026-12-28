@@ -24,8 +24,9 @@ const LayoutContext = createContext(null);
 
 /* Where a third column earns its width. Not Records, Monitoring, Reports or
  * Users: those are tables, and the rail was pushing their last two columns
- * into a horizontal scroll. */
-const RIGHT_RAIL_SCREENS = ['dashboard', 'chart', 'preassess', 'summary'];
+ * into a horizontal scroll. Not the Agency Summary either: it is made to be
+ * printed, and its figures get the width. */
+const RIGHT_RAIL_SCREENS = ['dashboard', 'chart', 'preassess'];
 
 function read() {
   return typeof window === 'undefined' ? 1440 : window.innerWidth;

@@ -25,7 +25,9 @@ import CaseloadCard from './children/CaseloadCard';
 import RemoveDuplicateDialog from './children/RemoveDuplicateDialog';
 import ReopenAsk from './children/ReopenAsk';
 import { addDays, agencyToday, dayAndTime, isUpcomingThisWeek } from '../utils/time';
-import { ASSIGNMENT_ANSWER_MS, PA_HINT, fmtDay, fmtTime, needsAttention } from './children/shared';
+import { saveChildList } from '../utils/childList';
+import UploadDrawer from '../components/UploadDrawer';
+import { ASSIGNMENT_ANSWER_MS, PA_HINT, fmtDay, fmtTime, needsAttention, fmtDate } from './children/shared';
 import './children/records.css';
 import { ageFrom, ageGroup, caseRef, termReasons } from '../utils/child';
 import { paNotFinished, paRecordWord } from '../utils/preAssessment';
@@ -119,9 +121,9 @@ function NextCell({ child: c, appts }) {
  * row. The first item is named, the rest counted, so a row never grows tall. */
 const ATTN_ICON = { danger: 'alert-circle', amber: 'alert-triangle', neutral: 'clock' };
 const ATTN_COLOR = { danger: 'var(--red-700)', amber: 'var(--amber-700)', neutral: 'var(--text-muted)' };
-function StatusCell({ child: c, canManage }) {
+function StatusCell({ child: c, canManage, onFix }) {
   if (c.status !== 'active') return <Badge tone="neutral" size="sm">Closed</Badge>;
-  if (!canManage) return <span style={{ fontSize: 14, fontWeight: 600, color: 'var(--text-body)' }}><PaState child={c} /></span>;
+  if (!canManage) return <span style={{ fontSize: 14, fontWeight: 600, color: 'var(--text-body)', whiteSpace: 'nowrap' }}><PaState child={c} /></span>;
   const items = needsAttention(c);
   if (items.length === 0) {
     return (
@@ -131,14 +133,32 @@ function StatusCell({ child: c, canManage }) {
     );
   }
   const [first, ...rest] = items;
+  const word = shortStatus(first);
+  const fix = onFix(first);
   return (
-    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 14, color: ATTN_COLOR[first.tone], flexWrap: 'wrap' }} title={items.map((i) => i.label).join(', ')}>
-      <Icon name={ATTN_ICON[first.tone]} size={16} />
-      <span style={{ minWidth: 0 }}>{first.label}</span>
+    <span className="racco-rec-status" style={{ fontSize: 14, color: ATTN_COLOR[first.tone] }} title={items.map((i) => i.label).join(', ')}>
+      {fix ? (
+        <button type="button" className="racco-rec-fix racco-btn" aria-label={`${word}: ${FIX_SAYS[first.key]} for ${c.fullname}`}
+          onClick={(e) => { e.stopPropagation(); fix(); }}>
+          <Icon name={ATTN_ICON[first.tone]} size={16} />{word}
+          <Icon name="chevron-right" size={14} className="racco-rec-fix-go" />
+        </button>
+      ) : (
+        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}><Icon name={ATTN_ICON[first.tone]} size={16} />{word}</span>
+      )}
       {rest.length > 0 && <span style={{ color: 'var(--text-muted)', fontSize: 13 }} title={rest.map((i) => i.label).join(', ')}>+{rest.length} more</span>}
     </span>
   );
 }
+// The list's cell is narrow: the psychologist is named in their own column.
+const shortStatus = (item) => {
+  if (item.key !== 'psych') return item.label;
+  if (item.tone === 'neutral') return 'Awaiting answer';
+  return item.label.startsWith('No answer') ? 'No answer yet' : item.label;
+};
+const FIX_SAYS = { referral: 'add the case referral', psych: 'ask a psychologist', consent: 'see the consent record' };
+// A long name takes a second line rather than widening the column.
+const WRAP = { whiteSpace: 'normal', height: 'auto', lineHeight: 1.3, maxWidth: 190, paddingTop: 3, paddingBottom: 3 };
 function PsychologistCell({ child: c, canManage, onAssign }) {
   const pending = c.pending_assignment;
   const declined = !pending && !c.psychologist ? c.declined_assignment : null;
@@ -152,12 +172,12 @@ function PsychologistCell({ child: c, canManage, onAssign }) {
       {c.psychologist_name && <span>{c.psychologist_name}</span>}
       {pending && (
         <span title={`Asked ${pending.requested_by_name ? `by ${pending.requested_by_name} ` : ''}— the child joins their records once they accept`}>
-          <Badge tone="amber" size="sm" dot>Awaiting {pending.psychologist_name}</Badge>
+          <Badge tone="amber" size="sm" dot style={WRAP}>Awaiting {pending.psychologist_name}</Badge>
         </span>
       )}
       {declined && (
         <span title={`${declined.psychologist_name} declined: ${declined.reason}`}>
-          <Badge tone="danger" size="sm" dot>Declined by {declined.psychologist_name}</Badge>
+          <Badge tone="danger" size="sm" dot style={WRAP}>Declined by {declined.psychologist_name}</Badge>
         </span>
       )}
       {assign && (
@@ -196,6 +216,7 @@ export default function Children() {
   const [socialWorkers, setSocialWorkers] = useState([]);
   const [swFilter, setSwFilter] = useState('');
   const [blocks, setBlocks] = useState([]);
+  const [listFailed, setListFailed] = useState(false);
   // childId -> [scheduled appointments in the next 7 days], sorted by start.
   const [apptsByChild, setApptsByChild] = useState({});
   const [searchParams, setSearchParams] = useSearchParams();
@@ -213,6 +234,7 @@ export default function Children() {
   const [sel, setSel] = useState(null); // detail drawer record
   const [form, setForm] = useState(null); // add/edit drawer
   const [removing, setRemoving] = useState(null); // remove-duplicate dialog record (the ISA)
+  const [referralFor, setReferralFor] = useState(null); // the child whose status asked for a referral
   // The child awaiting a reopen confirmation. This was a native browser
   // confirm, and the same 180-character string was written out at both call
   // sites - the row button and the drawer - which is two copies of one
@@ -242,7 +264,8 @@ export default function Children() {
     const weekAhead = addDays(today, 6);
     return loadAll(toast, [
       // Include inactive (terminated) cases — the V2 roster shows them with chips.
-      () => (fresh ? refreshChildren() : revalidateChildren()),
+      () => (fresh ? refreshChildren() : revalidateChildren())
+        .then(() => setListFailed(false), (e) => { setListFailed(true); throw e; }),
       // Active psychologists + current caseload. Admin/staff only, at both
       // ends: the endpoint is IsAdminOrStaff, and the list is only rendered
       // behind canManage. Asking as a psychologist earned a guaranteed 403.
@@ -260,7 +283,7 @@ export default function Children() {
         .then((r) => {
           const map = {};
           (r.data || [])
-            .filter((a) => a.status === 'scheduled' && isUpcomingThisWeek(a.start, today))
+            .filter((a) => a.status === 'scheduled' && isUpcomingThisWeek(a.start))
             .sort((a, b) => a.start.localeCompare(b.start))
             .forEach((a) => { (map[a.child] ||= []).push(a); });
           setApptsByChild(map);
@@ -329,6 +352,10 @@ export default function Children() {
       ? String(b.updated_at || '').localeCompare(String(a.updated_at || '')) || b.id - a.id
       : a.fullname.localeCompare(b.fullname, undefined, { sensitivity: 'base' }));
 
+  // The child's page steps through the list as it stood when a record was opened.
+  const rememberList = () => saveChildList(visible.map((c) => c.id));
+  useEffect(() => { if (sel) rememberList(); }, [sel]); // eslint-disable-line react-hooks/exhaustive-deps
+
   const STATUS_FILTERS = [
     { key: 'active', label: 'Active' },
     { key: 'inactive', label: 'Archived' },
@@ -343,16 +370,22 @@ export default function Children() {
   // way to what actually varies. Only for those who can act on it (SW, ISA):
   // the facts are the social worker's care gaps. All and Archived keep it.
   const phone = layout.width < 640;
+  /* On a narrower pane the child's cell gives way (its small line ends in an
+     ellipsis) so the row's menu is never pushed out of sight. */
+  const tight = layout.paneWidth < 1000;
+  const psychCol = layout.recordsPsychCol && layout.paneWidth >= 880;
+  const archiveNote = layout.paneWidth >= 1100;
+  const archiveMore = layout.paneWidth >= 900;
   const columns = showArchiveColumns
     ? [
-      { key: 'child', label: 'Child' }, { key: 'type', label: 'Case type' },
+      { key: 'child', label: 'Child' }, ...(archiveMore ? [{ key: 'type', label: 'Case type' }] : []),
       { key: 'on', label: 'Terminated on' }, { key: 'reason', label: 'Reason' },
-      { key: 'by', label: 'Terminated by' }, { key: 'note', label: 'Note' },
+      ...(archiveMore ? [{ key: 'by', label: 'Terminated by' }] : []), ...(archiveNote ? [{ key: 'note', label: 'Note' }] : []),
       { key: 'act', label: <span className="racco-sr-only">Actions</span> },
     ]
     : [
       { key: 'child', label: 'Child' },
-      ...(layout.recordsPsychCol ? [{ key: 'psych', label: 'Psychologist' }] : []),
+      ...(psychCol ? [{ key: 'psych', label: 'Psychologist' }] : []),
       { key: 'next', label: 'Next session' },
       { key: 'status', label: 'Status' },
       { key: 'act', label: <span className="racco-sr-only">Actions</span>, right: true },
@@ -361,13 +394,13 @@ export default function Children() {
   // Whatever the fold dropped is appended under the child's name, so a narrow
   // window loses the column and never the fact.
   const subLine = (c) => {
-    if (showArchiveColumns) return [c.ref, c.age != null ? `${c.age} yrs` : null].filter(Boolean).join(' · ');
+    if (showArchiveColumns) return [c.ref, c.age != null ? `${c.age} yrs` : null, !archiveMore ? c.case_type : null, !archiveMore && c.termination?.terminated_by ? `closed by ${c.termination.terminated_by}` : null].filter(Boolean).join(' · ');
     return [
       c.ref,
       c.age != null ? `${c.age} yrs` : null,
       c.case_type,
-      !layout.recordsPsychCol ? (c.psychologist_name || (c.pending_assignment ? null : 'no psychologist')) : null,
-      !layout.recordsPsychCol && c.pending_assignment ? `awaiting ${c.pending_assignment.psychologist_name}` : null,
+      !psychCol ? (c.psychologist_name || (c.pending_assignment ? null : 'no psychologist')) : null,
+      !psychCol && c.pending_assignment ? `awaiting ${c.pending_assignment.psychologist_name}` : null,
       // The ISA sees every SW's records, so says whose each is; a SW's list
       // is all theirs, and saying so on every row would be noise.
       isAdmin ? (c.social_worker_name ? `SW ${c.social_worker_name}` : 'No social worker') : null,
@@ -405,7 +438,7 @@ export default function Children() {
   const nextChip = (c) => {
     if (c.status !== 'active') return null;
     const next = (apptsByChild[c.id] || [])[0];
-    if (!next) return <Chip tone="faint">No session this week</Chip>;
+    if (!next) return <Chip tone="faint">No session in the next 7 days</Chip>;
     const isToday = next.start.slice(0, 10) === agencyToday();
     return <Chip tone={isToday ? 'amber' : 'neutral'}>{isToday ? `Next: today ${fmtTime(next.start)}` : `Next: ${fmtDay(next.start)}`}</Chip>;
   };
@@ -417,10 +450,15 @@ export default function Children() {
     const items = needsAttention(c);
     if (items.length === 0) return <Chip tone="success"><Icon name="check-circle" size={14} />All set</Chip>;
     const first = items[0];
+    const fix = statusFix(c)(first);
+    const inner = <><Icon name={ATTN_ICON[first.tone]} size={14} />{first.label}{items.length > 1 ? ` +${items.length - 1} more` : ''}</>;
+    if (!fix) return <Chip tone={first.tone} title={items.map((i) => i.label).join(', ')}>{inner}</Chip>;
     return (
-      <Chip tone={first.tone} title={items.map((i) => i.label).join(', ')}>
-        <Icon name={ATTN_ICON[first.tone]} size={14} />{first.label}{items.length > 1 ? ` +${items.length - 1} more` : ''}
-      </Chip>
+      <button type="button" className="racco-rec-chip racco-btn" data-tone={first.tone} title={items.map((i) => i.label).join(', ')}
+        aria-label={`${first.label}${items.length > 1 ? ` +${items.length - 1} more` : ''}: ${FIX_SAYS[first.key]} for ${c.fullname}`}
+        onClick={(e) => { e.stopPropagation(); fix(); }}>
+        {inner}<Icon name="chevron-right" size={14} />
+      </button>
     );
   };
 
@@ -446,7 +484,7 @@ export default function Children() {
           {showArchiveColumns ? (
             <>
               {termReasons(c.termination).map((x) => <Chip key={x}>{x}</Chip>)}
-              {c.termination?.date && <Chip tone="faint">Terminated {c.termination.date}{c.termination.terminated_by ? ` by ${c.termination.terminated_by}` : ''}</Chip>}
+              {c.termination?.date && <Chip tone="faint">Terminated {fmtDate(c.termination.date)}{c.termination.terminated_by ? ` by ${c.termination.terminated_by}` : ''}</Chip>}
             </>
           ) : (
             <>
@@ -463,11 +501,11 @@ export default function Children() {
         </div>
         {showArchiveColumns && c.termination?.note && <p className="racco-rec-card-note">{c.termination.note}</p>}
         {showArchiveColumns && c.termination?.referral_where && (
-          <p className="racco-rec-card-note">Next: {c.termination.referral_where} · {c.termination.referral_who}{c.termination.referral_when ? ` · ${c.termination.referral_when}` : ''}</p>
+          <p className="racco-rec-card-note">Next: {c.termination.referral_where} · {c.termination.referral_who}{c.termination.referral_when ? ` · ${fmtDate(c.termination.referral_when)}` : ''}</p>
         )}
         {showArchiveColumns && (
           <div className="racco-rec-card-actions">
-            <button type="button" className="racco-rec-tap" title="View full record" aria-label={`View ${c.fullname}'s record`} onClick={(e) => { e.stopPropagation(); navigate(`/report/child/${c.id}`); }} style={iconBtn('var(--blue-600)', 44)}><Icon name="eye" size={17} /></button>
+            <button type="button" className="racco-rec-tap" title="View full record" aria-label={`View ${c.fullname}'s record`} onClick={(e) => { e.stopPropagation(); rememberList(); navigate(`/report/child/${c.id}`); }} style={iconBtn('var(--blue-600)', 44)}><Icon name="eye" size={17} /></button>
             {canManage && (
               <button type="button" className="racco-rec-tap" title="Reopen case" aria-label={`Reopen ${c.fullname}'s case`} onClick={(e) => { e.stopPropagation(); setReopening(c); }} style={iconBtn('var(--success-600)', 44)}><Icon name="rotate-ccw" size={17} /></button>
             )}
@@ -480,6 +518,15 @@ export default function Children() {
   /* An empty list says WHY it is empty. "No records found" gave the same
    * advice for a typo, an empty archive and a filter that excludes everyone. */
   const emptyList = () => {
+    // Before the first answer an empty list is not "no records".
+    if (!loaded && listFailed) {
+      return (
+        <EmptyState icon={<Icon name="alert-triangle" size={24} />} title="The records could not be loaded"
+          description="Check your connection, then try again."
+          action={<Button variant="secondary" size="sm" onClick={load}>Try again</Button>} />
+      );
+    }
+    if (!loaded) return <div role="status" style={{ padding: '28px 16px', fontSize: 14, color: 'var(--text-muted)' }}>Loading records…</div>;
     const filtered = Boolean((isAdmin && swFilter) || (showArchiveColumns && reasonFilter));
     const clearFilters = () => { setSwFilter(''); setReasonFilter(''); };
     if (wanted) {
@@ -569,9 +616,18 @@ export default function Children() {
   };
   // What the form holds for a record is worked out in one place, which the
   // form's own "Load latest" uses too (ChildForm.jsx formFromRecord).
-  const openEdit = (c) => {
+  const openEdit = (c, step) => {
     setError(''); setFieldErrors(null); setRefusedWith(null);
-    setForm(formFromRecord(c));
+    setForm({ ...formFromRecord(c), _step: step });
+  };
+
+  /* What a status in the list opens, for whoever may fix it; null where there
+   * is nothing to press (a request still waiting for its answer). */
+  const statusFix = (c) => (item) => {
+    if (!canManage) return null;
+    if (item.key === 'referral') return () => setReferralFor(c);
+    if (item.key === 'psych') return item.tone === 'neutral' ? null : () => openEdit(c, 4);
+    return () => { rememberList(); navigate(`/report/child/${c.id}?tab=consent`); };
   };
 
   /* The end dialog of every NEW record (owner, 20 Dec 2026): what was saved,
@@ -750,7 +806,7 @@ export default function Children() {
            ['Withdraws the request to', withdrawing ? wasAsked : null],
            ['Stays with', withdrawing ? holderName : null], ['Psychologist', clearing ? 'Unassigned' : null]]
         : [['Category', form.case_category], ['Case type', form.case_type],
-           ['Date of birth or given date of birth', form.birth_date], ['Psychologist', asking ? `${assignee} (asked to accept)` : 'Unassigned'],
+           ['Date of birth or given date of birth', fmtDate(form.birth_date)], ['Psychologist', asking ? `${assignee} (asked to accept)` : 'Unassigned'],
            ['Preferred first session', preferred],
            ['Case referral', form.referralFile?.name || (typedAny(typedFromForm(form))
              ? `Referred by ${form.refer_name.trim()}${form.refer_role ? ` (${referrerRoleLabel(form.refer_role)})` : ''}` : null)]],
@@ -769,6 +825,7 @@ export default function Children() {
       'custodian_contact_display', 'custodian_sms_consent_at', 'custodian_sms_consent_by_name',
       'custodian_texts', 'custodian_consent_text']) delete payload[k];
     delete payload.updated_at; delete payload._conflict; delete payload._draft; delete payload._record;
+    delete payload._step;
     // The form keeps the answers a case type does not ask for, hidden, so a
     // changed mind brings them back. What the final case does not ask is sent
     // blank where the case changed, and as the record held it where it did
@@ -1107,9 +1164,9 @@ export default function Children() {
     <div style={{ ...PAGE, position: 'relative' }}>
       <PageHeader
         title="Records"
-        subtitle={`${counts.all} children · ${counts.active || 0} active · ${counts.inactive || 0} archived`}
+        subtitle={!loaded ? (listFailed ? 'Not loaded' : 'Loading…') : `${counts.all} children · ${counts.active || 0} active · ${counts.inactive || 0} archived`}
       >
-        <Button variant="secondary" onClick={exportCsv} iconLeft={<Icon name="download" size={17} />}>Export CSV</Button>
+        <Button variant="secondary" disabled={!loaded} onClick={exportCsv} iconLeft={<Icon name="download" size={17} />}>Export CSV</Button>
         {canManage && (
           <Button variant="primary" onClick={openCreate} iconLeft={<Icon name="user-plus" size={18} />}>Add record</Button>
         )}
@@ -1145,7 +1202,7 @@ export default function Children() {
           <FilterPills
             label="Filter children by status"
             value={status} onChange={pickStatus}
-            options={STATUS_FILTERS.map((f) => ({ ...f, dot: dotColor[f.key], count: counts[f.key] || 0 }))}
+            options={STATUS_FILTERS.map((f) => ({ ...f, dot: dotColor[f.key], count: loaded ? counts[f.key] || 0 : undefined }))}
           />
           <span style={{ flex: 1 }} />
           {isAdmin && (
@@ -1204,10 +1261,10 @@ export default function Children() {
                      (Assign, Reopen, the menu). */
                   <tr
                     key={c.id} className="racco-rec-row" onClick={() => setSel(c)}
-                    style={{ ...TR, cursor: 'pointer', transition: 'background var(--dur-fast) var(--ease-out)', opacity: c.status === 'inactive' ? 0.72 : 1 }}
+                    style={{ ...TR, cursor: 'pointer', transition: 'background var(--dur-fast) var(--ease-out)' }}
                     onMouseEnter={(e) => (e.currentTarget.style.background = 'var(--blue-50)')} onMouseLeave={(e) => (e.currentTarget.style.background = 'transparent')}
                   >
-                    <td style={{ padding: '14px 14px', maxWidth: 380 }}>
+                    <td style={{ padding: '14px 14px', ...(tight ? { width: '100%', maxWidth: 0, minWidth: 190 } : { maxWidth: 380 }) }}>
                       <div style={{ display: 'flex', alignItems: 'center', gap: 12, minWidth: 0 }}>
                         <Avatar name={c.fullname} tone={c.status === 'inactive' ? 'neutral' : 'brand'} size={36} />
                         <div style={{ minWidth: 0 }}>
@@ -1221,19 +1278,19 @@ export default function Children() {
                     </td>
                     {showArchiveColumns ? (
                       <>
-                        <td style={{ ...TD14, whiteSpace: 'nowrap' }}>{c.case_type || '—'}</td>
-                        <td style={{ ...TD14, whiteSpace: 'nowrap' }} className="racco-mono">{c.termination?.date || '—'}</td>
+                        {archiveMore && <td style={{ ...TD14, whiteSpace: 'nowrap' }}>{c.case_type || '—'}</td>}
+                        <td style={{ ...TD14, whiteSpace: 'nowrap' }}>{fmtDate(c.termination?.date) || '—'}</td>
                         <td style={TD14}>{termReasons(c.termination).length
                           ? <span style={{ display: 'inline-flex', gap: 4, flexWrap: 'wrap' }}>{termReasons(c.termination).map((x) => <Badge key={x} tone="neutral" size="sm" dot>{x}</Badge>)}</span> : '—'}</td>
-                        <td style={{ ...TD14, whiteSpace: 'nowrap' }}>{c.termination?.terminated_by || '—'}</td>
-                        <td style={{ ...TD14, maxWidth: 260 }}>
+                        {archiveMore && <td style={{ ...TD14, whiteSpace: 'nowrap' }}>{c.termination?.terminated_by || '—'}</td>}
+                        {archiveNote && <td style={{ ...TD14, maxWidth: 260 }}>
                           <span style={{ display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: 'var(--text-muted)' }} title={c.termination?.note || ''}>
                             {c.termination?.note || '—'}
                           </span>
-                        </td>
+                        </td>}
                         <td style={{ padding: '14px 14px' }}>
                           <div style={{ display: 'flex', gap: 6 }}>
-                            <button title="View full record" aria-label={`View ${c.fullname}'s record`} onClick={(e) => { e.stopPropagation(); navigate(`/report/child/${c.id}`); }} {...hoverLift({ lift: -1, shadow: 'var(--shadow-md)' })} style={iconBtn('var(--blue-600)')}><Icon name="eye" size={15} /></button>
+                            <button title="View full record" aria-label={`View ${c.fullname}'s record`} onClick={(e) => { e.stopPropagation(); rememberList(); navigate(`/report/child/${c.id}`); }} {...hoverLift({ lift: -1, shadow: 'var(--shadow-md)' })} style={iconBtn('var(--blue-600)')}><Icon name="eye" size={15} /></button>
                             {canManage && (
                               <button title="Reopen case" aria-label={`Reopen ${c.fullname}'s case`}
                                 onClick={(e) => { e.stopPropagation(); setReopening(c); }}
@@ -1244,13 +1301,13 @@ export default function Children() {
                       </>
                     ) : (
                       <>
-                        {layout.recordsPsychCol && (
-                          <td style={{ ...TD14, fontWeight: 600 }}>
-                            <PsychologistCell child={c} canManage={canManage} onAssign={() => openEdit(c)} />
+                        {psychCol && (
+                          <td style={{ ...TD14, fontWeight: 600, whiteSpace: 'nowrap' }}>
+                            <PsychologistCell child={c} canManage={canManage} onAssign={() => openEdit(c, 4)} />
                           </td>
                         )}
                         <td style={{ ...TD14, whiteSpace: 'nowrap' }}><NextCell child={c} appts={apptsByChild[c.id]} /></td>
-                        <td style={TD14}><StatusCell child={c} canManage={canManage} /></td>
+                        <td style={TD14}><StatusCell child={c} canManage={canManage} onFix={statusFix(c)} /></td>
                         <td style={{ padding: '4px 10px 4px 4px', textAlign: 'right', whiteSpace: 'nowrap', width: 1 }}>
                           {/* The chevron says the row opens; the menu holds the
                               quick actions. This used to be a "..." that did
@@ -1274,7 +1331,7 @@ export default function Children() {
 
         <div style={{ padding: '9px 12px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, background: 'var(--ink-25)', borderTop: '1px solid var(--divider)' }}>
           <span style={{ fontWeight: 600, fontSize: 13, color: 'var(--text-muted)' }}>
-            Showing <strong style={{ color: 'var(--text-strong)' }}>{visible.length}</strong> of {rows.length} children
+            {loaded && <>Showing <strong style={{ color: 'var(--text-strong)' }}>{visible.length}</strong> of {rows.length} children</>}
           </span>
         </div>
       </div>
@@ -1284,6 +1341,7 @@ export default function Children() {
       {sel && <ChildDrawer child={sel} upcoming={apptsByChild[sel.id] || []} canEdit={canEditRecord(sel)} canTerminate={canTerminate(sel)} canReopen={canManage} canRemoveDuplicate={isAdmin} others={others} onEdit={() => { openEdit(sel); setSel(null); }} onTerminate={() => terminator.start(sel)} onReopen={() => setReopening(sel)} onRemoveDuplicate={() => setRemoving(sel)} onClose={() => setSel(null)} />}
       {form && <ChildForm form={form} setForm={setForm} draftKey={draftKey} psychologists={psychologists} socialWorkers={isAdmin ? socialWorkers.filter((w) => w.mayHold) : null} blocks={blocks} error={error} isPsych={isPsych} canReopen={canManage} others={others} fieldErrors={fieldErrors} refusedWith={refusedWith} saving={saving} onSubmit={save} onWithdraw={withdrawRequest} onClose={() => setForm(null)} onReopen={onDupReopen} onOpenExisting={onDupOpenExisting} />}
       {terminator.modal}
+      {referralFor && <UploadDrawer kind="case_referral" child={referralFor} onClose={() => setReferralFor(null)} onUploaded={load} />}
       {removing && <RemoveDuplicateDialog child={removing} onClose={() => setRemoving(null)} onRemoved={(result, kept) => duplicateRemoved(removing, result, kept)} />}
       {reopening && (
         <ConfirmDialog

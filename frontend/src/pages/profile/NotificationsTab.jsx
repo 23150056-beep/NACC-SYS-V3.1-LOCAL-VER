@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useToast } from '../../context/ToastContext';
 import { useConfirm } from '../../context/ConfirmContext';
 import { useAuth } from '../../context/AuthContext';
@@ -7,6 +7,7 @@ import { getMyPhone, requestPhoneCode, confirmPhoneCode, removeMyPhone } from '.
 import { getMyEmailNotifications, saveMyEmailNotifications } from '../../api/email';
 import HowYouSignIn from '../../components/auth/HowYouSignIn';
 import { SettingsRow } from './shared';
+import './notifications.css';
 
 /* How you sign in, how NACC SYS reaches you: the mobile number for texts, and
  * which emails you get. Every role is offered whatever the server lists for it. */
@@ -87,7 +88,7 @@ export default function NotificationsTab() {
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 26 }}>
       <SettingsRow title="How you sign in"
-                   description={user?.role_name === 'Administrator' ? 'Your password.' : 'Your emailed code and your password.'}>
+                   description={user?.role_name === 'Administrator' ? 'Your password.' : 'An emailed code, and a password if you make one.'}>
         <HowYouSignIn />
       </SettingsRow>
       <SettingsRow title="Mobile number"
@@ -197,35 +198,54 @@ function EmailRow() {
  *
  * The list, the wording and the on/off state all come from the server
  * (GET /auth/me/email-notifications/): the kinds depend on the role, and a key
- * is stored against the account, so nothing here names one. Nothing is saved
- * until Save, and Save sends only the switches that moved - a kind added later
- * therefore starts on for everyone without this page having to know it.
+ * is stored against the account. Each switch saves as it is flipped, sending
+ * only its own key, one request at a time so two quick flips cannot overtake
+ * each other. A save that fails puts the switch back and says so.
  *
- * It renders nothing when there is nothing to switch: an administrator's list
- * is empty, and so is the answer of a server that has no such endpoint yet (an
- * older release is still serving during a deploy), where a card that could
- * only fail would be worse than no card.
+ * It renders nothing when there is nothing to switch: an empty list, or a
+ * server that has no such endpoint yet (an older release still serving during
+ * a deploy), where a card that could only fail would be worse than no card.
  */
 const NO_EMAIL_KINDS = { address: '', sending: true, kinds: [] };
 // Switch draws its track 44px wide and puts 10px between it and the label, so
 // a description indented by both lines up under the label's first letter.
 const SWITCH_INDENT = 44 + 10;
 
+// Headings for the switches. A key the page does not know yet goes under Other,
+// so a new kind still shows.
+const GROUPS = [
+  ['Case requests', ['case_request', 'request_withdrawn']],
+  ['Psychologist answers', ['case_accepted', 'case_declined']],
+  ['My records', ['records_transferred', 'case_taken_over', 'case_closed', 'case_reopened', 'report_filed']],
+  ['Sessions', ['my_calendar', 'session_unmarked', 'session_no_show', 'child_sessions',
+    'child_session_unmarked', 'child_no_show', 'sessions_tomorrow']],
+  ['New accounts', ['psychologist_to_verify', 'new_account']],
+  ['Records', ['declined_unheld', 'weekly_unheld', 'isa_transfer']],
+];
+
+const grouped = (kinds) => {
+  const known = new Set(GROUPS.flatMap(([, keys]) => keys));
+  return [...GROUPS.map(([title, keys]) => [title, kinds.filter((k) => keys.includes(k.key))]),
+    ['Other', kinds.filter((k) => !known.has(k.key))]].filter(([, list]) => list.length);
+};
+
 function EmailNotificationsCard({ onEmpty }) {
   const toast = useToast();
-  const confirm = useConfirm();
   const [mail, setMail] = useState(null);           // null until the server answers
   const [loadFailed, setLoadFailed] = useState(false);
-  // key -> on/off, only for the switches that differ from what is saved. Back
-  // to the saved value drops the key, so "changed" never means "touched".
-  const [edits, setEdits] = useState({});
   const [error, setError] = useState('');
-  const [busy, setBusy] = useState(false);
+  const queue = useRef(Promise.resolve());
+  const saved = useRef({});        // key -> on/off as the server holds it
+  const waiting = useRef({});      // key -> writes not answered yet
+  const lastToast = useRef(null);
 
   const load = useCallback(() => {
     setLoadFailed(false);
     getMyEmailNotifications()
-      .then(setMail)
+      .then((data) => {
+        saved.current = Object.fromEntries((data.kinds || []).map((k) => [k.key, k.enabled]));
+        setMail(data);
+      })
       .catch((err) => {
         if (err.response?.status === 404) setMail(NO_EMAIL_KINDS);
         else setLoadFailed(true);
@@ -233,42 +253,57 @@ function EmailNotificationsCard({ onEmpty }) {
   }, []);
 
   useEffect(() => { load(); }, [load]);
+  // An Undo pressed after leaving would change the choice behind the next page's
+  // switches, so it goes when the card does.
+  const here = useRef(true);
+  useEffect(() => {
+    here.current = true;
+    return () => { here.current = false; if (lastToast.current) toast.dismiss(lastToast.current); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const kinds = mail?.kinds;
   const nothingToSwitch = !!mail && !kinds?.length;
   useEffect(() => { if (nothingToSwitch) onEmpty?.(); }, [nothingToSwitch, onEmpty]);
   if (nothingToSwitch) return null;
 
-  const dirty = Object.keys(edits).length > 0;
-  const shown = (kind) => (kind.key in edits ? edits[kind.key] : kind.enabled);
+  const show = (key, on) => setMail((m) => ({
+    ...m, kinds: m.kinds.map((k) => (k.key === key ? { ...k, enabled: on } : k)),
+  }));
 
-  const flip = (kind, on) => {
+  const flip = (kind, on, { undo = false } = {}) => {
+    const { key, label } = kind;
     setError('');
-    setEdits((e) => {
-      const next = { ...e };
-      if (on === kind.enabled) delete next[kind.key]; else next[kind.key] = on;
-      return next;
+    show(key, on);
+    waiting.current[key] = (waiting.current[key] || 0) + 1;
+    queue.current = queue.current.then(async () => {
+      try {
+        await saveMyEmailNotifications({ [key]: on });
+        saved.current[key] = on;
+        // Only the latest change keeps its Undo.
+        if (lastToast.current) toast.dismiss(lastToast.current);
+        lastToast.current = toast.success(
+          <span>
+            {label}: emails {on ? 'on' : 'off'}.{' '}
+            {!undo && here.current && (
+              <button type="button" className="racco-toast-undo" onClick={() => flip(kind, !on, { undo: true })}>
+                Undo
+              </button>
+            )}
+          </span>,
+        );
+      } catch (err) {
+        const body = err.response?.data;
+        const why = body?.enabled || body?.detail || 'Please try again.';
+        const message = `"${label}" was not saved. ${why}`;
+        setError(message);
+        toast.error(message);
+      } finally {
+        waiting.current[key] -= 1;
+        // A later flip of the same switch decides; otherwise show what is stored.
+        if (!waiting.current[key]) show(key, saved.current[key]);
+      }
     });
-  };
-
-  const save = async () => {
-    if (!(await confirm({
-      description: `This changes which emails are sent to ${mail.address || 'you'}.`,
-      details: kinds.filter((k) => k.key in edits).map((k) => [k.label, edits[k.key] ? 'On' : 'Off']),
-      confirmLabel: 'Yes, save my choices',
-    }))) return;
-    setBusy(true); setError('');
-    try {
-      // The answer is the whole list as the server now holds it, so the card
-      // shows what was stored rather than what was sent.
-      setMail(await saveMyEmailNotifications(edits));
-      setEdits({});
-      toast.success('Email choices saved.');
-    } catch (err) {
-      // The edits stay, so a refusal costs the person nothing to retry.
-      const body = err.response?.data;
-      setError(body?.enabled || body?.detail || 'Could not save. Please try again.');
-    } finally { setBusy(false); }
   };
 
   return (
@@ -291,6 +326,7 @@ function EmailNotificationsCard({ onEmpty }) {
               <span className="racco-mono" style={{ fontWeight: 700, color: 'var(--text-strong)' }}>
                 {mail.address}
               </span>
+              . Each change is saved as you make it.
             </div>
           )}
           {!mail.sending && (
@@ -299,40 +335,34 @@ function EmailNotificationsCard({ onEmpty }) {
               sent yet. Your choices are kept for when it is.
             </Note>
           )}
-          {/* Each description is tied to its switch with aria-describedby, so
-              tabbing through the switches reads it out: the one on the calendar
-              switch says that turning it off also stops updates. */}
-          <ul style={{ listStyle: 'none', margin: 0, padding: 0 }}>
-            {kinds.map((kind, i) => (
-              <li key={kind.key}
-                  style={{ padding: '11px 0', borderTop: i ? '1px solid var(--divider-row)' : 'none' }}>
-                <Switch checked={shown(kind)} disabled={busy} label={kind.label}
-                        describedBy={`email-note-${kind.key}`}
-                        onChange={(on) => flip(kind, on)} />
-                <div id={`email-note-${kind.key}`}
-                     style={{ fontSize: 12, lineHeight: 1.55, color: 'var(--text-faint)',
-                              marginTop: 3, paddingLeft: SWITCH_INDENT }}>
-                  {kind.description}
-                </div>
-              </li>
-            ))}
-          </ul>
           {error && (
             <div role="alert" style={{ fontSize: 12.5, fontWeight: 600, color: 'var(--red-700)' }}>
               {error}
             </div>
           )}
-          <div style={{ display: 'flex', alignItems: 'center', gap: 9, flexWrap: 'wrap' }}>
-            <Button type="button" variant="primary" size="sm" disabled={!dirty || busy} onClick={save}
-                    iconLeft={<Icon name="save" size={15} />}>
-              {busy ? 'Saving…' : dirty ? 'Save' : 'Saved'}
-            </Button>
-            {dirty && (
-              <Button type="button" variant="ghost" size="sm" disabled={busy}
-                      onClick={() => { setEdits({}); setError(''); }}>
-                Discard
-              </Button>
-            )}
+          <div className="racco-mail-groups">
+            {grouped(kinds).map(([title, list]) => (
+              <section key={title} aria-label={title}>
+                <h3 className="racco-mail-title">{title}</h3>
+                {/* Each description is tied to its switch with aria-describedby,
+                    so tabbing through the switches reads it out: the one on the
+                    calendar switch says that turning it off also stops updates. */}
+                <ul style={{ listStyle: 'none', margin: 0, padding: 0 }}>
+                  {list.map((kind) => (
+                    <li key={kind.key} className="racco-mail-item">
+                      <Switch checked={kind.enabled} label={kind.label}
+                              describedBy={`email-note-${kind.key}`}
+                              onChange={(on) => flip(kind, on)} />
+                      <div id={`email-note-${kind.key}`}
+                           style={{ fontSize: 12, lineHeight: 1.55, color: 'var(--text-faint)',
+                                    marginTop: 3, paddingLeft: SWITCH_INDENT }}>
+                        {kind.description}
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            ))}
           </div>
         </div>
       )}

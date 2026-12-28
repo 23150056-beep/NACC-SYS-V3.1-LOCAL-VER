@@ -1,0 +1,21 @@
+/* Settings: the sections down the side, one on screen at a time. */
+.racco-set { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.racco-set-wide { flex-direction: row; align-items: flex-start; }
+.racco-set-nav {
+  display: flex; flex-direction: column; gap: 2px; flex: none; width: 214px; padding: 8px;
+  position: sticky; top: 0;
+  background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-card);
+}
+.racco-set-item {
+  display: flex; align-items: center; gap: 10px; min-height: 42px; padding: 8px 12px;
+  border: 1px solid transparent; border-radius: var(--radius-md); background: transparent; cursor: pointer;
+  text-align: left; font-family: var(--font-sans); font-size: 13.5px; font-weight: 600; color: var(--text-body);
+}
+.racco-set-item:hover { background: var(--ink-50); }
+.racco-set-item[aria-current='true'] {
+  background: var(--blue-50); border-color: var(--blue-200); color: var(--blue-700); font-weight: 800;
+}
+.racco-set-pick {
+  padding: 8px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-card);
+}
+.racco-set-body { flex: 1; min-width: 0; max-width: 760px; }

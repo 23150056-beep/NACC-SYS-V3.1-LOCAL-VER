@@ -10,8 +10,8 @@ import {
   Alert, Avatar, Badge, Button, Drawer, FormField, Icon, Select, roleLabel,
 } from '../../ui';
 import { ADMISSION, CASE_TYPE_FIELDS, PLACEMENT, SPECIAL_NEEDS, dateFieldFor } from '../../config/caseData';
-import { PURPOSE_LABEL, fmtDay, fmtTime } from './shared';
-import { agencyToday, clock, clockRange, dayAndTime, shortDate } from '../../utils/time';
+import { PURPOSE_LABEL, fmtDate, fmtDay, fmtTime } from './shared';
+import { agencyToday, clock, clockRange, dayAndTime } from '../../utils/time';
 import { firstError } from '../../utils/errors';
 import { SESSION_MINUTES, termReasons } from '../../utils/child';
 import { paRecordWord } from '../../utils/preAssessment';
@@ -140,7 +140,7 @@ export default function ChildDrawer({ child, upcoming = [], canEdit, canTerminat
         start: `${pendingSlot.date}T${pendingSlot.start}:00`,
         duration_minutes: SESSION_MINUTES, purpose, notes: '',
       });
-      toast.success(`Booked — ${pendingSlot.weekday} ${pendingSlot.date} at ${clock(pendingSlot.start)}`);
+      toast.success(`Booked — ${fmtDay(pendingSlot.date)} at ${clock(pendingSlot.start)}`);
       setPendingSlot(null);
       loadSlots();
     } catch (err) {
@@ -159,7 +159,7 @@ export default function ChildDrawer({ child, upcoming = [], canEdit, canTerminat
     [ADMISSION, 'Date of Admission to the Agency'],
     [PLACEMENT, 'Date of Placement to Custodian'],
   ].filter(([f]) => f === dated || child[f] || (!dated && f === ADMISSION))
-    .map(([f, label]) => [label, child[f] || '—']);
+    .map(([f, label]) => [label, fmtDate(child[f]) || '—']);
   const showReopen = canReopen && child.status === 'inactive';
   // Left the form on 21 Dec 2026; a record keeps what it holds.
   const oldForm = [['Medical notes', child.medical_notes], ['Recommendation', child.recommendation]].filter(([, v]) => v);
@@ -173,11 +173,11 @@ export default function ChildDrawer({ child, upcoming = [], canEdit, canTerminat
       ['Middle Name', child.middle_name || '—'],
       ...(child.alias ? [['Alias', child.alias]] : []),
       ['Sex', child.gender || '—'],
-      ...(child.date_found ? [['Date Found', child.date_found]] : []),
+      ...(child.date_found ? [['Date Found', fmtDate(child.date_found)]] : []),
       ['Place of Birth or Place Found', child.place_of_birth_or_found || '—'],
       ['Birth Status', child.birth_status || '—'],
       ['Legal Status', child.legal_status || '—'],
-      ...(child.legal_status && child.legal_status_date ? [['Date Issued', child.legal_status_date]] : []),
+      ...(child.legal_status && child.legal_status_date ? [['Date Issued', fmtDate(child.legal_status_date)]] : []),
       ...(asked('type_of_adoption') || child.type_of_adoption ? [['Type of Adoption', child.type_of_adoption || '—']] : []),
     ]],
     ['Care', [
@@ -291,11 +291,11 @@ export default function ChildDrawer({ child, upcoming = [], canEdit, canTerminat
                   <dl style={{ margin: '6px 0 0', fontSize: 13.5, color: 'var(--text-body)', display: 'grid', gridTemplateColumns: 'auto 1fr', gap: '2px 10px' }}>
                     <dt style={{ color: 'var(--text-muted)' }}>Where</dt><dd style={{ margin: 0 }}>{t.referral_where || '—'}</dd>
                     <dt style={{ color: 'var(--text-muted)' }}>Who</dt><dd style={{ margin: 0 }}>{t.referral_who || '—'}</dd>
-                    <dt style={{ color: 'var(--text-muted)' }}>When</dt><dd style={{ margin: 0 }}>{t.referral_when ? shortDate(t.referral_when) : '—'}</dd>
+                    <dt style={{ color: 'var(--text-muted)' }}>When</dt><dd style={{ margin: 0 }}>{fmtDate(t.referral_when) || '—'}</dd>
                   </dl>
                 )}
                 <p style={{ fontSize: 14, color: 'var(--text-body)', margin: '4px 0 0', lineHeight: 1.5 }}>{t.note}</p>
-                <div style={{ fontSize: 13, color: 'var(--text-muted)', marginTop: 6 }}>{t.date ? shortDate(t.date) : ''}{t.terminated_by ? ` · by ${t.terminated_by}` : ''}</div>
+                <div style={{ fontSize: 13, color: 'var(--text-muted)', marginTop: 6 }}>{fmtDate(t.date)}{t.terminated_by ? ` · by ${t.terminated_by}` : ''}</div>
               </div>
             ))}
           </div>
@@ -476,14 +476,14 @@ export default function ChildDrawer({ child, upcoming = [], canEdit, canTerminat
                 <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
                   {slots.slots.map((s, i) => (
                     <button key={i} type="button" className="racco-cd-slot" onClick={() => { setPendingSlot(s); setPurpose(defaultPurpose); }}>
-                      {s.weekday.slice(0, 3)} {s.date.slice(5)} · {clockRange(s.start, s.end)}
+                      {fmtDay(s.date)} · {clockRange(s.start, s.end)}
                     </button>
                   ))}
                 </div>
                 {pendingSlot && (
                   <div style={{ marginTop: 10, padding: '11px 13px', borderRadius: 'var(--radius-md)', background: 'var(--blue-50)', border: '1px solid var(--blue-200)', display: 'flex', flexDirection: 'column', gap: 9 }}>
                     <span style={{ fontSize: 14, color: 'var(--text-strong)', fontWeight: 600 }}>
-                      Book {child.fullname} with {slots.psychologist} — {pendingSlot.weekday} {pendingSlot.date} at {clock(pendingSlot.start)}?
+                      Book {child.fullname} with {slots.psychologist} — {fmtDay(pendingSlot.date)} at {clock(pendingSlot.start)}?
                     </span>
                     <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
                       <Select value={purpose} onChange={(e) => setPurpose(e.target.value)} style={{ maxWidth: 180 }}>

@@ -6,6 +6,7 @@ import { SEES_EVERY_RECORD } from '../config/roles';
 import UserAvatar from '../components/UserAvatar';
 import OverviewTab from './profile/OverviewTab';
 import ProfileTab from './profile/ProfileTab';
+import { SIGN_IN_LABEL, signInOf } from './users/accountTiles';
 import NotificationsTab from './profile/NotificationsTab';
 import PhotoEditor from './profile/PhotoEditor';
 
@@ -141,10 +142,12 @@ export default function MyProfile() {
             </div>
             <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', paddingTop: 3 }}>
               {role && <RoleBadge role={role} solid />}
-              <Badge tone={user?.google_linked ? 'brand' : 'neutral'} size="sm">
-                <Icon name={user?.google_linked ? 'badge-check' : 'key-round'} size={12} />
-                {user?.google_linked ? 'Google' : 'Password'}
-              </Badge>
+              {user && (
+                <Badge tone="neutral" size="sm">
+                  <Icon name={signInOf(user) === 'code' ? 'mail' : 'key-round'} size={12} />
+                  Signs in: {SIGN_IN_LABEL[signInOf(user)].toLowerCase()}
+                </Badge>
+              )}
             </div>
           </div>
         </div>

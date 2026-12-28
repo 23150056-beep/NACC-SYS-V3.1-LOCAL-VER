@@ -1,0 +1,264 @@
+/* The Dashboard's own parts: the greeting, the day line, the sessions to mark,
+   the reminders and the clinical team. */
+.dash-head {
+  padding: 16px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px 16px;
+}
+.dash-head h1 {
+  font-weight: 800;
+  font-size: 24px;
+  line-height: 1.2;
+  letter-spacing: -0.02em;
+  color: var(--text-strong);
+}
+.dash-head-sub {
+  margin-top: 3px;
+  font-weight: 600;
+  font-size: 12.5px;
+  color: var(--text-muted);
+}
+.dash-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.dash-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 40px;
+  padding: 0 11px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-control);
+  background: var(--surface);
+  color: var(--text-body);
+  font-weight: 700;
+  font-size: 13.5px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.dash-action.is-primary {
+  border-color: var(--blue-600);
+  background: var(--blue-600);
+  color: #fff;
+  box-shadow: var(--shadow-brand);
+}
+
+/* The day line */
+.dash-timeline { padding: 12px 14px 2px; }
+.dash-timeline-track {
+  position: relative;
+  border-bottom: 2px solid var(--border-strong);
+}
+.dash-block {
+  position: absolute;
+  height: 20px;
+  min-width: 6px;
+  padding: 0 1px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 800;
+  font-size: 10px;
+}
+.dash-block.is-done { background: var(--success-50); border-color: var(--success-100); color: var(--success-700); }
+.dash-block.is-unmarked,
+.dash-block.is-missed { background: var(--warning-50); border: 1px dashed var(--warning-600); color: var(--warning-700); }
+.dash-block.is-now,
+.dash-block.is-next { background: var(--blue-600); color: #fff; }
+.dash-block.is-later { background: var(--blue-100); border-color: var(--blue-200); color: var(--blue-800); }
+.dash-now {
+  position: absolute;
+  top: -5px;
+  bottom: -5px;
+  width: 2px;
+  margin-left: -1px;
+  background: var(--red-500);
+}
+.dash-now::before {
+  content: '';
+  position: absolute;
+  top: -3px;
+  left: -2px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--red-500);
+}
+.dash-timeline-axis { position: relative; height: 18px; margin-top: 3px; }
+.dash-timeline-axis span {
+  position: absolute;
+  transform: translateX(-50%);
+  white-space: nowrap;
+  font-weight: 700;
+  font-size: 10px;
+  color: var(--text-muted);
+}
+.dash-timeline-axis span.is-first { transform: none; }
+.dash-timeline-axis span.is-last { transform: translateX(-100%); }
+
+/* Rows: a session to mark, or one child's reminders */
+.dash-list { container-type: inline-size; }
+.dash-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: 12px;
+  row-gap: 8px;
+  padding: 11px 14px;
+}
+.dash-row + .dash-row { border-top: 1px solid var(--divider-row); }
+.dash-avatar {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: var(--blue-100);
+  color: var(--blue-700);
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: 11.5px;
+  align-self: start;
+}
+.dash-main { min-width: 0; }
+.dash-name {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 8px;
+  padding: 0;
+  border: 0;
+  background: none;
+  text-align: left;
+  font-weight: 800;
+  font-size: 13.5px;
+  color: var(--text-strong);
+  cursor: pointer;
+}
+.dash-name:hover { text-decoration: underline; }
+.dash-ref { font-weight: 600; font-size: 11.5px; color: var(--text-muted); }
+.dash-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 8px;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--text-body);
+}
+.dash-chip {
+  display: inline-block;
+  padding: 1px 9px;
+  border-radius: var(--radius-pill);
+  font-weight: 800;
+  font-size: 11px;
+  white-space: nowrap;
+}
+.dash-more { margin: 5px 0 0; padding: 0; list-style: none; display: grid; gap: 4px; }
+.dash-more li { padding-left: 10px; border-left: 2px solid var(--border-strong); }
+.dash-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  font-weight: 800;
+  font-size: 12.5px;
+  color: var(--blue-700);
+  cursor: pointer;
+  white-space: nowrap;
+}
+.dash-link:hover { text-decoration: underline; }
+.dash-buttons { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+.dash-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 34px;
+  padding: 0 14px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--blue-700);
+  font-weight: 800;
+  font-size: 12.5px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.dash-btn:hover { background: var(--blue-50); }
+.dash-btn.is-primary { background: var(--blue-600); border-color: var(--blue-600); color: #fff; }
+.dash-btn.is-primary:hover { background: var(--blue-700); }
+
+@container (max-width: 560px) {
+  .dash-row { grid-template-columns: auto minmax(0, 1fr); align-items: start; }
+  .dash-buttons { grid-column: 2; justify-content: flex-start; }
+}
+
+/* Clinical team */
+.dash-team { width: 100%; border-collapse: collapse; }
+.dash-team th {
+  padding: 9px 14px;
+  text-align: right;
+  font-weight: 800;
+  font-size: 11px;
+  line-height: 1.35;
+  color: var(--text-muted);
+  border-bottom: 1px solid var(--divider);
+}
+.dash-team th:first-child { text-align: left; }
+.dash-team td {
+  padding: 8px 14px;
+  text-align: right;
+  font-weight: 800;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-strong);
+  border-bottom: 1px solid var(--divider-row);
+}
+.dash-team tr:last-child td { border-bottom: 0; }
+.dash-team td:first-child { text-align: left; font-size: 13px; }
+.dash-team .dash-bar { width: 32%; }
+.dash-team .dash-bar span {
+  display: block;
+  height: 8px;
+  border-radius: var(--radius-pill);
+  background: var(--divider);
+  overflow: hidden;
+}
+.dash-team .dash-bar span span { background: var(--blue-600); }
+@container (max-width: 520px) {
+  .dash-team .dash-bar { display: none; }
+}
+
+/* Full-width actions on a phone, one under another. */
+@media (max-width: 479px) {
+  .dash-actions { width: 100%; }
+  .dash-action { flex: 1 1 auto; justify-content: center; }
+}
+
+/* One figure of the pre-assessment card; on a narrow pane the number sits at
+   the end of its row. */
+.dash-figure { display: flex; flex-direction: column; gap: 5px; padding: 13px 14px; background: var(--surface); }
+.dash-figure.is-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 12px; row-gap: 2px; align-items: center; padding: 10px 14px; }
+.dash-figure.is-row > :nth-child(2) { grid-area: 1 / 2 / 3 / 3; }
+
+/* The count over a bar */
+.dash-col { position: relative; }
+.dash-col::before {
+  content: attr(data-n);
+  position: absolute;
+  bottom: 100%;
+  left: 50%;
+  transform: translateX(-50%);
+  font-weight: 700;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-body);
+}
+
+/* Rows that fill a clipped card draw their focus ring inside it. */
+.dash-inset:focus-visible { outline: 2px solid var(--blue-600); outline-offset: -3px; box-shadow: none; }

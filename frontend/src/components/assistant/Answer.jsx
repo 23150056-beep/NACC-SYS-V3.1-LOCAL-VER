@@ -21,7 +21,7 @@ const NAME_LINK = { fontWeight: 700, color: 'var(--text-strong)' };
 export function Line({ children, muted = false }) {
   return (
     <div style={{
-      fontSize: 13.5,
+      fontSize: 14,
       lineHeight: 1.55,
       color: muted ? 'var(--text-muted)' : 'var(--text-body)',
       padding: '2px 0',
@@ -45,7 +45,7 @@ function ChildLink({ id, name, onNavigate, style = NAME_LINK }) {
 }
 
 function Items({ children }) {
-  return <ul style={NO_LIST}>{children}</ul>;
+  return <ul className="as-list" style={NO_LIST}>{children}</ul>;
 }
 
 function Row({ children }) {
@@ -75,7 +75,7 @@ function Breakdown({ result, onNavigate }) {
           <span style={{ fontSize: 13, color: 'var(--text-muted)' }}>{figure.label}</span>
         </div>
       ) : (
-        <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12.5 }}>
+        <table className="as-bars">
           <caption style={{
             captionSide: 'top', textAlign: 'left', padding: '0 0 6px',
             fontSize: 13, fontWeight: 700, color: 'var(--text-strong)',
@@ -90,8 +90,8 @@ function Breakdown({ result, onNavigate }) {
                 <td aria-hidden="true" style={{ width: '38%', padding: '3px 0', verticalAlign: 'middle' }}>
                   {r.count > 0 && (
                     <div style={{
-                      height: 8, minWidth: 2, width: `${(100 * r.count) / max}%`,
-                      background: 'var(--blue-500)', borderRadius: '0 4px 4px 0',
+                      height: 10, minWidth: 2, width: `${(100 * r.count) / max}%`,
+                      background: 'var(--blue-500)', borderRadius: 5,
                     }} />
                   )}
                 </td>

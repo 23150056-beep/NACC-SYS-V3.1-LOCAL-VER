@@ -558,6 +558,7 @@ class DashboardView(generics.GenericAPIView):
             **visibility.who(request.user, a.child),
             "age": age(a.child),
             "time": tz.localtime(a.start).strftime("%H:%M"),
+            "duration_minutes": a.duration_minutes,
             "purpose": a.purpose,
             "status": a.status,
             "psychologist": display_name(a.psychologist),

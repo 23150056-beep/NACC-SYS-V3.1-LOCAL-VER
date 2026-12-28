@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { fmtDate } from './shared';
 import api from '../../api/client';
 import { Alert, Button, FormField, Icon, Input, Modal, Select } from '../../ui';
 import { firstError } from '../../utils/errors';
@@ -94,7 +95,7 @@ export default function RemoveDuplicateDialog({ child, onClose, onRemoved }) {
             <option value="">— Choose the record to keep —</option>
             {matches.map((m) => (
               <option key={m.id} value={String(m.id)}>
-                {caseRef(m.id)} · {m.fullname} · b. {m.birth_date} · {m.status === 'inactive' ? 'Archived' : 'Active'}
+                {caseRef(m.id)} · {m.fullname} · b. {fmtDate(m.birth_date)} · {m.status === 'inactive' ? 'Archived' : 'Active'}
                 {m.social_worker_name ? ` · SW ${m.social_worker_name}` : ''}
               </option>
             ))}

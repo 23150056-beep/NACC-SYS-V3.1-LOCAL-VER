@@ -69,7 +69,7 @@ export function RunCard({ run, headingRef, failed, onCheck, onMove, onEnd, onNav
           ) : <Skeleton height={12} />}
           <div className="as-run-buttons">
             {s?.waiting > 0 && (
-              <button type="button" className="as-amber" onClick={() => onMove('again')}>Go through the rest</button>
+              <button type="button" className="as-go" onClick={() => onMove('again')}>Go through the rest</button>
             )}
             <button type="button" className="as-open" onClick={onEnd}>Done</button>
             {checkButton}
@@ -96,7 +96,7 @@ export function RunCard({ run, headingRef, failed, onCheck, onMove, onEnd, onNav
           </ul>
           {run.loaded && run.open === 0 && <p className="as-run-clear">Nothing waiting for {run.name || 'this child'} now.</p>}
           <div className="as-run-buttons">
-            <button type="button" className={run.loaded && run.open === 0 ? 'as-amber' : 'as-open'}
+            <button type="button" className={run.loaded && run.open === 0 ? 'as-go' : 'as-open'}
                     onClick={() => onMove('next')}>
               {run.loaded && run.open === 0 ? 'Next child' : 'Skip'}
             </button>
