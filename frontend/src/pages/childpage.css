@@ -42,6 +42,9 @@
 .racco-cp-hero .racco-cp-next { border-width: 1px 0 0; border-radius: 0; padding: 12px 20px; }
 .racco-cp-tabs { border-top: 1px solid var(--divider); padding-top: 2px; overflow-x: auto; scroll-margin-top: 12px; }
 .racco-cp-tabs :is([role="tab"], button) { white-space: nowrap; flex: none; }
+/* From tablet width the tabs take a second row rather than sit off the edge
+ * with nothing to say so. A phone keeps the one row to swipe. */
+@container (min-width: 560px) { .racco-cp-tabs > div { flex-wrap: wrap; } }
 .racco-cp-tabs button:focus-visible { outline: 2px solid var(--blue-600); outline-offset: -3px; }
 
 /* Pre-assessment tracker: six steps in one row. */
