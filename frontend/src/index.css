@@ -93,7 +93,7 @@ ol, ul, menu { list-style: none; margin: 0; padding: 0; }
 dialog { padding: 0; }
 textarea { resize: vertical; }
 
-input::placeholder, textarea::placeholder { opacity: 1; color: #9ca3af; }
+input::placeholder, textarea::placeholder { opacity: 1; color: var(--text-placeholder, #636d80); }
 button, [role="button"] { cursor: pointer; }
 :disabled { cursor: default; }
 
