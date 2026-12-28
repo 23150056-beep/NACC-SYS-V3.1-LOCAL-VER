@@ -16,6 +16,8 @@ import UserAvatar from './UserAvatar';
 import { timeAgo } from '../utils/time';
 import { initialsOf } from '../utils/child';
 import { GLASS_OPTIONS, readGlass, saveGlass } from '../utils/glass';
+import { saveTheme, useTheme } from '../utils/theme';
+import ThemeToggle from './ThemeToggle';
 import GlobalSearch from './GlobalSearch';
 import './header-phone.css';
 
@@ -105,7 +107,7 @@ function UtilityButton({ icon, label, on, badge = 0, onClick, ...rest }) {
     >
       <Icon name={icon} size={19} />
       {badge > 0 && (
-        <span className="racco-mono" style={{ position: 'absolute', top: -2, right: -2, minWidth: 17, height: 17, padding: '0 4px', borderRadius: 'var(--radius-pill)', background: 'var(--red-500)', color: '#fff', fontSize: 10, fontWeight: 800, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', border: '2px solid var(--chrome)' }}>
+        <span className="racco-mono" style={{ position: 'absolute', top: -2, right: -2, minWidth: 17, height: 17, padding: '0 4px', borderRadius: 'var(--radius-pill)', background: 'var(--fill-danger, var(--red-500))', color: '#fff', fontSize: 10, fontWeight: 800, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', border: '2px solid var(--chrome)' }}>
           {badge > 99 ? '99+' : badge}
         </span>
       )}
@@ -268,6 +270,10 @@ export default function AppHeader() {
   const [logoutOpen, setLogoutOpen] = useState(false);
   const [glass, setGlass] = useState(readGlass);
   const accountRef = useRef(null);
+  const dark = useTheme() === 'dark';
+  // From 1024 there is room beside the bell; below, it lives in the account
+  // menu, so the tab sums above stay as they are.
+  const themeInBar = layout.utilityIconsOn;
 
   // Only one of these may be open at a time; two popovers overlapping in a
   // 56px bar is unreadable.
@@ -366,7 +372,7 @@ export default function AppHeader() {
                    tabs below that, and a badge placed for the wider tab sat
                    over most of the icon. Never nearer the edge than 2px, so
                    even three digits stay inside a 36px tab. */
-                <span className="racco-mono" style={{ position: 'absolute', top: 4, right: 'max(2px, calc(50% - 23px))', minWidth: 16, height: 16, padding: '0 4px', borderRadius: 'var(--radius-pill)', background: 'var(--red-500)', color: '#fff', fontSize: 9.5, fontWeight: 800, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', border: '2px solid var(--chrome)' }}>
+                <span className="racco-mono" style={{ position: 'absolute', top: 4, right: 'max(2px, calc(50% - 23px))', minWidth: 16, height: 16, padding: '0 4px', borderRadius: 'var(--radius-pill)', background: 'var(--fill-danger, var(--red-500))', color: '#fff', fontSize: 9.5, fontWeight: 800, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', border: '2px solid var(--chrome)' }}>
                   {badge}
                 </span>
               )}
@@ -391,7 +397,7 @@ export default function AppHeader() {
             >
               <Icon name="more-horizontal" size={21} />
               {overflowWaiting > 0 && (
-                <span aria-hidden="true" className="racco-mono" data-testid="more-badge" style={{ position: 'absolute', top: 4, right: 'max(2px, calc(50% - 23px))', minWidth: 16, height: 16, padding: '0 4px', borderRadius: 'var(--radius-pill)', background: 'var(--red-500)', color: '#fff', fontSize: 9.5, fontWeight: 800, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', border: '2px solid var(--chrome)' }}>
+                <span aria-hidden="true" className="racco-mono" data-testid="more-badge" style={{ position: 'absolute', top: 4, right: 'max(2px, calc(50% - 23px))', minWidth: 16, height: 16, padding: '0 4px', borderRadius: 'var(--radius-pill)', background: 'var(--fill-danger, var(--red-500))', color: '#fff', fontSize: 9.5, fontWeight: 800, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', border: '2px solid var(--chrome)' }}>
                   {overflowWaiting}
                 </span>
               )}
@@ -415,6 +421,13 @@ export default function AppHeader() {
             menu is the avatar itself — but an unread notification has no other
             route, and hiding it below 1024 meant a narrow window silently
             stopped telling anyone anything. */}
+        {themeInBar && (
+          <UtilityButton
+            icon={dark ? 'sun' : 'moon'} label="Dark mode" aria-pressed={dark}
+            title={dark ? 'Switch to light mode' : 'Switch to dark mode'}
+            onClick={() => saveTheme(dark ? 'light' : 'dark')}
+          />
+        )}
         <Popover open={notifOpen} onClose={() => setNotifOpen(false)} width={340} label="Notifications">
             <UtilityButton
               icon="bell" on={notifOpen} badge={unreadCount}
@@ -558,6 +571,12 @@ export default function AppHeader() {
               <span aria-hidden="true" style={{ fontWeight: 700, fontSize: 13, color: 'var(--text-strong)' }}>Glass</span>
               <Segmented label="Glass" options={GLASS_OPTIONS} value={glass} onChange={(v) => { setGlass(v); saveGlass(v); }} />
             </div>
+            {!themeInBar && (
+              <div style={{ padding: '0 15px 10px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
+                <span aria-hidden="true" style={{ fontWeight: 700, fontSize: 13, color: 'var(--text-strong)' }}>Dark mode</span>
+                <ThemeToggle className="racco-btn racco-theme-row" />
+              </div>
+            )}
             <div style={{ height: 1, background: 'var(--divider)' }} />
             <div style={{ padding: 6 }}>
               <MenuRow icon="log-out" label="Log out" tone="danger" onClick={() => { accountRef.current?.focus(); setMenuOpen(false); setLogoutOpen(true); }} />

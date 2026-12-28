@@ -77,7 +77,7 @@ export default function PreferredSession({ psychologist, psychologistName, child
                 <button
                   key={s.start} type="button" aria-pressed={on} title={`${clock(s.start)} to ${clock(s.end)}`}
                   onClick={() => onChange({ start: `${day}T${s.start}:00`, duration: length })}
-                  style={{ padding: '7px 12px', borderRadius: 'var(--radius-control)', border: `1px solid ${on ? 'var(--blue-600)' : 'var(--border)'}`, background: on ? 'var(--blue-600)' : 'var(--surface)', color: on ? '#fff' : 'var(--text-strong)', fontFamily: 'var(--font-sans)', fontWeight: 700, fontSize: 12.5, cursor: 'pointer', minWidth: 66 }}
+                  style={{ padding: '7px 12px', borderRadius: 'var(--radius-control)', border: `1px solid ${on ? 'var(--blue-600)' : 'var(--border)'}`, background: on ? 'var(--fill-brand, var(--blue-600))' : 'var(--surface)', color: on ? '#fff' : 'var(--text-strong)', fontFamily: 'var(--font-sans)', fontWeight: 700, fontSize: 12.5, cursor: 'pointer', minWidth: 66 }}
                 >
                   {clock(s.start)}
                 </button>

@@ -198,7 +198,7 @@ export function daysOfLeave(l) {
    people booking, before they try, that a day is closed. */
 export const AWAY_STRIPES = 'repeating-linear-gradient(135deg, var(--amber-50), var(--amber-50) 7px, var(--amber-100) 7px, var(--amber-100) 14px)';
 
-export const STATUS_COLOR = { scheduled: 'var(--blue-600)', completed: 'var(--success-600)', no_show: 'var(--amber-500)', cancelled: 'var(--text-faint)' };
+export const STATUS_COLOR = { scheduled: 'var(--fill-brand, var(--blue-600))', completed: 'var(--fill-success, var(--success-600))', no_show: 'var(--fill-noshow, var(--amber-500))', cancelled: 'var(--fill-muted, var(--text-faint))' };
 export const STATUS_LABEL = { scheduled: 'Scheduled', completed: 'Completed', no_show: 'No-show', cancelled: 'Cancelled' };
 
 /* A stable colour for each psychologist, by id: eight fixed dark tones that

@@ -39,7 +39,7 @@
 }
 .dash-action.is-primary {
   border-color: var(--blue-600);
-  background: var(--blue-600);
+  background: var(--fill-brand, var(--blue-600));
   color: #fff;
   box-shadow: var(--shadow-brand);
 }
@@ -68,7 +68,7 @@
 .dash-block.is-unmarked,
 .dash-block.is-missed { background: var(--warning-50); border: 1px dashed var(--warning-600); color: var(--warning-700); }
 .dash-block.is-now,
-.dash-block.is-next { background: var(--blue-600); color: #fff; }
+.dash-block.is-next { background: var(--fill-brand, var(--blue-600)); color: #fff; }
 .dash-block.is-later { background: var(--blue-100); border-color: var(--blue-200); color: var(--blue-800); }
 .dash-now {
   position: absolute;
@@ -76,7 +76,7 @@
   bottom: -5px;
   width: 2px;
   margin-left: -1px;
-  background: var(--red-500);
+  background: var(--fill-danger, var(--red-500));
 }
 .dash-now::before {
   content: '';
@@ -86,7 +86,7 @@
   width: 6px;
   height: 6px;
   border-radius: 50%;
-  background: var(--red-500);
+  background: var(--fill-danger, var(--red-500));
 }
 .dash-timeline-axis { position: relative; height: 18px; margin-top: 3px; }
 .dash-timeline-axis span {
@@ -190,8 +190,8 @@
   white-space: nowrap;
 }
 .dash-btn:hover { background: var(--blue-50); }
-.dash-btn.is-primary { background: var(--blue-600); border-color: var(--blue-600); color: #fff; }
-.dash-btn.is-primary:hover { background: var(--blue-700); }
+.dash-btn.is-primary { background: var(--fill-brand, var(--blue-600)); border-color: var(--fill-brand, var(--blue-600)); color: #fff; }
+.dash-btn.is-primary:hover { background: var(--fill-brand-strong, var(--blue-700)); }
 
 @container (max-width: 560px) {
   .dash-row { grid-template-columns: auto minmax(0, 1fr); align-items: start; }

@@ -73,7 +73,7 @@ function AvailabilityBody({
                       style={{
                         fontSize: 10.5, fontWeight: 800, letterSpacing: '.02em',
                         padding: '3px 6px', borderRadius: 5,
-                        background: p.days.includes(i) ? 'var(--blue-600)' : 'transparent',
+                        background: p.days.includes(i) ? 'var(--fill-brand, var(--blue-600))' : 'transparent',
                         color: p.days.includes(i) ? '#fff' : 'var(--text-faint)',
                         border: `1px solid ${p.days.includes(i) ? 'var(--blue-600)' : 'var(--border)'}`,
                       }}
@@ -324,7 +324,7 @@ export default function AvailabilityPanel({
                       {g.blocks.length} block{g.blocks.length === 1 ? '' : 's'}{daysLabel(g.blocks) ? ` · ${daysLabel(g.blocks)}` : ''}
                     </span>
                     {!g.bookable && (
-                      <span style={{ display: 'block', marginTop: 3, fontSize: 11.5, fontWeight: 700, color: 'var(--amber-900, var(--text-strong))' }}>
+                      <span style={{ display: 'block', marginTop: 3, fontSize: 11.5, fontWeight: 700, color: 'var(--on-amber-tint, var(--amber-900, var(--text-strong)))' }}>
                         Not offered for booking
                       </span>
                     )}

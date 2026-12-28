@@ -2,7 +2,9 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { Link } from 'react-router-dom';
 import { getAgencyContact } from '../../api/agency';
 import { Icon } from '../../ui';
-import { embraceSvg, useEmbraceView } from '../../utils/embraceArt';
+import { embraceSvg, paintEmbrace, useEmbraceView } from '../../utils/embraceArt';
+import { useTheme } from '../../utils/theme';
+import ThemeToggle from '../../components/ThemeToggle';
 import './home.css';
 
 const CARE = [
@@ -84,6 +86,8 @@ export default function Home() {
   const art = useMemo(() => ({ __html: animatedArt() }), []);
   const artRef = useRef(null);
   useLayoutEffect(() => { artRef.current.firstChild.setAttribute('viewBox', viewBox); }, [viewBox]);
+  const dark = useTheme() === 'dark';
+  useLayoutEffect(() => { paintEmbrace(artRef.current.firstChild, dark); }, [dark]);
 
   // 'contact', one of the care ids, or null. `shown` keeps the words on the
   // card while it fades out.
@@ -147,6 +151,7 @@ export default function Home() {
             <small>Regional Alternative Child Care Office I</small>
           </div>
           <button className="home-contact" {...disclosure('contact')}>Contact</button>
+          <ThemeToggle className="home-theme" />
         </header>
         <main className="home-hero">
           <div className="home-words">

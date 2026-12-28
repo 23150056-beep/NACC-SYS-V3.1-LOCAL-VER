@@ -28,7 +28,7 @@
 .racco-cp-hero { container-type: inline-size; }
 .racco-cp-hero-box { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-card); box-shadow: var(--shadow-card); overflow: hidden; }
 .racco-cp-wait { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; min-height: 120px; padding: 18px 20px; font-size: 15px; color: var(--text-body); }
-.racco-cp-bar { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; min-height: 44px; padding: 6px 14px; background: linear-gradient(100deg, var(--blue-900), var(--blue-600)); }
+.racco-cp-bar { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; min-height: 44px; padding: 6px 14px; background: linear-gradient(100deg, var(--fill-brand-deep, var(--blue-900)), var(--fill-brand, var(--blue-600))); }
 .racco-cp-back { display: inline-flex; align-items: center; justify-content: center; gap: 7px; height: 30px; min-width: 30px; padding: 0 12px; border: 1px solid rgba(255, 255, 255, 0.34); border-radius: var(--radius-pill); background: rgba(255, 255, 255, 0.14); color: #fff; font-family: var(--font-sans); font-weight: 700; font-size: 12.5px; cursor: pointer; }
 .racco-cp-back:hover:not(:disabled) { background: rgba(255, 255, 255, 0.26); }
 .racco-cp-back:disabled { opacity: 0.45; cursor: default; }
@@ -56,7 +56,7 @@
 .racco-cp-step:hover { background: var(--ink-50); }
 .racco-cp-dot { width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; font-size: 12.5px; font-weight: 800; border: 2px solid var(--border-strong); color: var(--text-muted); background: var(--surface); }
 [data-kind="done"] .racco-cp-dot { background: var(--success-50); border-color: var(--success-600); color: var(--success-700); }
-[data-kind="current"] .racco-cp-dot { background: var(--blue-600); border-color: var(--blue-600); color: #fff; }
+[data-kind="current"] .racco-cp-dot { background: var(--fill-brand, var(--blue-600)); border-color: var(--fill-brand, var(--blue-600)); color: #fff; }
 .racco-cp-steplabel { font-size: 12px; font-weight: 700; color: var(--text-muted); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 [data-kind="current"] .racco-cp-steplabel { color: var(--text-strong); }
 .racco-cp-readout { margin: 8px 5px 4px; font-size: 13.5px; line-height: 1.45; color: var(--text-muted); min-height: 1.45em; }

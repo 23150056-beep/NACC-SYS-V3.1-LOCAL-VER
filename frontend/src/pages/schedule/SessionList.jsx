@@ -37,7 +37,7 @@ export function SessionRow({
   return (
     <li className="racco-today-row" style={color ? { borderLeft: `5px solid ${psychologistColor(a.psychologist)}` } : undefined}>
       <button type="button" className="racco-btn racco-today-open" onClick={() => onPick(a)}>
-        <span aria-hidden="true" className="racco-today-dot" style={{ background: STATUS_COLOR[a.status] || 'var(--blue-600)' }} />
+        <span aria-hidden="true" className="racco-today-dot" style={{ background: STATUS_COLOR[a.status] || 'var(--fill-brand, var(--blue-600))' }} />
         <span style={{ minWidth: 0, flex: 1 }}>
           <span className="racco-today-time">
             {dateLine && `${dateLine}, `}{clock(start)} – {clock(endOf(a))}{lengthNote(a.duration_minutes)}

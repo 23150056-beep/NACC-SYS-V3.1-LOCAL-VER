@@ -418,7 +418,7 @@ export default function PreAssessment() {
                     style={{
                       width: 28, height: 28, flex: 'none', borderRadius: '50%', boxSizing: 'border-box',
                       display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
-                      background: done ? 'var(--success-500)' : now ? 'var(--blue-600)' : 'var(--surface)',
+                      background: done ? 'var(--fill-success, var(--success-500))' : now ? 'var(--fill-brand, var(--blue-600))' : 'var(--surface)',
                       color: done || now ? '#fff' : 'var(--text-faint)',
                       border: `2px solid ${done ? 'var(--success-500)' : now ? 'var(--blue-600)' : 'var(--border-strong)'}`,
                       fontFamily: 'var(--font-mono)', fontWeight: 800, fontSize: 11.5, lineHeight: 1,
@@ -492,7 +492,7 @@ export default function PreAssessment() {
                 <div role="group" aria-label="Show children by status" style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 14 }}>
                   {chips.map((f) => (
                     <button key={f.key} type="button" className="racco-btn" aria-pressed={statusFilter === f.key} onClick={() => setStatusFilter(f.key)}
-                      style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '5px 12px', borderRadius: 'var(--radius-pill)', fontSize: 12, fontWeight: 700, cursor: 'pointer', fontFamily: 'var(--font-sans)', background: statusFilter === f.key ? 'var(--blue-600)' : 'var(--ink-50)', color: statusFilter === f.key ? '#fff' : 'var(--text-muted)', border: `1px solid ${statusFilter === f.key ? 'var(--blue-600)' : 'var(--border)'}` }}>
+                      style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '5px 12px', borderRadius: 'var(--radius-pill)', fontSize: 12, fontWeight: 700, cursor: 'pointer', fontFamily: 'var(--font-sans)', background: statusFilter === f.key ? 'var(--fill-brand, var(--blue-600))' : 'var(--ink-50)', color: statusFilter === f.key ? '#fff' : 'var(--text-muted)', border: `1px solid ${statusFilter === f.key ? 'var(--blue-600)' : 'var(--border)'}` }}>
                       {f.label}
                       <span className="racco-mono" style={{ fontSize: 11, opacity: 0.85 }}>{f.count}</span>
                     </button>

@@ -54,7 +54,7 @@ function AgendaEvent({ event }) {
   return (
     <span title={event.title}>
       {a.many && <span aria-hidden="true" className="racco-psy-swatch" style={{ display: 'inline-block', marginRight: 6, background: psychologistColor(a.psychologist) }} />}
-      <span aria-hidden="true" style={{ display: 'inline-block', width: 9, height: 9, borderRadius: 5, marginRight: 8, background: STATUS_COLOR[a.status] || 'var(--blue-600)' }} />
+      <span aria-hidden="true" style={{ display: 'inline-block', width: 9, height: 9, borderRadius: 5, marginRight: 8, background: STATUS_COLOR[a.status] || 'var(--fill-brand, var(--blue-600))' }} />
       {event.title} <span style={{ color: 'var(--text-muted)' }}>· {STATUS_LABEL[a.status] || a.status}</span>
     </span>
   );
@@ -253,7 +253,7 @@ export default function ScheduleCalendar({
               >
                 <span>{day.length}<span className="racco-cal-word"> {day.length === 1 ? 'session' : 'sessions'}</span></span>
                 <span aria-hidden="true" className="racco-cal-dots">
-                  {dots.map((a) => <i key={a.id} style={{ background: STATUS_COLOR[a.status] || 'var(--blue-600)' }} />)}
+                  {dots.map((a) => <i key={a.id} style={{ background: STATUS_COLOR[a.status] || 'var(--fill-brand, var(--blue-600))' }} />)}
                 </span>
               </button>
             )}
@@ -270,11 +270,11 @@ export default function ScheduleCalendar({
     [calView, drag, canBook],
   );
   const eventStyleGetter = useCallback((event) => (calView === 'agenda' ? {} : event.group ? {
-    style: { backgroundColor: 'var(--blue-700)', borderRadius: 8, border: 0, color: '#fff', fontSize: 12, fontWeight: 700,
+    style: { backgroundColor: 'var(--fill-brand-strong, var(--blue-700))', borderRadius: 8, border: 0, color: '#fff', fontSize: 12, fontWeight: 700,
       ...(event.group.some((a) => isUnmarked(a)) ? { outline: '2px solid var(--amber-500)', outlineOffset: 1 } : {}) },
   } : {
     style: {
-      backgroundColor: STATUS_COLOR[event.resource.status] || 'var(--blue-600)',
+      backgroundColor: STATUS_COLOR[event.resource.status] || 'var(--fill-brand, var(--blue-600))',
       borderRadius: 6, borderWidth: 0, borderStyle: 'solid', ...(manyPsychologists ? { borderLeftWidth: 5, borderLeftColor: psychologistColor(event.resource.psychologist), boxShadow: 'inset 1.5px 0 0 #fff' } : {}), color: '#fff', fontSize: 12, fontWeight: 600,
       /* No opacity fade. Dimming the whole chip took the white label down to
          1.6:1 against its own washed-out background — a cancelled session was

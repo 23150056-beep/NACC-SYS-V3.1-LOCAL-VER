@@ -205,7 +205,7 @@ export default function AssignmentRequests({ onChanged }) {
           )}
           {requests.map((r, i) => (
             <div key={r.id} style={{ display: 'flex', gap: 12, padding: '12px 14px', borderBottom: i < requests.length - 1 ? '1px solid var(--divider-row)' : 'none', alignItems: 'flex-start', flexWrap: 'wrap' }}>
-              <span style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: 34, height: 34, borderRadius: '50%', flex: 'none', background: 'var(--amber-100)', color: 'var(--amber-900)', fontFamily: 'var(--font-display)', fontWeight: 700, fontSize: 12 }}>
+              <span style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: 34, height: 34, borderRadius: '50%', flex: 'none', background: 'var(--amber-100)', color: 'var(--on-amber-tint, var(--amber-900))', fontFamily: 'var(--font-display)', fontWeight: 700, fontSize: 12 }}>
                 {initialsOf(r.child_name)}
               </span>
               <div style={{ flex: '1 1 260px', minWidth: 0 }}>

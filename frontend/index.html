@@ -3,6 +3,13 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <!-- Dark only if chosen (utils/theme.js), set before the first paint. -->
+    <style>@media screen { html[data-theme='dark'] { color-scheme: dark; } html[data-theme='dark'] body { background: #0b1230; } }</style>
+    <script>
+      try {
+        if (localStorage.getItem('nacc-theme') === 'dark' && !/^\/survey(\/|$)/.test(location.pathname)) document.documentElement.dataset.theme = 'dark';
+      } catch (e) { /* storage is off: light */ }
+    </script>
     <title>NACC – RACCO 1 — Behavioral Assessment &amp; Counseling Support System</title>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />

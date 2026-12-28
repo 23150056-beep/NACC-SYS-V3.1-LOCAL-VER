@@ -79,7 +79,7 @@ body:has(.racco-sched-grid .racco-form-panel) :is(.racco-assistant-launcher, .as
 .racco-weekday { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 6px 0; border: 1px solid var(--border); border-radius: 14px; background: var(--surface); font: inherit; font-size: 11px; font-weight: 700; color: var(--text-muted); cursor: pointer; }
 .racco-weekday strong { font-size: 16px; color: var(--text-strong); }
 .racco-weekday.is-today { border: 2px solid var(--blue-600); }
-.racco-weekday[aria-pressed="true"] { background: var(--blue-600); border-color: var(--blue-600); color: #fff; }
+.racco-weekday[aria-pressed="true"] { background: var(--fill-brand, var(--blue-600)); border-color: var(--fill-brand, var(--blue-600)); color: #fff; }
 .racco-weekday[aria-pressed="true"] strong { color: #fff; }
 .racco-weekday-n { font-size: 11px; }
 

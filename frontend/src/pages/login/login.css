@@ -194,7 +194,7 @@ html[data-glass='solid'] .racco-auth-card {
   border-radius: 50%; background: #ffffff; border: 2px solid #c3cae0; font-size: 12px; font-weight: 800;
 }
 .racco-steps [aria-current='step'] .racco-steps-dot {
-  background: var(--blue-600); border-color: var(--blue-600); color: #fff; box-shadow: 0 0 0 4px var(--blue-100);
+  background: var(--fill-brand, var(--blue-600)); border-color: var(--fill-brand, var(--blue-600)); color: #fff; box-shadow: 0 0 0 4px var(--blue-100);
 }
 .racco-steps .is-past .racco-steps-dot { background: #0f6b3b; border-color: #0f6b3b; color: #fff; }
 
@@ -254,7 +254,7 @@ html[data-glass='solid'] .racco-auth-card {
   border-radius: 50%; border: 2px solid var(--border-strong); color: #fff;
 }
 /* Not the role's own colour: a white tick on amber cannot be seen. */
-.racco-role[aria-pressed='true'] .racco-role-tick { border-color: var(--blue-600); background: var(--blue-600); }
+.racco-role[aria-pressed='true'] .racco-role-tick { border-color: var(--fill-brand, var(--blue-600)); background: var(--fill-brand, var(--blue-600)); }
 
 @media (max-width: 280px) { .racco-role-icon { display: none; } }
 
@@ -331,4 +331,11 @@ html[data-glass='solid'] .racco-auth-card {
     content: ''; display: block; flex: none; width: 56px; height: 5px; border-radius: 3px; margin-top: 18px; background: var(--amber-400);
   }
   .racco-auth-about { display: block; margin-top: 16px; max-width: 360px; font-size: 15px; font-weight: 600; line-height: 1.6; }
+}
+
+/* The dark-mode button on the sign-in page, top right. */
+.racco-auth-theme {
+  position: fixed; top: 10px; right: 10px; z-index: 3; width: 44px; height: 44px; padding: 0;
+  display: grid; place-items: center; border-radius: 50%; border: 0; cursor: pointer;
+  background: rgba(255, 255, 255, 0.55); color: var(--blue-900);
 }

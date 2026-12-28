@@ -25,7 +25,7 @@ const CELL = {
 };
 
 function cellLook(state, chosen) {
-  if (chosen) return { background: 'var(--blue-600)', border: '1px solid var(--blue-600)', color: '#fff', cursor: 'pointer' };
+  if (chosen) return { background: 'var(--fill-brand, var(--blue-600))', border: '1px solid var(--fill-brand, var(--blue-600))', color: '#fff', cursor: 'pointer' };
   if (state === 'open') return { background: 'var(--blue-50)', border: '1px solid var(--blue-200)', color: 'var(--text-strong)', cursor: 'pointer' };
   if (state === 'leave') return { background: 'var(--amber-50)', border: '1px solid var(--amber-100)', color: 'var(--text-body)', cursor: 'not-allowed' };
   if (state === 'full') return { background: 'var(--ink-50)', border: '1px solid var(--border)', color: 'var(--text-muted)', cursor: 'not-allowed' };

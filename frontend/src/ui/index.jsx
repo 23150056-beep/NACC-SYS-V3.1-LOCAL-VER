@@ -121,13 +121,13 @@ export function Avatar({ name = '', initials = '', tone = 'brand', size = 'md', 
 /* ----------------------------- Badge ----------------------------- */
 export function Badge({ children, tone = 'neutral', solid = false, size = 'md', dot = false, style = {} }) {
   const tones = {
-    neutral: { soft: ['var(--divider-row)', 'var(--ink-700)'], solid: ['var(--ink-600)', '#fff'] },
-    brand: { soft: ['var(--blue-50)', 'var(--blue-700)'], solid: ['var(--blue-600)', '#fff'] },
-    success: { soft: ['var(--success-50)', 'var(--success-700)'], solid: ['var(--success-500)', '#fff'] },
-    warning: { soft: ['var(--warning-50)', 'var(--warning-700)'], solid: ['var(--warning-500)', '#fff'] },
-    danger: { soft: ['var(--red-50)', 'var(--red-700)'], solid: ['var(--red-500)', '#fff'] },
+    neutral: { soft: ['var(--divider-row)', 'var(--ink-700)'], solid: ['var(--fill-neutral, var(--ink-600))', '#fff'] },
+    brand: { soft: ['var(--blue-50)', 'var(--blue-700)'], solid: ['var(--fill-brand, var(--blue-600))', '#fff'] },
+    success: { soft: ['var(--success-50)', 'var(--success-700)'], solid: ['var(--fill-success, var(--success-500))', '#fff'] },
+    warning: { soft: ['var(--warning-50)', 'var(--warning-700)'], solid: ['var(--fill-warning, var(--warning-500))', '#fff'] },
+    danger: { soft: ['var(--red-50)', 'var(--red-700)'], solid: ['var(--fill-danger, var(--red-500))', '#fff'] },
     amber: { soft: ['var(--amber-50)', 'var(--amber-700)'], solid: ['var(--amber-400)', 'var(--amber-900)'] },
-    violet: { soft: ['var(--violet-50)', 'var(--violet-700)'], solid: ['var(--violet-600)', '#fff'] },
+    violet: { soft: ['var(--violet-50)', 'var(--violet-700)'], solid: ['var(--fill-violet, var(--violet-600))', '#fff'] },
   };
   const t = tones[tone] || tones.neutral;
   const [bg, fg] = solid ? t.solid : t.soft;
@@ -154,11 +154,11 @@ export function Button({ children, variant = 'primary', size = 'md', iconLeft = 
    * blue-edged row action — small, repeated down a list, and never adjacent
    * to a filled button. */
   const variants = {
-    primary: { background: 'var(--blue-600)', color: '#fff', border: '1px solid var(--blue-600)', boxShadow: 'var(--shadow-brand)' },
+    primary: { background: 'var(--fill-brand, var(--blue-600))', color: '#fff', border: '1px solid var(--fill-brand, var(--blue-600))', boxShadow: 'var(--shadow-brand)' },
     secondary: { background: 'var(--surface)', color: 'var(--text-body)', border: '1px solid var(--border-strong)', boxShadow: 'none' },
     outline: { background: 'var(--surface)', color: 'var(--blue-700)', border: '1px solid var(--blue-200)', boxShadow: 'none' },
     accent: { background: 'var(--amber-400)', color: 'var(--amber-900)', border: '1px solid var(--amber-400)', boxShadow: 'var(--shadow-sm)' },
-    danger: { background: 'var(--red-500)', color: '#fff', border: '1px solid var(--red-500)', boxShadow: 'var(--shadow-sm)' },
+    danger: { background: 'var(--fill-danger, var(--red-500))', color: '#fff', border: '1px solid var(--fill-danger, var(--red-500))', boxShadow: 'var(--shadow-sm)' },
     ghost: { background: 'transparent', color: 'var(--text-body)', border: '1px solid transparent', boxShadow: 'none' },
   };
   const s = sizes[size] || sizes.md;
@@ -559,7 +559,7 @@ export function Switch({ checked = false, onChange, size = 'md', disabled = fals
       aria-label={typeof label === 'string' ? label : undefined}
       aria-disabled={disabled || undefined} aria-describedby={describedBy}
       onKeyDown={(e) => { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); toggle(); } }}
-      style={{ position: 'relative', width: d.w, height: d.h, flex: 'none', borderRadius: 'var(--radius-pill)', background: checked ? 'var(--blue-600)' : 'var(--ink-300)', cursor: disabled ? 'not-allowed' : 'pointer', opacity: disabled ? 0.5 : 1, transition: 'background var(--dur-base) var(--ease-out)', display: 'inline-block' }}
+      style={{ position: 'relative', width: d.w, height: d.h, flex: 'none', borderRadius: 'var(--radius-pill)', background: checked ? 'var(--fill-brand, var(--blue-600))' : 'var(--fill-off, var(--ink-300))', cursor: disabled ? 'not-allowed' : 'pointer', opacity: disabled ? 0.5 : 1, transition: 'background var(--dur-base) var(--ease-out)', display: 'inline-block' }}
     >
       <span style={{ position: 'absolute', top: (d.h - d.k) / 2, left: checked ? d.w - d.k - (d.h - d.k) / 2 : (d.h - d.k) / 2, width: d.k, height: d.k, borderRadius: '50%', background: '#fff', boxShadow: 'var(--shadow-sm)', transition: 'left var(--dur-base) var(--ease-out)' }} />
     </span>
@@ -586,7 +586,7 @@ export function RoleBadge({ role = 'Staff', size = 'md', solid = false, style = 
   const sizes = { sm: { fs: 11, pad: '3px 9px', dot: 6 }, md: { fs: 12, pad: '4px 11px', dot: 7 } };
   const s = sizes[size] || sizes.md;
   return (
-    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: s.pad, background: solid ? 'var(--ink-600)' : 'var(--ink-50)', color: solid ? '#fff' : 'var(--text-body)', border: `1px solid ${solid ? 'transparent' : 'var(--border)'}`, borderRadius: 'var(--radius-pill)', fontFamily: 'var(--font-sans)', fontWeight: 700, fontSize: s.fs, lineHeight: 1, whiteSpace: 'nowrap', ...style }}>
+    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: s.pad, background: solid ? 'var(--fill-neutral, var(--ink-600))' : 'var(--ink-50)', color: solid ? '#fff' : 'var(--text-body)', border: `1px solid ${solid ? 'transparent' : 'var(--border)'}`, borderRadius: 'var(--radius-pill)', fontFamily: 'var(--font-sans)', fontWeight: 700, fontSize: s.fs, lineHeight: 1, whiteSpace: 'nowrap', ...style }}>
       <span style={{ width: s.dot, height: s.dot, borderRadius: '50%', background: r.color, flex: 'none' }} />
       {roleLabel(role)}
     </span>
@@ -1026,7 +1026,7 @@ export function Segmented({ options = [], value, onChange, label = 'View', style
         return (
           <button
             key={o.value} type="button" role="tab" aria-selected={on} onClick={() => onChange?.(o.value)}
-            style={{ padding: '5px 14px', border: 'none', borderRadius: 'var(--radius-pill)', background: on ? 'var(--blue-600)' : 'transparent', color: on ? '#fff' : 'var(--text-muted)', fontFamily: 'var(--font-sans)', fontWeight: 700, fontSize: 12, cursor: 'pointer', whiteSpace: 'nowrap', transition: 'background var(--dur-fast) var(--ease-out)' }}
+            style={{ padding: '5px 14px', border: 'none', borderRadius: 'var(--radius-pill)', background: on ? 'var(--fill-brand, var(--blue-600))' : 'transparent', color: on ? '#fff' : 'var(--text-muted)', fontFamily: 'var(--font-sans)', fontWeight: 700, fontSize: 12, cursor: 'pointer', whiteSpace: 'nowrap', transition: 'background var(--dur-fast) var(--ease-out)' }}
           >
             {o.label}
           </button>

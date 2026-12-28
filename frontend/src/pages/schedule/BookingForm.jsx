@@ -444,7 +444,7 @@ export default function BookingForm({
                       style={{
                         padding: '7px 12px', borderRadius: 'var(--radius-control)',
                         border: `1px solid ${on ? 'var(--blue-600)' : 'var(--border)'}`,
-                        background: on ? 'var(--blue-600)' : 'var(--surface)',
+                        background: on ? 'var(--fill-brand, var(--blue-600))' : 'var(--surface)',
                         color: on ? '#fff' : 'var(--text-strong)',
                         fontFamily: 'var(--font-sans)', fontWeight: 700,
                         fontSize: 12.5, cursor: 'pointer', minWidth: 66,

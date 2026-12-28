@@ -165,7 +165,7 @@ img, video { max-width: 100%; height: auto; }
   /* ---- Violet (identity: the RACC Officer; never an alert or a status) ----
      Measured against white, --ink-50 and --ink-100, the surfaces text sits on:
      --violet-600 6.55 / 6.12 / 5.75, --violet-700 8.47 / 7.91 / 7.44, and
-     --violet-700 on --violet-100 6.45. There is no dark theme to match. */
+     --violet-700 on --violet-100 6.45. Dark values: dark.css. */
   --violet-50: #f3eefd;
   --violet-100: #e6dcfa;
   --violet-600: #6d3bd2;
@@ -456,6 +456,9 @@ textarea:focus-visible {
 .racco-btn:focus-visible {
   box-shadow: var(--shadow-focus) !important;
 }
+/* Dark mode in the account menu, where the header has no room for it. */
+.racco-theme-row { display: grid; place-items: center; width: 40px; height: 40px; padding: 0; border: 1px solid var(--border-strong); border-radius: 50%; }
+
 /* The header search is a pill with a bare input inside it. The ring above is
    a small-radius box, which on that input would square off the pill's ends
    and sit inside it; the pill carries the ring instead. The placeholder is
@@ -652,7 +655,7 @@ tr:focus-visible {
   padding: 0;
   border-radius: 50%;
   border: 2px solid var(--surface);
-  background: var(--blue-600);
+  background: var(--fill-brand, var(--blue-600));
   color: #fff;
   cursor: pointer;
   box-shadow: var(--shadow-md);

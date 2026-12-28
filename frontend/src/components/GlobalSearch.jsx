@@ -471,7 +471,7 @@ export default function GlobalSearch({ open, onOpenChange }) {
           width: phone ? 'auto' : layout.searchWidth, flex: phone ? 1 : undefined, minWidth: 0, height: phone ? 40 : 36, padding: '0 8px 0 12px',
           border: `1px solid ${open ? 'var(--blue-400)' : 'var(--chrome-line)'}`,
           borderRadius: 'var(--radius-pill)',
-          background: open ? '#fff' : hover ? 'var(--chrome-fill-strong)' : 'var(--chrome-fill)',
+          background: open ? 'var(--fill-search, #fff)' : hover ? 'var(--chrome-fill-strong)' : 'var(--chrome-fill)',
           cursor: 'text',
           transition: 'background var(--dur-fast) var(--ease-out), border-color var(--dur-fast) var(--ease-out)',
         }}

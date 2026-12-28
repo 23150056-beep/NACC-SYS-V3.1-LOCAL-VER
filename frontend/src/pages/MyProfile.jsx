@@ -111,7 +111,7 @@ export default function MyProfile() {
             door you came through belong to one system. */}
         <div className="racco-profile-cover"
              style={{ position: 'relative',
-                      background: 'linear-gradient(155deg, var(--blue-700), var(--blue-600) 60%, var(--blue-800))' }}>
+                      background: 'linear-gradient(155deg, var(--fill-brand-strong, var(--blue-700)), var(--fill-brand, var(--blue-600)) 60%, var(--fill-brand-deep, var(--blue-800)))' }}>
           <div style={{ position: 'absolute', inset: 0,
                         background: 'radial-gradient(120% 120% at 100% 0%, rgba(255,172,42,0.24), transparent 55%)' }} />
         </div>

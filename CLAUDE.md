@@ -4215,7 +4215,20 @@ full freedom over layouts and additions. Design and what was left out:
 - **Traps**: a blurred panel traps `position: fixed` and is a stacking context,
   so portal overlays and dropdowns. Never `#fff` or a grey hex for a panel or
   row. Text is measured on real pixels (4.5:1) in all three strengths; axe does
-  not see it, nor placeholders. No dark theme.
+  not see it, nor placeholders.
+- **Dark mode** (owner, 28 Dec 2026, "just the button only"): the sun/moon button
+  in the header from 1024px, in the account menu below that, and on `/` and
+  `/login`. `html[data-theme="dark"]`, `localStorage` `nacc-theme`
+  (`utils/theme.js`), always light until pressed; never read the computer's own
+  setting. `index.html` sets it before the first paint. `/survey` and paper are
+  always light, so every dark rule sits inside `@media screen`.
+  - Dark values live in `src/dark.css` alone. There the `-50`/`-100` steps are
+    dark and `-600`/`-700` are light, so **a solid fill under white text must be
+    `var(--fill-brand, var(--blue-600))`** (also `-danger`, `-success` and the
+    rest), or it turns pale. The fallback is the light value.
+  - The night drawing is the same artwork recoloured in `utils/embraceArt.js`:
+    change a colour in the SVG and its pair in `NIGHT` stops matching.
+  - A new screen is looked at in both.
 - **Changed on purpose, against older notes here**: the assistant opens as a
   chat (greeting, four tiles, the to-do list behind "Show the list"), and its
   floating launcher shows only under 1024px, the header button serving above;

@@ -140,14 +140,14 @@ export default function Sidebar() {
               <Icon name={s.icon} size={19} strokeWidth={active ? 2.2 : 1.9} />
               {labels && <span style={{ flex: 1, minWidth: 0, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{s.label}</span>}
               {labels && badge > 0 && (
-                <span className="racco-mono" style={{ minWidth: 19, height: 18, padding: '0 5px', borderRadius: 'var(--radius-pill)', background: 'var(--red-500)', color: '#fff', fontSize: 10, fontWeight: 800, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', flex: 'none' }}>
+                <span className="racco-mono" style={{ minWidth: 19, height: 18, padding: '0 5px', borderRadius: 'var(--radius-pill)', background: 'var(--fill-danger, var(--red-500))', color: '#fff', fontSize: 10, fontWeight: 800, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', flex: 'none' }}>
                   {badge}
                 </span>
               )}
               {/* In icon mode the number has nowhere to sit, so it becomes a
                   dot: still "there is something here", without a digit at 8px. */}
               {!labels && badge > 0 && (
-                <span style={{ position: 'absolute', top: 6, right: 12, width: 8, height: 8, borderRadius: '50%', background: 'var(--red-500)' }} />
+                <span style={{ position: 'absolute', top: 6, right: 12, width: 8, height: 8, borderRadius: '50%', background: 'var(--fill-danger, var(--red-500))' }} />
               )}
             </Link>
           );

@@ -1,6 +1,8 @@
 import { useEffect, useMemo } from 'react';
 import { Link } from 'react-router-dom';
 import { embraceUrl, useEmbraceView } from '../utils/embraceArt';
+import { useTheme } from '../utils/theme';
+import ThemeToggle from './ThemeToggle';
 import '../pages/login/login.css';
 
 /* The page the sign-in, set-up and new-password screens sit on: the drawing,
@@ -11,7 +13,8 @@ import '../pages/login/login.css';
 
 export default function AuthLayout({ heading, subheading, children, footer = null, title = null, homeLink = false }) {
   const { viewBox, sun } = useEmbraceView();
-  const art = useMemo(() => ({ backgroundImage: embraceUrl(viewBox), backgroundSize: '100% 100%' }), [viewBox]);
+  const dark = useTheme() === 'dark';
+  const art = useMemo(() => ({ backgroundImage: embraceUrl(viewBox, dark), backgroundSize: '100% 100%' }), [viewBox, dark]);
   // These are the only two screens reached before the app shell mounts, so
   // nothing else is setting the tab title — without this both read whatever
   // index.html says, and a browser with several tabs open shows two identical
@@ -35,6 +38,7 @@ export default function AuthLayout({ heading, subheading, children, footer = nul
 
   return (
     <div className="racco-sky-wash racco-auth-wash racco-scroll" style={{ ...art, '--sun-x': `${sun.x}px`, '--sun-y': `${sun.y}px` }}>
+      <ThemeToggle className="racco-auth-theme" />
       <div className="racco-auth-stage">
         <section className="racco-auth-brand" aria-label="About NACC">
           {homeLink
