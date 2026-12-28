@@ -23,7 +23,10 @@
   .racco-tplrow > .racco-tpltype { order: 3; width: auto !important; flex: 1 1 100% !important; padding-left: 34px; }
   .racco-tplrow > div:not(.racco-tpltype), .racco-tplrow > input { flex: 1 1 60%; min-width: 0; }
 }
-@media (max-width: 699px) {
+/* By its own width, not the window's: with both rails a 1180px tablet leaves
+ * the table less room than a 768px one. It needs 775px as a table. */
+.racco-pa-consentwrap { container-type: inline-size; }
+@container (max-width: 779px) {
   .racco-pa-consents, .racco-pa-consents tbody { display: block; }
   .racco-pa-consents thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .racco-pa-consents tr { display: block; padding: 10px 2px; }

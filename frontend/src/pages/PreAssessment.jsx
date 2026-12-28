@@ -829,7 +829,7 @@ function ConsentStep({ child, consents, templates, onLinked, onRefresh, setError
         {consents.length === 0 ? (
           <div style={{ fontSize: 12.5, color: 'var(--text-muted)' }}>No consents recorded for {child.fullname} yet.</div>
         ) : (
-          <div className="racco-scroll" style={{ overflowX: 'auto' }}>
+          <div className="racco-scroll racco-pa-consentwrap" style={{ overflowX: 'auto' }}>
             <table className="racco-pa-consents" style={{ width: '100%', borderCollapse: 'collapse' }}>
               <thead><tr style={{ background: 'var(--ink-50)', borderBottom: '1px solid var(--border)' }}>
                 {['Accomplished by', 'Relationship', 'Template', 'Date', 'Status', 'File', <span key="actions" className="racco-sr-only">Actions</span>].map((h, i) => <th key={i} style={{ ...th, position: 'relative' }}>{h}</th>)}

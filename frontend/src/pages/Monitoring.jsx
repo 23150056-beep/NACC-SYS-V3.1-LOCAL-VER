@@ -243,7 +243,7 @@ export default function Monitoring() {
                     </div>
                   </td>
                   <td style={TD15}>
-                    <div className="racco-mon-line">{paBadge(r)}</div>
+                    <div>{paBadge(r)}</div>
                     {paLine(r) && <div className="racco-mon-sub racco-mon-line" title={paLine(r)}>{paLine(r)}</div>}
                   </td>
                   <td style={TD15}>

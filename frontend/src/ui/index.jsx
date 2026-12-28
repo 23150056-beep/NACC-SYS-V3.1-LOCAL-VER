@@ -534,7 +534,7 @@ export function TimeInput({ value = '', onChange, id, disabled = false, style = 
           aria-label="AM or PM" value={period} disabled={disabled}
           onChange={(e) => pick(e.target.value)}
           onFocus={() => setFocus('period')} onBlur={() => setFocus(null)}
-          style={{ ...frame(focus === 'period'), appearance: 'none', WebkitAppearance: 'none', MozAppearance: 'none', width: '100%', padding: '0 26px 0 10px', color: period ? 'var(--text-strong)' : 'var(--text-faint)', cursor: disabled ? 'not-allowed' : 'pointer' }}
+          style={{ ...frame(focus === 'period'), appearance: 'none', WebkitAppearance: 'none', MozAppearance: 'none', width: '100%', padding: '0 22px 0 10px', color: period ? 'var(--text-strong)' : 'var(--text-faint)', cursor: disabled ? 'not-allowed' : 'pointer' }}
         >
           {!period && <option value="" disabled>AM/PM</option>}
           <option value="AM">AM</option>
