@@ -127,6 +127,39 @@ html[data-glass='solid'] .racco-shell .racco-assistant-panel {
   animation: none;
 }
 
+/* Full screen: the same element over the whole window, above the app header and
+   under drawers, modals and toasts. The scroll box stays window wide; its
+   padding makes the column. */
+.racco-assistant-panel.is-full {
+  --as-side: max(14px, calc((100% - 820px) / 2));
+  inset: 0 0 auto;
+  z-index: 70;
+  width: auto;
+  height: 100vh;
+  height: 100dvh;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  font-size: 15px;
+}
+.racco-shell .racco-assistant-panel.is-full:focus-visible { position: fixed; z-index: 70; border-radius: 0; }
+/* Opaque in every glass strength: a whole page of text lies behind it. */
+html .racco-shell .racco-assistant-panel.is-full {
+  background:
+    radial-gradient(120% 40% at 0% 0%, rgba(58, 78, 214, 0.12), transparent 70%),
+    radial-gradient(90% 30% at 100% 100%, rgba(238, 106, 112, 0.1), transparent 70%),
+    #f8faff;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+.is-full .as-head { padding-inline: 20px; }
+.is-full :is(.as-scroll, .as-suggest, .as-form, .as-lock, .as-left) { padding-inline: var(--as-side); }
+.is-full .as-strip { padding-inline: calc(var(--as-side) - 14px); }
+.is-full :is(.as-asked, .as-field input) { font-size: 15px; }
+@media (min-width: 700px) {
+  .is-full .as-tiles { grid-template-columns: repeat(4, 1fr); }
+}
+
 .as-head {
   display: flex;
   align-items: center;

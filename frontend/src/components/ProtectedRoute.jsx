@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Navigate, useLocation } from 'react-router-dom';
-import { useAuth } from '../context/AuthContext';
+import { OPENED_FROM_EMAIL, useAuth } from '../context/AuthContext';
 import { Button, Icon } from '../ui';
 import PasswordChangeGate from './PasswordChangeGate';
 import '../pages/login/login.css';
@@ -55,15 +55,24 @@ function WaitingForServer() {
   );
 }
 
-// `guest` is what a signed-out visitor sees instead of the sign-in page.
+// `guest` is what a signed-out visitor sees instead of the sign-in page. Not
+// after signing out here, and not in a tab an email's button opened: both ask
+// to sign in. Every route keeps this element in the same place, or React would
+// rebuild the shell, and with it the assistant's conversation, between pages.
 export default function ProtectedRoute({ children, roles, guest = null }) {
   const { user, loading } = useAuth();
   const location = useLocation();
+  const [hadUser, setHadUser] = useState(!!user);
+  if (user && !hadUser) setHadUser(true);
   if (loading) return <WaitingForServer />;
   // Say where they were going, so signing in takes them there (Login.jsx). A
   // link from an email can open a tab with no session: when no other tab of
   // this browser is signed in as the person it was sent to, nothing is borrowed.
-  if (!user) return guest || <Navigate to="/login" replace state={{ from: location.pathname + location.search }} />;
+  if (!user) {
+    const fromEmail = OPENED_FROM_EMAIL && location.key === 'default';
+    return (!hadUser && !fromEmail && guest)
+      || <Navigate to="/login" replace state={{ from: location.pathname + location.search }} />;
+  }
   // Covers the page-refresh case: /auth/me/ still reports an outstanding
   // admin-issued temporary password, so every route renders the change gate
   // instead of its normal content until it's cleared.

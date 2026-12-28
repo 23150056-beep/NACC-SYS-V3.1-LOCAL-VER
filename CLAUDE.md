@@ -1524,6 +1524,13 @@ Built 26 Aug 2026. A docked panel on every protected screen, backed by
   (`tools.filters`); every option offered must resolve, and a test runs each.
 - **Who is free is the booking rule** (`free_windows` on `booking.Diary`): it
   counted capacity only, so the assistant offered psychologists on leave.
+- **Full screen** (owner, 28 Dec 2026; from 640px, a phone's panel is full
+  already): the same element fills the window, opaque in every glass strength,
+  modal. Esc closes the suggestions, then full screen, then the panel; a link
+  followed leaves full screen; it never reopens full.
+- **Every route must render `ProtectedRoute` > `Shell` directly.** A component
+  between them on one route makes React rebuild the shell there, and the
+  conversation is lost on the next link (the homepage did this for a day).
 - **`ai_eval` against a hosted model** runs only the fixed chat and
   self-report cases; the features that send real records are refused unless
   `--allow-hosted-records` AND DEBUG.
@@ -4230,8 +4237,8 @@ full freedom over layouts and additions. Design and what was left out:
 Owner, 28 Dec 2026 ("minimal as possible", approved from a mock).
 `pages/home/Home.jsx`, a lazy chunk, at `/`.
 
-- **`/` is the homepage signed out and the Dashboard signed in** (`Front` in
-  `App.jsx`, `ProtectedRoute`'s `guest`). Every other path still goes to
+- **`/` is the homepage signed out and the Dashboard signed in** (`ProtectedRoute`'s
+  `guest`, given in `App.jsx`). Every other path still goes to
   `/login`. A signed-out tab opened by an email's button (`for=`) goes to
   `/login` too, and signing out ends there, not here.
 - **One screen, and the heart is the stage**: Contact and the four kinds of care

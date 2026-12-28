@@ -40,6 +40,8 @@ import './assistant/assistant.css';
  *    the shell and a complementary region, closed by Esc the same way. Below 640px it covers the screen, so it is modal: the shared
  *    dialog behaviour (ui useDialogBehaviour) traps Tab, answers Esc and
  *    returns focus, exactly as a Drawer does.
+ *  - From 640px a header button makes the same element fill the window, modal
+ *    in the same way; Esc leaves full screen first, the next Esc closes.
  *  - The conversation is a polite log. A pending reply is aria-busy, and the
  *    box stays readOnly (not disabled) while a typed question waits, so focus
  *    and typing survive the two to nineteen seconds a model takes.
@@ -407,13 +409,46 @@ export default function AssistantPanel() {
   const at = active < offered.length ? active : -1;
   useEffect(() => { setActive(-1); }, [question]);
 
-  // Below 640px the panel is modal: Tab stays inside, Esc closes, and focus
-  // returns, from the one place that already does this for Drawer and Modal.
+  // Full screen lasts until the panel closes; under 640px it is full already.
+  const [full, setFull] = useState(false);
+  const isFull = open && full && !narrow;
+  const modal = open && (narrow || isFull);
+  useEffect(() => { if (!open) setFull(false); }, [open]);
+  const fullButton = useRef(null);
+  const fullPressed = useRef(false);
+  // The column rewraps between the two widths, so the line being read is held
+  // by element, not by scroll offset.
+  const place = useRef(null);
+  const toggleFull = (next) => {
+    const box = scroller.current;
+    const top = box.getBoundingClientRect().top;
+    const line = box.scrollTop > 0 && [...box.querySelectorAll('[data-turn] :is(h3, li, p, button)')]
+      .find((el) => el.getBoundingClientRect().bottom > top);
+    place.current = line ? [line, line.getBoundingClientRect().top - top] : null;
+    setFull(next);
+  };
+  useLayoutEffect(() => {
+    const [line, offset] = place.current || [];
+    place.current = null;
+    const box = scroller.current;
+    if (line?.isConnected) box.scrollTop += line.getBoundingClientRect().top - box.getBoundingClientRect().top - offset;
+  }, [isFull]);
+
+  // Below 640px and in full screen the panel is modal: Tab stays inside, Esc
+  // closes (full screen first), and focus returns, from the one place that
+  // already does this for Drawer and Modal.
   const dialogRef = useDialogBehaviour({
-    active: open && narrow, onClose: closeAssistant, closeOnEscape: !sugOpen,
+    active: modal, onClose: isFull ? () => toggleFull(false) : closeAssistant, closeOnEscape: !sugOpen,
   });
+  // The dialog behaviour moves focus as it turns on; the pressed button keeps
+  // it. Must stay below the hook, so this effect runs after its own.
+  useEffect(() => {
+    if (!fullPressed.current) return;
+    fullPressed.current = false;
+    fullButton.current?.focus();
+  }, [full]);
   const onKeyDown = (e) => {
-    if (e.key === 'Escape' && !narrow && !e.defaultPrevented) {
+    if (e.key === 'Escape' && !modal && !e.defaultPrevented) {
       e.preventDefault();
       closeAssistant();
     }
@@ -597,8 +632,11 @@ export default function AssistantPanel() {
     }
   }, [patch]);
 
-  // Below 640px a followed link has to get the panel out of the way.
-  const onNavigate = useCallback(() => { if (narrow) closeAssistant(); }, [narrow, closeAssistant]);
+  // A followed link has to get the panel out of the way of the page.
+  const onNavigate = () => {
+    if (narrow) closeAssistant();
+    else if (isFull) toggleFull(false);
+  };
   const go = (to) => { onNavigate(); navigate(to); };
 
   const empty = turns.length === 0;
@@ -687,12 +725,12 @@ export default function AssistantPanel() {
         <section
           ref={dialogRef}
           id={panelId}
-          role={docked ? 'complementary' : 'dialog'}
-          aria-modal={docked ? undefined : narrow ? 'true' : 'false'}
+          role={docked && !isFull ? 'complementary' : 'dialog'}
+          aria-modal={modal ? 'true' : docked ? undefined : 'false'}
           aria-labelledby={titleId}
           tabIndex={-1}
           onKeyDown={onKeyDown}
-          className={`racco-no-print racco-solid racco-assistant-panel${docked ? ' is-docked' : ''}${utilityIconsOn ? ' is-tall' : ''}`}
+          className={`racco-no-print racco-solid racco-assistant-panel${isFull ? ' is-full' : `${docked ? ' is-docked' : ''}${utilityIconsOn ? ' is-tall' : ''}`}`}
         >
           <div className="as-head">
             <span aria-hidden="true" className="as-orb"><Icon name="sparkles" size={20} /></span>
@@ -719,7 +757,15 @@ export default function AssistantPanel() {
                 New
               </button>
             )}
-            {width >= DOCK_FROM && (
+            {!narrow && (
+              <button ref={fullButton} type="button" className="as-headbtn"
+                      aria-label={isFull ? 'Exit full screen' : 'Full screen'}
+                      title={isFull ? 'Exit full screen' : 'Full screen'}
+                      onClick={() => { fullPressed.current = true; toggleFull(!isFull); }}>
+                <Icon name={isFull ? 'minimize-2' : 'maximize-2'} size={16} />
+              </button>
+            )}
+            {width >= DOCK_FROM && !isFull && (
               <button type="button" className="as-headbtn"
                       aria-label={pinned ? 'Float again' : 'Keep beside the page'}
                       title={pinned ? 'Float again' : 'Keep beside the page'}

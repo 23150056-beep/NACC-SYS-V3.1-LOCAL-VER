@@ -1,6 +1,6 @@
-import { Suspense, lazy, useLayoutEffect, useRef, useState } from 'react';
+import { Suspense, lazy, useLayoutEffect, useRef } from 'react';
 import { BrowserRouter, Routes, Route, Navigate, useLocation } from 'react-router-dom';
-import { AuthProvider, OPENED_FROM_EMAIL, useAuth } from './context/AuthContext';
+import { AuthProvider } from './context/AuthContext';
 import { ActivityProvider } from './context/ActivityContext';
 import { AssistantProvider } from './context/AssistantContext';
 import { ToastProvider } from './context/ToastContext';
@@ -85,19 +85,9 @@ function Shell({ children }) {
 
 // "/" is the public homepage for a signed-out visitor and the Dashboard for
 // everyone else.
-function Front() {
-  const { user } = useAuth();
-  const { key } = useLocation();
-  // Signing out on this page ends at sign-in, not the homepage.
-  const [hadUser, setHadUser] = useState(!!user);
-  if (user && !hadUser) setHadUser(true);
-  // A button in an email that opened a signed-out tab still asks to sign in.
-  const fromEmail = OPENED_FROM_EMAIL && key === 'default';
-  const home = hadUser || fromEmail ? null : (
-    <Suspense fallback={<div className="racco-sky-wash racco-auth-wash" />}><Home /></Suspense>
-  );
-  return <ProtectedRoute guest={home}><Shell><Dashboard /></Shell></ProtectedRoute>;
-}
+const homepage = (
+  <Suspense fallback={<div className="racco-sky-wash racco-auth-wash" />}><Home /></Suspense>
+);
 
 function SignupRedirect() {
   const { search } = useLocation();
@@ -130,7 +120,7 @@ export default function App() {
           <Route path="/signup" element={<SignupRedirect />} />
           {/* Public, token-gated child opinionnaire (opened via QR code). */}
           <Route path="/survey/:token" element={<Survey />} />
-          <Route path="/" element={<Front />} />
+          <Route path="/" element={<ProtectedRoute guest={homepage}><Shell><Dashboard /></Shell></ProtectedRoute>} />
           {/* Terminated-case archive lives inside Records (Archived filter) — no separate route. */}
           <Route path="/children" element={<ProtectedRoute roles={EVERY_ROLE}><Shell><Children /></Shell></ProtectedRoute>} />
           <Route path="/instruments" element={<ProtectedRoute roles={INSTRUMENT_MANAGERS}><Shell><Instruments /></Shell></ProtectedRoute>} />
