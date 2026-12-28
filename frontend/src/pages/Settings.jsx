@@ -164,7 +164,7 @@ export default function Settings() {
   const saveAgency = async () => {
     // Printed on every report, so it is asked like the other agency-wide saves.
     const ok = await confirm({
-      description: 'This changes the agency details printed on reports, for everyone in the agency.',
+      description: 'This changes the agency details printed on reports, for everyone in the agency. The address and contact details also show on the public homepage.',
       confirmLabel: 'Yes, save the agency details',
       details: AGENCY_FIELDS
         .filter(([key]) => agencyDraft[key].trim() !== (agency[key] || ''))
@@ -217,6 +217,9 @@ export default function Settings() {
             {/* Real and saved: every printed report reads these. */}
             {agency && agency !== 'error' && (
               <>
+                <div style={{ fontSize: 13.5, lineHeight: 1.6, color: 'var(--text-muted)' }}>
+                  The office address and contact details also show on the public homepage, where anyone can read them.
+                </div>
                 {AGENCY_FIELDS.map(([key, label, max, placeholder]) => (
                   <FormField key={key} label={label}
                              >

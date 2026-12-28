@@ -4225,12 +4225,31 @@ full freedom over layouts and additions. Design and what was left out:
   Missing tile on Results & Reports, a remark from a Monitoring row, sections
   in Settings, day headings in the audit trail.
 
+## The public homepage
+
+Owner, 28 Dec 2026 ("minimal as possible", approved from a mock).
+`pages/home/Home.jsx`, a lazy chunk, at `/`.
+
+- **`/` is the homepage signed out and the Dashboard signed in** (`Front` in
+  `App.jsx`, `ProtectedRoute`'s `guest`). Every other path still goes to
+  `/login`. A signed-out tab opened by an email's button (`for=`) goes to
+  `/login` too, and signing out ends there, not here.
+- **One screen, and the heart is the stage**: Contact and the four kinds of care
+  open one glass card on the sun. Sign in is the real `/login`, whose drawing
+  lies in exactly the same place (`utils/embraceArt.js` sets the view for both),
+  so only the card seems to appear. Change one page's placement, change both.
+- **Contact is `GET /api/agency-contact/`**: public, read-only, the office
+  address and contact details from Settings > Agency details and nothing else.
+  Whatever the ISA types in those two fields is on the internet, and Settings
+  says so. Never add a field to that answer without asking the owner.
+- No child, case number, photo or figure belongs on this page.
+
 ## Before committing or bundling anything
 
 Both of these, every time:
 
 ```
-cd backend && .venv/Scripts/python.exe manage.py test --parallel 4   # 4,619 tests, ~30 s; DATABASE_URL unset
+cd backend && .venv/Scripts/python.exe manage.py test --parallel 4   # 4,622 tests, ~30 s; DATABASE_URL unset
 cd frontend && npm run lint && npm run build
 ```
 

@@ -76,6 +76,8 @@
  * a window too short for the card scrolls here.
  * ------------------------------------------------------------------ */
 .racco-auth-wash { height: 100%; overflow-y: auto; overflow-x: hidden; }
+/* 100vh reaches under a phone's address bar; dvh is the part that shows. */
+@media screen { .racco-auth-wash { height: 100dvh; } }
 
 .racco-auth-stage,
 .racco-auth-wait-stage {
@@ -95,6 +97,10 @@
   width: clamp(46px, 7vh, 56px); height: clamp(46px, 7vh, 56px);
   border-radius: 50%; object-fit: cover; flex: none;
   box-shadow: 0 0 0 4px rgba(255, 255, 255, 0.55), 0 10px 22px -8px rgba(20, 34, 94, 0.5);
+}
+.racco-auth-home {
+  grid-column: 1 / -1; display: flex; align-items: center; gap: 12px; min-width: 0;
+  color: inherit; text-decoration: none; border-radius: 14px;
 }
 .racco-auth-org { font-family: var(--font-display); font-weight: 800; font-size: 19px; line-height: 1.2; }
 .racco-auth-office {
@@ -278,11 +284,14 @@ html[data-glass='solid'] .racco-auth-card {
   .racco-auth-brand { padding: 0 8px; }
 }
 
-/* Room for the motto under the name on a tall tablet. */
-@media (min-width: 700px) and (max-width: 1099px) and (min-height: 960px) {
-  .racco-auth-motto {
-    display: block; grid-column: 1 / -1; margin-top: 14px; text-align: center;
-    font-family: var(--font-display); font-weight: 700; font-size: 20px; line-height: 1.35; text-wrap: balance;
+/* A tall narrow screen: the name at the top, where the homepage has it, and
+ * the card in the heart below it. */
+@media (max-width: 900px) and (orientation: portrait) {
+  .racco-auth-stage { justify-content: flex-start; padding-top: 19px; }
+  .racco-auth-brand { max-width: none; padding: 0 11px; }
+  .racco-auth-card {
+    position: relative; left: max(0px, min(var(--sun-x, 50vw) - 50vw, 50vw - 230px));
+    margin-top: max(0px, var(--sun-y, 0px) - 270px);
   }
 }
 
@@ -310,6 +319,7 @@ html[data-glass='solid'] .racco-auth-card {
     max-width: none;
   }
   .racco-auth-seal { width: 84px; height: 84px; margin-bottom: 18px; flex: none; }
+  .racco-auth-home { flex-direction: column; align-items: flex-start; gap: 0; }
   .racco-auth-org { font-size: 24px; }
   .racco-auth-office { font-size: 11px; margin-top: 4px; }
   .racco-auth-motto {

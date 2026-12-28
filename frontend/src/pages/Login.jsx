@@ -438,7 +438,9 @@ export default function Login() {
   );
 
   return (
-    <AuthLayout title={heading} heading={heading} subheading={subheading} footer={footer}>
+    <AuthLayout title={heading} heading={heading} subheading={subheading} footer={footer}
+                // A half-finished set-up would be lost by leaving.
+                homeLink={view !== 'setup'}>
       {view === 'email' && (
         <div key={isNew ? 'new' : 'signin'} className="racco-signin-stack racco-auth-step">
           {isNew && <StepIndicator steps={STEPS} current={1} />}

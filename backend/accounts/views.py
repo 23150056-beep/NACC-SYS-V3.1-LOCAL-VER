@@ -394,6 +394,26 @@ class AgencyProfileView(generics.RetrieveUpdateAPIView):
         return AgencyProfile.load()
 
 
+class AgencyContactView(APIView):
+    """The office address and contact details, for the public homepage.
+
+    No sign-in and no authentication at all, so it can never send a visitor to
+    the sign-in page. Only those two fields, and it reads without creating the
+    row (AgencyProfile.load() would write one).
+    """
+
+    authentication_classes = []
+    permission_classes = [permissions.AllowAny]
+    throttle_scope = "agency_contact"
+
+    def get(self, request):
+        profile = AgencyProfile.objects.filter(pk=1).first()
+        return Response({
+            "office_address": profile.office_address if profile else "",
+            "contact_details": profile.contact_details if profile else "",
+        })
+
+
 class MyPhoneView(generics.GenericAPIView):
     """Your own mobile number: set it, and prove it is yours.
 

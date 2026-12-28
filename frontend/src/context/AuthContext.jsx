@@ -47,6 +47,7 @@ function mayBorrowOn(pathname) {
 // address never carries it, and a colleague's tab is not restricted by
 // somebody else's link.
 const FOR_USER_AT_START = takeForUser();
+export const OPENED_FROM_EMAIL = FOR_USER_AT_START !== null;
 
 // Whether this page load began on a session that was signed out while the tab
 // was not running (discarded to save memory, say): whatever it still holds is

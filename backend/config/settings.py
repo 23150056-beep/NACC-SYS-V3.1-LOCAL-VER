@@ -283,7 +283,7 @@ REST_FRAMEWORK = {
     "DEFAULT_THROTTLE_CLASSES": (
         "rest_framework.throttling.ScopedRateThrottle",
     ),
-    # Only the assistant endpoints carry a scope, so nothing else is throttled.
+    # Only the endpoints that name a scope are throttled.
     #
     # A visitor asking questions is fine; one holding the process-wide
     # generation lock all afternoon is not. A hosted allowance is finite —
@@ -310,6 +310,8 @@ REST_FRAMEWORK = {
         # (children/views.py `exported`). Twenty files an hour is far more than
         # anyone makes by hand; it is the ceiling on a script.
         "exports": None if _TESTING else os.getenv("EXPORT_LOG_RATE", "20/hour"),
+        # The public contact details on the homepage, counted by address.
+        "agency_contact": None if _TESTING else os.getenv("AGENCY_CONTACT_RATE", "60/minute"),
         # Changing or removing a profile picture. Each upload is a decode and two
         # encodes on a small free instance, so a script gets a ceiling; a person
         # choosing a photo does it a handful of times.

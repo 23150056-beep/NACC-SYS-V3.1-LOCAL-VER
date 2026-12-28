@@ -229,6 +229,16 @@
   "sw_other": "refused",
   "sw_own": "refused"
  },
+ "GET api/agency-contact/": {
+  "anonymous": "past",
+  "isa": "past",
+  "norole": "past",
+  "officer": "past",
+  "probe": "past",
+  "psy": "past",
+  "sw_other": "past",
+  "sw_own": "past"
+ },
  "GET api/agency-profile/": {
   "anonymous": "refused",
   "isa": "past",

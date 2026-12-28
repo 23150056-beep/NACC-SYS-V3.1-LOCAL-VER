@@ -96,3 +96,32 @@ class AgencyProfileTest(APITestCase):
         self.assertEqual(AgencyProfile.objects.count(), 1)
         self.assertEqual(AgencyProfile.objects.get().pk, 1)
         self.assertEqual(AgencyProfile.objects.get().agency_name, "Direct")
+
+
+class AgencyContactTest(APITestCase):
+    """The public homepage's door: two fields, read only."""
+
+    URL = "/api/agency-contact/"
+
+    def test_anyone_reads_blanks_and_no_row_is_created(self):
+        resp = self.client.get(self.URL)
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(resp.json(), {"office_address": "", "contact_details": ""})
+        self.assertFalse(AgencyProfile.objects.exists())
+
+    def test_only_the_address_and_contact_details_are_given(self):
+        AgencyProfile.objects.create(
+            agency_name="SECRET-NAME", office_address="1 Rizal St.\nAgoo",
+            contact_details="072 000 0000")
+        before = AgencyProfile.objects.get().updated_at
+        resp = self.client.get(self.URL, HTTP_AUTHORIZATION="Bearer not-a-token")
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(resp.json(), {
+            "office_address": "1 Rizal St.\nAgoo", "contact_details": "072 000 0000"})
+        self.assertNotIn("SECRET-NAME", resp.content.decode())
+        self.assertEqual(AgencyProfile.objects.get().updated_at, before)
+
+    def test_it_cannot_be_written(self):
+        for verb in (self.client.post, self.client.put, self.client.patch, self.client.delete):
+            self.assertEqual(verb(self.URL, {"office_address": "x"}).status_code, 405)
+        self.assertFalse(AgencyProfile.objects.exists())

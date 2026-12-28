@@ -1,6 +1,6 @@
-import { Suspense, lazy, useLayoutEffect, useRef } from 'react';
+import { Suspense, lazy, useLayoutEffect, useRef, useState } from 'react';
 import { BrowserRouter, Routes, Route, Navigate, useLocation } from 'react-router-dom';
-import { AuthProvider } from './context/AuthContext';
+import { AuthProvider, OPENED_FROM_EMAIL, useAuth } from './context/AuthContext';
 import { ActivityProvider } from './context/ActivityContext';
 import { AssistantProvider } from './context/AssistantContext';
 import { ToastProvider } from './context/ToastContext';
@@ -17,6 +17,7 @@ import AssistantPanel from './components/AssistantPanel';
 import Login from './pages/Login';
 
 // Each screen is its own chunk, fetched when its route is first visited.
+const Home = lazy(() => import('./pages/home/Home'));
 const Dashboard = lazy(() => import('./pages/Dashboard'));
 const Children = lazy(() => import('./pages/Children'));
 const Report = lazy(() => import('./pages/Report'));
@@ -82,6 +83,22 @@ function Shell({ children }) {
   );
 }
 
+// "/" is the public homepage for a signed-out visitor and the Dashboard for
+// everyone else.
+function Front() {
+  const { user } = useAuth();
+  const { key } = useLocation();
+  // Signing out on this page ends at sign-in, not the homepage.
+  const [hadUser, setHadUser] = useState(!!user);
+  if (user && !hadUser) setHadUser(true);
+  // A button in an email that opened a signed-out tab still asks to sign in.
+  const fromEmail = OPENED_FROM_EMAIL && key === 'default';
+  const home = hadUser || fromEmail ? null : (
+    <Suspense fallback={<div className="racco-sky-wash racco-auth-wash" />}><Home /></Suspense>
+  );
+  return <ProtectedRoute guest={home}><Shell><Dashboard /></Shell></ProtectedRoute>;
+}
+
 function SignupRedirect() {
   const { search } = useLocation();
   const email = new URLSearchParams(search).get('email');
@@ -113,7 +130,7 @@ export default function App() {
           <Route path="/signup" element={<SignupRedirect />} />
           {/* Public, token-gated child opinionnaire (opened via QR code). */}
           <Route path="/survey/:token" element={<Survey />} />
-          <Route path="/" element={<ProtectedRoute><Shell><Dashboard /></Shell></ProtectedRoute>} />
+          <Route path="/" element={<Front />} />
           {/* Terminated-case archive lives inside Records (Archived filter) — no separate route. */}
           <Route path="/children" element={<ProtectedRoute roles={EVERY_ROLE}><Shell><Children /></Shell></ProtectedRoute>} />
           <Route path="/instruments" element={<ProtectedRoute roles={INSTRUMENT_MANAGERS}><Shell><Instruments /></Shell></ProtectedRoute>} />

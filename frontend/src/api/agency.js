@@ -7,3 +7,7 @@ export const getAgencyProfile = () =>
 
 export const saveAgencyProfile = (payload) =>
   api.put('/agency-profile/', payload).then((r) => r.data);
+
+// The address and contact details only, for the public homepage.
+export const getAgencyContact = () =>
+  api.get('/agency-contact/').then((r) => r.data);

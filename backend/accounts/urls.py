@@ -14,7 +14,7 @@ from accounts.views import (
     LoginView, MeView, ChangePasswordView, UserViewSet, RoleListView, PsychologistListView,
     GoogleLoginView, EmailConfigTestView, GoogleAuthConfigView,
     MyProfileView, MyPhotoView, PeoplePhotosView, MyPhoneView, MyEmailNotificationsView, SmsConfigTestView,
-    AgencyProfileView,
+    AgencyProfileView, AgencyContactView,
 )
 
 router = DefaultRouter()
@@ -64,6 +64,8 @@ urlpatterns = [
          name="my-email-notifications"),
     # The agency's name, address and contact details. Anyone reads, the ISA writes.
     path("agency-profile/", AgencyProfileView.as_view(), name="agency-profile"),
+    # Public on purpose: the address and contact details only, for the homepage.
+    path("agency-contact/", AgencyContactView.as_view(), name="agency-contact"),
     path("auth/change-password/", ChangePasswordView.as_view(), name="change-password"),
     path("roles/", RoleListView.as_view(), name="role-list"),
     path("psychologists/", PsychologistListView.as_view(), name="psychologists"),
