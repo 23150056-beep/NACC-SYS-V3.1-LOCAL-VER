@@ -36,7 +36,7 @@ export default class ErrorBoundary extends React.Component {
             <button
               type="button"
               onClick={() => window.location.reload()}
-              style={{ marginTop: 6, padding: '10px 18px', borderRadius: 8, border: 'none', cursor: 'pointer', background: 'var(--blue-600, #2542a8)', color: '#fff', fontWeight: 700, fontSize: 14 }}
+              style={{ marginTop: 6, padding: '10px 18px', borderRadius: 8, border: 'none', cursor: 'pointer', background: 'var(--fill-brand, var(--blue-600, #2542a8))', color: '#fff', fontWeight: 700, fontSize: 14 }}
             >
               Reload the page
             </button>

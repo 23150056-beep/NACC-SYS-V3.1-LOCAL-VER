@@ -1040,3 +1040,9 @@ html .rbc-off-range { color: var(--text-muted); }
 
 /* A button that is blocked but still focusable (aria-disabled) looks blocked. */
 .racco-schedule .racco-btn[aria-disabled="true"] { opacity: 0.5 !important; cursor: not-allowed !important; }
+
+/* A report on a phone: the title and buttons wrap, so the page itself gives up
+   the height and Close stays on screen. Inline height, hence !important. */
+@media (max-width: 640px) {
+  .racco-report-view { height: calc(100dvh - 390px) !important; }
+}

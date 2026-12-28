@@ -62,7 +62,7 @@ export default function ReportViewer({ report, onClose, onDownload }) {
     >
       <ReportSeenBy report={report} style={{ marginBottom: 8 }} />
       <div style={{ height: '64vh', minHeight: 260, overflowY: pdf ? 'hidden' : 'auto', background: pdf ? 'var(--ink-50)' : 'var(--surface)', borderRadius: 'var(--radius-md)' }}
-           className="racco-scroll">
+           className="racco-scroll racco-report-view">
         {state.loading && <div style={{ padding: 16, color: 'var(--text-muted)' }}>Opening the report…</div>}
         {state.error && <Alert tone="danger" icon={<Icon name="alert-triangle" size={18} />}>The report could not be opened. Try downloading it instead.</Alert>}
         {state.url && <PdfFrame url={state.url} title={`Report: ${report.original_filename}`} />}

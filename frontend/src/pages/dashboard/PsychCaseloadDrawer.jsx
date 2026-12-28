@@ -187,7 +187,7 @@ export function PsychCaseloadDrawer({ onClose, onAsked }) {
           disabled={!ready} aria-disabled={saving || undefined} onClick={saving ? undefined : ask}
           iconLeft={<Icon name={saving ? 'refresh-cw' : 'arrow-right-left'} size={16} style={saving ? { animation: 'racco-spin 0.8s linear infinite' } : undefined} />}
         >
-          {saving ? 'Asking…' : ready ? `Ask ${toUser.name} to take ${num(chosen.length)} ${plural(chosen.length, 'child', 'children')}` : 'Ask to take these children'}
+          {saving ? 'Asking…' : ready ? `Ask to take ${num(chosen.length)} ${plural(chosen.length, 'child', 'children')}` : 'Ask to take these children'}
         </Button>
       </>}
     >

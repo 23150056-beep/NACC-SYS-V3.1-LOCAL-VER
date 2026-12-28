@@ -459,7 +459,7 @@ function ScheduleFirstSession({ request, psychologistId, onDone }) {
 
       {mode === 'now' && (
         <>
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, marginTop: 10 }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: 10, marginTop: 10 }}>
             <FormField label="Date">
               <Input type="date" value={date} min={agencyToday()} onChange={(e) => setDate(e.target.value)} />
             </FormField>
