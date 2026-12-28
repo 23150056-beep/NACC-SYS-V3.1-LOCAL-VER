@@ -161,7 +161,7 @@ export function DeskHeader({ title, noun, icon, checkedAt, busy, failed, onRefre
   const spoken = busy ? `Checking the ${noun}.`
     : checkedAt && !failed ? `The ${noun} was checked at ${clock(new Date(checkedAt))}.` : '';
   return (
-    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap', padding: '4px 2px 0' }}>
+    <div className="racco-page-head racco-glass" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap', padding: '4px 2px 0' }}>
       <span style={{ display: 'inline-flex', alignItems: 'center', gap: 7 }}>
         <Icon name={icon} size={15} style={{ color: 'var(--blue-600)' }} />
         <h2 className="racco-eyebrow" style={{ fontSize: 'var(--text-3xs)', color: 'var(--blue-700)' }}>{title}</h2>
@@ -357,7 +357,7 @@ function TileSkeletons({ groups, cols }) {
       {groups.map((g, gi) => (
         <div key={g.key} style={{ borderTop: gi ? '1px solid var(--divider)' : 'none' }}>
           <QueueLabel meta="">{g.label}</QueueLabel>
-          <div style={{ display: 'grid', gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))`, gap: 1, background: 'var(--divider)', borderTop: '1px solid var(--divider)' }}>
+          <div className="racco-tiles" style={{ display: 'grid', gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))`, gap: 1, background: 'var(--divider)', borderTop: '1px solid var(--divider)' }}>
             {[0, 1, 2, 3].map((i) => (
               <div key={i} style={{ background: 'var(--surface)', padding: '12px 14px', display: 'flex', flexDirection: 'column', gap: 9 }}>
                 <span style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
@@ -419,7 +419,7 @@ export function NeedsYouNow({ needs, groups, footer, loadingText, error, canRetr
   const meta = !needs ? '' : waiting === 0 ? 'All clear' : `${waiting} ${plural(waiting, 'item', 'items')} in ${queues} ${plural(queues, 'queue', 'queues')}`;
 
   return (
-    <div style={cardStyle}>
+    <div className="racco-glass" style={cardStyle}>
       <CardHead icon="bell-ring" tone="warning" title="Needs you now" meta={meta} />
       {needs ? groups.map((g, gi) => {
         const queuesHere = g.keys.map((k) => all.find((q) => q.key === k)).filter(Boolean);
@@ -430,7 +430,7 @@ export function NeedsYouNow({ needs, groups, footer, loadingText, error, canRetr
         return (
           <div key={g.key} onKeyDown={closeOnEscape} style={{ borderTop: gi ? '1px solid var(--divider)' : 'none' }}>
             <QueueLabel meta={`${items} ${plural(items, 'item', 'items')}`}>{g.label}</QueueLabel>
-            <div style={{ display: 'grid', gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))`, gap: 1, background: 'var(--divider)', borderTop: '1px solid var(--divider)' }}>
+            <div className="racco-tiles" style={{ display: 'grid', gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))`, gap: 1, background: 'var(--divider)', borderTop: '1px solid var(--divider)' }}>
               {queuesHere.flatMap((q, i) => {
                 const tile = (
                   <Tile
@@ -537,7 +537,7 @@ export function Workload({ workload, noSocialWorker, twoCols }) {
   const scale = Math.max(20, biggest);
   const leave = workload.on_leave;
   return (
-    <div style={{ ...cardStyle, display: 'flex', flexDirection: 'column' }}>
+    <div className="racco-glass" style={{ ...cardStyle, display: 'flex', flexDirection: 'column' }}>
       <CardHead icon="gauge" tone="brand" title="Workload" meta={`${held} ${plural(held, 'child', 'children')} in care`} />
       <div style={{ flex: 1, padding: '12px 14px', display: 'grid', gridTemplateColumns: twoCols ? 'minmax(0, 1fr) minmax(0, 1fr)' : 'minmax(0, 1fr)', gap: twoCols ? 18 : 16, alignContent: 'start' }}>
         <div>
@@ -638,7 +638,7 @@ export function Workload({ workload, noSocialWorker, twoCols }) {
 // what the cards measure with a normal day's data, not a promise.
 export function CardSkeleton({ rows, minHeight }) {
   return (
-    <div style={{ ...cardStyle, minHeight }}>
+    <div className="racco-glass" style={{ ...cardStyle, minHeight }}>
       <div style={{ padding: '12px 14px', display: 'flex', alignItems: 'center', gap: 10, borderBottom: '1px solid var(--divider)' }}>
         <Skeleton width={30} height={30} radius="var(--radius-control)" />
         <Skeleton width={130} height={14} />

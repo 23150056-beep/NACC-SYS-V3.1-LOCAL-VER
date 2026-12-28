@@ -1,3 +1,4 @@
+import { createPortal } from 'react-dom';
 import { Button, Input, Select, FormField, Alert, Icon, iconBtn, hoverLift } from '../ui';
 
 export const CATEGORIES = [
@@ -20,7 +21,7 @@ export const EMPTY_INSTRUMENT = { title: '', publisher: '', category: 'other', a
 // catalog page (Instruments.jsx) and by the instrument module embedded in the
 // Pre-Assessment wizard's step 4 — both simply supply their own save/close handlers.
 export default function InstrumentFormDrawer({ form, setForm, psychologists = [], isAdmin = false, error, saving = false, onSave, onClose }) {
-  return (
+  return createPortal(
     <div onClick={onClose} style={{ position: 'fixed', inset: 0, background: 'rgba(14,19,29,0.32)', display: 'flex', justifyContent: 'flex-end', zIndex: 70, animation: 'racco-fade-in var(--dur-base) var(--ease-out)' }}>
       <div onClick={(e) => e.stopPropagation()} style={{ width: 460, maxWidth: '94%', height: '100%', background: 'var(--surface)', boxShadow: 'var(--shadow-xl)', display: 'flex', flexDirection: 'column', animation: 'racco-slide-left var(--dur-slow) var(--ease-out)' }}>
         <div style={{ padding: '18px 20px', borderBottom: '1px solid var(--border)', display: 'flex', alignItems: 'center', justifyContent: 'space-between', background: 'var(--ink-50)' }}>
@@ -60,6 +61,7 @@ export default function InstrumentFormDrawer({ form, setForm, psychologists = []
           <Button variant="primary" fullWidth onClick={onSave} disabled={saving} iconLeft={<Icon name="save" size={16} />}>Save</Button>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }

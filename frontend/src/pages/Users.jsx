@@ -692,7 +692,7 @@ export default function Users() {
       {/* Tabs, filters and rows in one card: the queue and the directory are
           two views of the same object, and separate slabs made them look like
           unrelated screens. */}
-      <div style={{ background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 'var(--radius-card)', boxShadow: 'var(--shadow-card)', overflow: 'hidden' }}>
+      <div className="racco-glass" style={{ background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 'var(--radius-card)', boxShadow: 'var(--shadow-card)', overflow: 'hidden' }}>
       <OverviewStrip users={users} value={tile} onChange={(k) => { setTile(k); setQ(''); setRoleFilter(''); }} loading={loading} />
 
         <>
@@ -745,7 +745,7 @@ export default function Users() {
                       {COLUMNS.map((c) => {
                         const on = sort.key === c.key;
                         return (
-                          <th key={c.key} scope="col" aria-sort={on ? (sort.dir === 'asc' ? 'ascending' : 'descending') : 'none'} style={TH}>
+                          <th key={c.key} className="racco-solid" scope="col" aria-sort={on ? (sort.dir === 'asc' ? 'ascending' : 'descending') : 'none'} style={TH}>
                             <button
                               type="button" onClick={() => toggleSort(c)}
                               onMouseEnter={(e) => { e.currentTarget.style.color = 'var(--text-strong)'; }}
@@ -758,7 +758,7 @@ export default function Users() {
                           </th>
                         );
                       })}
-                      <th scope="col" style={{ ...TH, width: 56 }}><span style={{ position: 'absolute', width: 1, height: 1, overflow: 'hidden', clip: 'rect(0 0 0 0)' }}>Actions</span></th>
+                      <th className="racco-solid" scope="col" style={{ ...TH, width: 56 }}><span style={{ position: 'absolute', width: 1, height: 1, overflow: 'hidden', clip: 'rect(0 0 0 0)' }}>Actions</span></th>
                     </tr>
                   </thead>
                   <tbody>

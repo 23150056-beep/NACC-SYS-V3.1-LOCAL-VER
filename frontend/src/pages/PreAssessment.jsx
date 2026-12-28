@@ -1,3 +1,4 @@
+import { createPortal } from 'react-dom';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import api from '../api/client';
@@ -349,7 +350,7 @@ export default function PreAssessment() {
       {/* Who this is, and how far through. A wizard's worst failure is the
           person losing track of which child they are recording — so the name
           sits above the stepper on every step, not only the first. */}
-      <div style={{ background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 'var(--radius-card)', boxShadow: 'var(--shadow-card)', padding: '14px 16px', display: 'flex', flexDirection: 'column', gap: 13 }}>
+      <div className="racco-glass" style={{ background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 'var(--radius-card)', boxShadow: 'var(--shadow-card)', padding: '14px 16px', display: 'flex', flexDirection: 'column', gap: 13 }}>
         {child ? (
           <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
             <Avatar name={child.fullname} tone="brand" size={38} />
@@ -821,7 +822,7 @@ function ConsentStep({ child, consents, templates, onLinked, onRefresh, setError
       </div>
 
       {/* Scan preview modal */}
-      {preview && (
+      {preview && createPortal((
         <div onClick={closePreview} style={{ position: 'fixed', inset: 0, background: 'rgba(14,19,29,0.5)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 90 }}>
           <div onClick={(e) => e.stopPropagation()} style={{ width: 720, maxWidth: '94%', height: '86vh', background: 'var(--surface)', borderRadius: 'var(--radius-xl)', boxShadow: 'var(--shadow-xl)', display: 'flex', flexDirection: 'column' }}>
             <div style={{ padding: '14px 18px', borderBottom: '1px solid var(--border)', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
@@ -841,7 +842,7 @@ function ConsentStep({ child, consents, templates, onLinked, onRefresh, setError
             </div>
           </div>
         </div>
-      )}
+      ), document.body)}
     </Card>
   );
 }

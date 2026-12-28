@@ -14,6 +14,7 @@ export default function OverviewStrip({ users, value, onChange, loading }) {
 
   return (
     <div
+      className="racco-tiles"
       role="group" aria-label="Account overview. Press a tile to filter the list."
       style={{ display: 'grid', gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))`, gap: 1, background: 'var(--border)', borderBottom: '1px solid var(--border)' }}
     >

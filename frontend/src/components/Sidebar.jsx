@@ -34,11 +34,11 @@ function railRowStyle({ active, icons }) {
     padding: icons ? '9px 0' : '8px 10px',
     border: `1px solid ${active ? 'var(--blue-100)' : 'transparent'}`,
     borderRadius: 'var(--radius-control)',
-    background: active ? 'var(--surface)' : 'transparent',
+    background: active ? 'var(--nav-on)' : 'transparent',
     color: active ? 'var(--blue-700)' : 'var(--text-body)',
     fontFamily: 'var(--font-sans)', fontWeight: active ? 800 : 600, fontSize: 13.5,
     textDecoration: 'none', cursor: 'pointer', textAlign: 'left',
-    boxShadow: active ? 'var(--shadow-card)' : 'none',
+    boxShadow: active ? 'var(--shadow-sm)' : 'none',
     transition: 'background var(--dur-fast) var(--ease-out)',
   };
 }
@@ -90,7 +90,7 @@ export default function Sidebar() {
 
   return (
     <aside
-      className="racco-scroll"
+      className="racco-scroll racco-sidebar racco-glass"
       aria-label="All destinations"
       style={{
         width: layout.leftRailWidth, flex: 'none', display: 'flex', flexDirection: 'column',
@@ -129,7 +129,7 @@ export default function Sidebar() {
             <Link
               key={s.id} to={s.to} className="racco-btn" title={s.label} aria-current={active ? 'page' : undefined}
               style={railRowStyle({ active, icons: !labels })}
-              onMouseEnter={(e) => { if (!active) e.currentTarget.style.background = 'rgba(255,255,255,0.6)'; }}
+              onMouseEnter={(e) => { if (!active) e.currentTarget.style.background = 'var(--ink-50)'; }}
               onMouseLeave={(e) => { if (!active) e.currentTarget.style.background = 'transparent'; }}
             >
               <Icon name={s.icon} size={19} strokeWidth={active ? 2.2 : 1.9} />
@@ -165,14 +165,14 @@ export default function Sidebar() {
                 background: 'transparent', cursor: 'pointer', textAlign: 'left',
                 fontFamily: 'var(--font-sans)', flex: 'none',
               }}
-              onMouseEnter={(e) => { e.currentTarget.style.background = 'var(--surface)'; e.currentTarget.style.borderColor = 'var(--border)'; }}
+              onMouseEnter={(e) => { e.currentTarget.style.background = 'var(--ink-50)'; e.currentTarget.style.borderColor = 'var(--border)'; }}
               onMouseLeave={(e) => { e.currentTarget.style.background = 'transparent'; e.currentTarget.style.borderColor = 'transparent'; }}
             >
               <span style={{ position: 'relative', flex: 'none' }}>
                 <span style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: 28, height: 28, borderRadius: '50%', background: 'var(--blue-100)', color: 'var(--blue-700)', fontFamily: 'var(--font-display)', fontWeight: 700, fontSize: 10.5 }}>
                   {p.initials}
                 </span>
-                <span style={{ position: 'absolute', right: -1, bottom: -1, width: 9, height: 9, borderRadius: '50%', background: p.dot, border: '2px solid var(--bg-app)' }} />
+                <span style={{ position: 'absolute', right: -1, bottom: -1, width: 9, height: 9, borderRadius: '50%', background: p.dot, border: '2px solid #fff' }} />
               </span>
               <span style={{ flex: 1, minWidth: 0 }}>
                 <span style={{ display: 'block', fontWeight: 700, fontSize: 12.5, color: 'var(--text-strong)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{p.name}</span>

@@ -1,0 +1,237 @@
+/* The glass look (docs/superpowers/specs/2026-12-28-glass-look-design.md).
+ * Everything here is for the screen, so paper is exactly as it was.
+ *
+ *   .racco-wallpaper  the drawing behind the signed-in shell
+ *   .racco-glass      an outer panel: blur and highlight. Never nested.
+ *   .racco-solid      anything that floats over content: opaque values again
+ *
+ * A blurred element is the containing block for position: fixed children and a
+ * stacking context, so a hand-built overlay must be portalled to <body>. */
+:root {
+  /* The header's distance from the window edge. */
+  --head-gap: 8px;
+}
+
+@media screen {
+  .racco-wallpaper {
+    position: fixed;
+    inset: 0;
+    z-index: -1;
+    pointer-events: none;
+    background: url('./assets/embrace.svg') center / cover no-repeat;
+  }
+  .racco-auth-wash.racco-sky-wash {
+    background: url('./assets/embrace.svg') center / cover no-repeat;
+  }
+
+  .racco-shell {
+    --surface: rgba(255, 255, 255, 0.6);
+    --surface-raised: rgba(255, 255, 255, 0.6);
+    --surface-sunken: rgba(20, 34, 94, 0.04);
+    --ink-25: rgba(20, 34, 94, 0.025);
+    --ink-50: rgba(20, 34, 94, 0.04);
+    --ink-75: rgba(20, 34, 94, 0.05);
+    --ink-100: rgba(20, 34, 94, 0.07);
+    --divider: rgba(20, 34, 94, 0.07);
+    --divider-row: rgba(20, 34, 94, 0.055);
+    --border: rgba(20, 34, 94, 0.14);
+    --border-strong: rgba(20, 34, 94, 0.22);
+    /* Darker than outside: the ground behind a panel is not white. */
+    --text-muted: #3d4557;
+    --text-faint: #454e62;
+    --ink-600: #3d4557;
+    --amber-700: #783b04;
+    --warning-700: #783b04;
+    --red-700: #980e14;
+    --danger-700: #980e14;
+    --success-500: #0a5f31;
+    --success-700: #0a522c;
+    /* The current screen's tab; white shows only while the bar is tinted. */
+    --nav-on: #ffffff;
+    /* The pale ring outside is lost on the drawing. */
+    --shadow-focus: 0 0 0 2px #ffffff, 0 0 0 4px var(--blue-500);
+    --radius-card: 18px;
+    --shadow-card: inset 0 1.5px 1px rgba(255, 255, 255, 0.95), inset 0 0 18px rgba(255, 255, 255, 0.3),
+      0 1px 2px rgba(20, 34, 94, 0.08), 0 14px 32px -14px rgba(20, 34, 94, 0.3);
+    --glass-filter: blur(26px) saturate(1.9);
+  }
+  html[data-glass='clear'] .racco-shell {
+    --surface: rgba(255, 255, 255, 0.54);
+    --surface-raised: rgba(255, 255, 255, 0.54);
+    --text-muted: #2f3749;
+    --text-faint: #373f52;
+    --amber-700: #703600;
+    --warning-700: #703600;
+    --red-700: #8f0c13;
+    --danger-700: #8f0c13;
+    --ink-600: #2f3749;
+    --success-500: #075227;
+    --success-700: #084a27;
+    --glass-filter: blur(3px) saturate(1.4);
+  }
+  html[data-glass='solid'] .racco-shell {
+    --surface: #ffffff;
+    --surface-raised: #ffffff;
+    --surface-sunken: #f6f7fb;
+    --ink-25: #fafbfd;
+    --ink-50: #f6f7fb;
+    --ink-75: #f2f4f9;
+    --ink-100: #eef0f6;
+    --nav-on: var(--blue-50);
+    --glass-filter: none;
+  }
+
+  /* The opaque :root values again, for anything floating over content. */
+  html .racco-solid,
+  html .racco-form-panel-foot {
+    --surface: #ffffff;
+    --surface-raised: #ffffff;
+    --surface-sunken: #f6f7fb;
+    --ink-25: #fafbfd;
+    --ink-50: #f6f7fb;
+    --ink-75: #f2f4f9;
+    --ink-100: #eef0f6;
+    --divider: #eef0f6;
+    --divider-row: #f2f4f9;
+    --border: #e2e6ef;
+    --border-strong: #cbd2e0;
+    --text-muted: #515a6d;
+    --text-faint: #636d80;
+    --amber-700: #a15209;
+    --warning-700: #9a5b0c;
+    --red-700: #a71117;
+    --danger-700: #a71117;
+    --success-500: #16884b;
+    --success-700: #0f6b3b;
+    --glass-filter: none;
+  }
+
+  .racco-glass,
+  .racco-shell .racco-panel,
+  .racco-shell .racco-cp-facts {
+    -webkit-backdrop-filter: var(--glass-filter);
+    backdrop-filter: var(--glass-filter);
+    box-shadow: var(--shadow-card);
+  }
+  .racco-glass .racco-glass {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+
+  /* Tiles drawn as one panel: hairlines, not a grey ground showing through
+     translucent cells. A pressed tile keeps the colour it sets itself. */
+  .racco-shell .racco-tiles { background: var(--surface) !important; }
+  .racco-shell .racco-glass .racco-tiles { background: none !important; }
+  .racco-shell .racco-tiles > * { --surface: transparent; }
+  .racco-shell .racco-tiles > :not(:focus-visible) { box-shadow: 0 0 0 1px var(--divider); }
+
+  /* A scrolling column cuts its cards' shadows at its edge, and its foot would
+     show as a hard line on the drawing: it runs out to the header, the window's
+     foot and a little to each side, and pads the same back. */
+  .racco-shell .racco-bleed {
+    --bleed-y: 16px;
+    margin: calc(-1 * var(--bleed-y)) -10px;
+    padding: var(--bleed-y) 12px var(--bleed-y) 10px;
+  }
+  /* The rail stays clear of the page's scrollbar in the gap between them. */
+  .racco-shell aside.racco-bleed { box-sizing: content-box; margin-left: -5px; padding: var(--bleed-y) 10px var(--bleed-y) 5px; }
+
+  /* A page's title sits on the drawing, so it gets a panel of its own. */
+  .racco-shell .racco-page-head {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-card);
+    padding: 9px 14px !important;
+  }
+  .racco-shell .rbc-off-range-bg { background: var(--ink-50); }
+
+  /* Other words that would otherwise lie straight on the drawing. */
+  .racco-shell .racco-settings-desc {
+    background: var(--surface);
+    border-radius: var(--radius-lg);
+    padding: 12px 14px;
+  }
+  .racco-shell .racco-on-wall {
+    display: inline-block;
+    background: var(--surface);
+    border-radius: var(--radius-pill);
+    padding: 3px 12px;
+  }
+  .racco-shell .racco-disclaimer {
+    background: var(--surface) !important;
+  }
+
+  .racco-sidebar {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-card);
+    padding: 8px;
+  }
+
+  /* ---- The header: a floating light bar with its own chrome values ---- */
+  .racco-header {
+    --chrome: #ffffff;
+    --chrome-ink: var(--ink-900);
+    --chrome-ink-dim: var(--blue-700);
+    --chrome-ink-soft: var(--ink-700);
+    --chrome-fill: rgba(20, 34, 94, 0.07);
+    --chrome-fill-strong: rgba(20, 34, 94, 0.13);
+    --chrome-line: rgba(20, 34, 94, 0.16);
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-card);
+    box-shadow: var(--shadow-card);
+  }
+  /* The blur sits on a layer of its own: on the bar itself it would pin the
+     phone menus and search, which are position: fixed, inside the bar. */
+  .racco-header::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    border-radius: inherit;
+    -webkit-backdrop-filter: var(--glass-filter);
+    backdrop-filter: var(--glass-filter);
+  }
+  /* The pale --shadow-focus ring is lost on a light bar. */
+  .racco-header > div > button:focus-visible,
+  .racco-header > nav button:focus-visible,
+  .racco-header > div > div > button:focus-visible,
+  .racco-header .racco-phone-search:focus-visible,
+  .racco-header .racco-phone-search-close:focus-visible {
+    box-shadow: 0 0 0 3px var(--blue-500) !important;
+  }
+  .racco-header .racco-chrome-search:focus-within {
+    box-shadow: 0 0 0 3px var(--blue-500);
+  }
+}
+
+/* LayoutContext's gutter below 1180. */
+@media screen and (max-width: 1179px) {
+  .racco-shell .racco-bleed { --bleed-y: 12px; }
+}
+
+@media screen and (max-width: 640px) {
+  .racco-wallpaper,
+  .racco-auth-wash.racco-sky-wash {
+    background-image: url('./assets/embrace-phone.svg');
+  }
+}
+
+@media (forced-colors: active) {
+  .racco-glass,
+  .racco-shell .racco-panel,
+  .racco-shell .racco-cp-facts,
+  .racco-header::before {
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+  }
+  .racco-wallpaper { display: none; }
+}
+
+/* A grid of facts drawn as one panel: hairlines, not a grey ground showing
+   through translucent cells. */
+@media screen {
+  .racco-shell .racco-cp-facts { background: var(--surface); }
+  .racco-shell .racco-cp-fact { background: none; box-shadow: 0 0 0 1px var(--divider); }
+}

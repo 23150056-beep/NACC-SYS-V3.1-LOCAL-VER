@@ -144,7 +144,7 @@ export default function Monitoring() {
 
       <MonitoringSummary rows={rows} value={tileKey} onChange={pickTile} loading={!loaded} />
 
-      <div style={{ background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 'var(--radius-card)', boxShadow: 'var(--shadow-card)', overflow: 'hidden' }}>
+      <div className="racco-glass" style={{ background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 'var(--radius-card)', boxShadow: 'var(--shadow-card)', overflow: 'hidden' }}>
         <div className="racco-mon-toolbar" style={TOOLBAR}>
           <div className="racco-mon-search">
             <Input

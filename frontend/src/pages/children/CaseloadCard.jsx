@@ -28,7 +28,7 @@ export default function CaseloadCard({ psychologists }) {
   const total = rows.reduce((n, p) => n + (p.caseload || 0), 0);
 
   return (
-    <section aria-labelledby="caseload-title" style={{ background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 'var(--radius-card)', boxShadow: 'var(--shadow-card)' }}>
+    <section aria-labelledby="caseload-title" className="racco-glass" style={{ background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 'var(--radius-card)', boxShadow: 'var(--shadow-card)' }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '12px 16px', borderBottom: open ? '1px solid var(--divider)' : 'none' }}>
         <Icon name="users" size={16} style={{ color: 'var(--blue-600)', flex: 'none' }} />
         <div style={{ flex: 1, minWidth: 0 }}>

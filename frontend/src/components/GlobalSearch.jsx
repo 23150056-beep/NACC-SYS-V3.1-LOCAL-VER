@@ -469,9 +469,9 @@ export default function GlobalSearch({ open, onOpenChange }) {
         style={{
           display: 'flex', alignItems: 'center', gap: 9,
           width: phone ? 'auto' : layout.searchWidth, flex: phone ? 1 : undefined, minWidth: 0, height: phone ? 40 : 36, padding: '0 8px 0 12px',
-          border: `1px solid ${open ? 'rgba(255,255,255,0.35)' : 'var(--chrome-line)'}`,
+          border: `1px solid ${open ? 'var(--blue-400)' : 'var(--chrome-line)'}`,
           borderRadius: 'var(--radius-pill)',
-          background: open || hover ? 'rgba(255,255,255,0.16)' : 'rgba(255,255,255,0.09)',
+          background: open ? '#fff' : hover ? 'var(--chrome-fill-strong)' : 'var(--chrome-fill)',
           cursor: 'text',
           transition: 'background var(--dur-fast) var(--ease-out), border-color var(--dur-fast) var(--ease-out)',
         }}
@@ -501,13 +501,13 @@ export default function GlobalSearch({ open, onOpenChange }) {
             type="button" tabIndex={-1} aria-label="Clear search"
             onMouseDown={(e) => e.preventDefault()}
             onClick={() => { setQ(''); setCursor(0); setFocus(null); inputRef.current?.focus(); }}
-            style={{ flex: 'none', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: 22, height: 22, padding: 0, border: 'none', borderRadius: '50%', background: 'rgba(255,255,255,0.12)', color: 'var(--chrome-ink-soft)', cursor: 'pointer' }}
+            style={{ flex: 'none', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: 22, height: 22, padding: 0, border: 'none', borderRadius: '50%', background: 'var(--chrome-fill)', color: 'var(--chrome-ink-soft)', cursor: 'pointer' }}
           >
             <Icon name="x" size={13} />
           </button>
         )}
         {layout.searchHintOn && !open && !q && (
-          <span className="racco-mono" style={{ fontSize: 10.5, fontWeight: 600, color: 'var(--chrome-ink-dim)', border: '1px solid rgba(255,255,255,0.2)', borderRadius: 'var(--radius-xs)', padding: '1px 5px', whiteSpace: 'nowrap', flex: 'none' }}>
+          <span className="racco-mono" style={{ fontSize: 10.5, fontWeight: 600, color: 'var(--chrome-ink-dim)', border: '1px solid var(--chrome-line)', borderRadius: 'var(--radius-xs)', padding: '1px 5px', whiteSpace: 'nowrap', flex: 'none' }}>
             Ctrl K
           </span>
         )}
@@ -539,6 +539,7 @@ export default function GlobalSearch({ open, onOpenChange }) {
 
       {open && (
         <div
+          className="racco-solid"
           onMouseDown={(e) => e.preventDefault()}
           // The highlight follows the pointer when it MOVES. The list scrolling
           // or refilling under a pointer that is resting fires the same events,
@@ -552,7 +553,7 @@ export default function GlobalSearch({ open, onOpenChange }) {
           }}
           style={{
             ...(phone
-              ? { position: 'fixed', top: 'var(--topbar-h)', left: 0, right: 0, borderRadius: '0 0 var(--radius-card) var(--radius-card)' }
+              ? { position: 'fixed', top: 'calc(var(--head-gap) + var(--topbar-h))', left: 'var(--head-gap)', right: 'var(--head-gap)', borderRadius: '0 0 var(--radius-card) var(--radius-card)' }
               : { position: 'absolute', top: 44, left: 0, width: layout.searchPanelWidth, maxWidth: '80vw', borderRadius: 'var(--radius-card)' }),
             background: 'var(--surface)', border: '1px solid var(--border)',
             boxShadow: 'var(--shadow-xl)', overflow: 'hidden', zIndex: 60,

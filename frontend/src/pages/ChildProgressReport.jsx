@@ -1,3 +1,4 @@
+import { createPortal } from 'react-dom';
 import { useEffect, useRef, useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { QRCodeSVG } from 'qrcode.react';
@@ -713,7 +714,7 @@ export default function ChildProgressReport() {
       {/* Hero. Back out to Records, who this child is, and the three things
           you came here to do — above the tab strip, so they stay put whichever
           section you are reading. */}
-      <div style={{ background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 'var(--radius-card)', boxShadow: 'var(--shadow-card)', overflow: 'hidden' }}>
+      <div className="racco-glass" style={{ background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 'var(--radius-card)', boxShadow: 'var(--shadow-card)', overflow: 'hidden' }}>
         <div className="racco-no-print" style={{ height: 44, background: 'linear-gradient(100deg, var(--blue-900), var(--blue-600))', display: 'flex', alignItems: 'center', padding: '0 14px' }}>
           <button
             type="button" onClick={() => navigate('/children')}
@@ -802,7 +803,7 @@ export default function ChildProgressReport() {
             <div
               role="status"
               aria-label={`Pre-Assessment: ${paProgressLabel(child.pre_assessment_progress)}${paProgressDetail(child.pre_assessment_progress) ? `, ${paProgressDetail(child.pre_assessment_progress).toLowerCase()}` : ''}`}
-              style={{ display: 'inline-flex', alignItems: 'center', gap: 8, padding: '6px 12px', border: '1px solid var(--divider-row)', borderRadius: 'var(--radius-control)', background: 'var(--surface-card, #fff)' }}
+              style={{ display: 'inline-flex', alignItems: 'center', flexWrap: 'wrap', gap: '4px 8px', minWidth: 0, padding: '6px 12px', border: '1px solid var(--divider-row)', borderRadius: 'var(--radius-control)', background: 'var(--surface-card, #fff)' }}
             >
               <span style={{ fontSize: 11, fontWeight: 700, letterSpacing: '0.06em', textTransform: 'uppercase', color: 'var(--text-muted)' }}>Pre-Assessment</span>
               <Badge tone={paProgressTone(child.pre_assessment_progress)} size="sm" dot>{paProgressLabel(child.pre_assessment_progress)}</Badge>
@@ -1353,7 +1354,7 @@ export default function ChildProgressReport() {
       <Alert disclaimer title="Note.">All clinical findings are the licensed psychologist&apos;s own professional judgment.</Alert>
 
       {/* Add-result drawer */}
-      {result && (
+      {result && createPortal((
         <div onClick={() => setResult(null)} style={{ position: 'fixed', inset: 0, background: 'rgba(14,19,29,0.32)', display: 'flex', justifyContent: 'flex-end', zIndex: 70 }}>
           <div onClick={(e) => e.stopPropagation()} style={{ width: 440, maxWidth: '92%', height: '100%', background: 'var(--surface)', boxShadow: 'var(--shadow-xl)', padding: 20, display: 'flex', flexDirection: 'column', gap: 14 }}>
             <div style={{ fontFamily: 'var(--font-display)', fontWeight: 800, fontSize: 17, color: 'var(--text-strong)' }}>Add result entry</div>
@@ -1380,10 +1381,10 @@ export default function ChildProgressReport() {
             <div style={{ fontSize: 11.5, color: 'var(--text-faint)' }}>Manual input only — the system never computes scores.</div>
           </div>
         </div>
-      )}
+      ), document.body)}
 
       {/* QR modal */}
-      {qr && (
+      {qr && createPortal((
         <div onClick={() => setQr(null)} style={{ position: 'fixed', inset: 0, background: 'rgba(14,19,29,0.4)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 90 }}>
           <div onClick={(e) => e.stopPropagation()} style={{ width: 380, maxWidth: '92%', background: 'var(--surface)', borderRadius: 'var(--radius-xl)', boxShadow: 'var(--shadow-xl)', padding: 24, textAlign: 'center' }}>
             <div style={{ fontFamily: 'var(--font-display)', fontWeight: 800, fontSize: 17, color: 'var(--text-strong)', marginBottom: 4 }}>Scan to answer</div>
@@ -1398,11 +1399,11 @@ export default function ChildProgressReport() {
             </div>
           </div>
         </div>
-      )}
+      ), document.body)}
 
 
       {/* Treatment plan drawer */}
-      {plan && (
+      {plan && createPortal((
         <div onClick={() => setPlan(null)} style={{ position: 'fixed', inset: 0, background: 'rgba(14,19,29,0.32)', display: 'flex', justifyContent: 'flex-end', zIndex: 70 }}>
           <div onClick={(e) => e.stopPropagation()} style={{ width: 440, maxWidth: '92%', height: '100%', background: 'var(--surface)', boxShadow: 'var(--shadow-xl)', padding: 20, display: 'flex', flexDirection: 'column', gap: 14 }}>
             <div style={{ fontFamily: 'var(--font-display)', fontWeight: 800, fontSize: 17, color: 'var(--text-strong)' }}>{plan.id ? 'Edit treatment plan' : 'New treatment plan'}</div>
@@ -1428,7 +1429,7 @@ export default function ChildProgressReport() {
             <Button variant="primary" onClick={savePlan} disabled={!plan.objectives.trim() || writing} iconLeft={<Icon name="save" size={16} />}>Save plan</Button>
           </div>
         </div>
-      )}
+      ), document.body)}
       {resolving && (
         <ConfirmDialog
           onClose={() => setResolving(null)}

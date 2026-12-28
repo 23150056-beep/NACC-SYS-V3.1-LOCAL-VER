@@ -7,7 +7,7 @@ import { useAssistant } from '../context/AssistantContext';
 import { useNowBoard, waitingLabel } from './assistant/useNowBoard';
 import { useCensus } from '../context/CensusContext';
 import {
-  Button, Icon, ConfirmDialog, RoleAccessPanel, ROLE_META, roleLabel,
+  Button, Icon, ConfirmDialog, RoleAccessPanel, ROLE_META, Segmented, roleLabel,
 } from '../ui';
 import { SEES_EVERY_RECORD, SOCIAL_WORK } from '../config/roles';
 import { screenIdFor, screensFor, tabIsActive, topTabsFor } from '../config/nav';
@@ -15,13 +15,14 @@ import { ACTION_META, eventDestination, eventText } from '../utils/activity';
 import UserAvatar from './UserAvatar';
 import { timeAgo } from '../utils/time';
 import { initialsOf } from '../utils/child';
+import { GLASS_OPTIONS, readGlass, saveGlass } from '../utils/glass';
 import GlobalSearch from './GlobalSearch';
 import './header-phone.css';
 
 // The header's initials chip keeps its amber when there is no picture.
 const AMBER_CHIP = { background: 'var(--amber-400)', color: 'var(--amber-900)', fontWeight: 800 };
 
-/* The chrome, on deep navy, 56px tall, identical on every screen.
+/* The chrome, a floating light bar 56px tall, identical on every screen.
  *
  * Left to right: who this office is, one search box, the handful of places
  * people actually go, then the things that are about YOU rather than about the
@@ -68,13 +69,14 @@ function Popover({ open, onClose, width, children, label }) {
       {children[0]}
       {open && (
         <div
+          className="racco-solid"
           role="group"
           aria-label={label}
           style={{
             // On a phone the menu hangs from the bar's foot at the screen's own
             // edges: anchored to its button it ran off the left of a 320 screen.
             ...(phone
-              ? { position: 'fixed', top: 'calc(var(--topbar-h) + 4px)', right: 8, width: `min(${width}px, calc(100vw - 16px))` }
+              ? { position: 'fixed', top: 'calc(var(--head-gap) + var(--topbar-h) + 4px)', right: 8, width: `min(${width}px, calc(100vw - 16px))` }
               : { position: 'absolute', top: 46, right: 0, width }),
             background: 'var(--surface)', border: '1px solid var(--border)',
             borderRadius: 'var(--radius-card)', boxShadow: 'var(--shadow-xl)',
@@ -94,12 +96,12 @@ function UtilityButton({ icon, label, on, badge = 0, onClick, ...rest }) {
       type="button" onClick={onClick} title={label} aria-label={label} aria-expanded={on} {...rest}
       style={{
         position: 'relative', width: 38, height: 38, borderRadius: '50%', border: 'none',
-        background: on ? 'rgba(255,255,255,0.22)' : 'var(--chrome-fill)', color: 'var(--chrome-ink)',
+        background: on ? 'var(--chrome-fill-strong)' : 'var(--chrome-fill)', color: 'var(--chrome-ink)',
         display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer',
         transition: 'background var(--dur-fast) var(--ease-out)',
       }}
-      onMouseEnter={(e) => { e.currentTarget.style.background = 'rgba(255,255,255,0.22)'; }}
-      onMouseLeave={(e) => { e.currentTarget.style.background = on ? 'rgba(255,255,255,0.22)' : 'var(--chrome-fill)'; }}
+      onMouseEnter={(e) => { e.currentTarget.style.background = 'var(--chrome-fill-strong)'; }}
+      onMouseLeave={(e) => { e.currentTarget.style.background = on ? 'var(--chrome-fill-strong)' : 'var(--chrome-fill)'; }}
     >
       <Icon name={icon} size={19} />
       {badge > 0 && (
@@ -165,7 +167,7 @@ function AssistantDoor({ showButton, onOpen }) {
       />
       {hint && (
         <div
-          role="note" aria-label="Tip: the assistant"
+          className="racco-solid" role="note" aria-label="Tip: the assistant"
           onKeyDown={(e) => { if (e.key === 'Escape') dismiss(); }}
           style={{
             position: 'absolute', top: 46, right: 0, width: 262, zIndex: 62, padding: '12px 14px',
@@ -230,7 +232,7 @@ export default function AppHeader() {
    * fit go to "More" instead. 206px is what the other four controls and the
    * gaps cost; each tab may shrink to 32px, and More is one more of them. */
   const phoneTabs = layout.phone
-    ? Math.max(1, Math.floor((layout.width - 206 - 32) / 34)) : tabs.length;
+    ? Math.max(1, Math.floor((layout.width - 212 - 32) / 34)) : tabs.length;
   /* From 480 to 899 (the rail is gone, "More" exists) the strip has what is left
    * after the logo, the search pill, the bell and the avatar - and at 480-~700
    * that is less than six tabs at their 36px minimum, so they drew over the
@@ -264,6 +266,7 @@ export default function AppHeader() {
   const [moreOpen, setMoreOpen] = useState(false);
   const [notifTab, setNotifTab] = useState('all');
   const [logoutOpen, setLogoutOpen] = useState(false);
+  const [glass, setGlass] = useState(readGlass);
   const accountRef = useRef(null);
 
   // Only one of these may be open at a time; two popovers overlapping in a
@@ -307,9 +310,10 @@ export default function AppHeader() {
 
   return (
     <header
+      className="racco-header"
       style={{
-        height: 'var(--topbar-h)', flex: 'none', background: 'var(--chrome)',
-        display: 'flex', alignItems: 'center', gap: layout.phone ? 6 : 16, padding: layout.phone ? '0 10px' : '0 16px',
+        height: 'var(--topbar-h)', flex: 'none', margin: 'var(--head-gap) var(--head-gap) 0',
+        display: 'flex', alignItems: 'center', gap: layout.phone ? 6 : 16, padding: layout.phone ? '0 4px' : '0 7px',
         position: 'relative', zIndex: 30,
       }}
     >
@@ -318,7 +322,7 @@ export default function AppHeader() {
       <div style={{ width: layout.brandWidth, flex: 'none', display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
         <img
           src="/racco-seal.webp" alt="" aria-hidden="true" width="34" height="34"
-          style={{ width: 34, height: 34, borderRadius: '50%', objectFit: 'cover', flex: 'none', boxShadow: '0 0 0 2px rgba(255,255,255,0.18)' }}
+          style={{ width: 34, height: 34, borderRadius: '50%', objectFit: 'cover', flex: 'none', boxShadow: '0 0 0 2px var(--chrome-line)' }}
         />
         {layout.brandTextOn && (
           <div style={{ lineHeight: 1.05, minWidth: 0 }}>
@@ -346,16 +350,16 @@ export default function AppHeader() {
               onClick={() => navigate(t.to)}
               style={{
                 position: 'relative', width: layout.tabWidth, minWidth: layout.phone ? 32 : 36, height: 44, border: 'none',
-                borderRadius: 'var(--radius-sm)', background: on ? 'rgba(255,255,255,0.12)' : 'transparent',
+                borderRadius: 'var(--radius-lg)', background: on ? 'var(--nav-on)' : 'transparent',
+                boxShadow: on ? 'var(--shadow-sm)' : 'none',
                 cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center',
-                color: on ? 'var(--chrome-ink)' : 'var(--chrome-ink-soft)', flex: '0 1 auto',
+                color: on ? 'var(--blue-700)' : 'var(--chrome-ink-soft)', flex: '0 1 auto',
                 transition: 'background var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out)',
               }}
-              onMouseEnter={(e) => { if (!on) e.currentTarget.style.background = 'rgba(255,255,255,0.08)'; }}
+              onMouseEnter={(e) => { if (!on) e.currentTarget.style.background = 'var(--chrome-fill)'; }}
               onMouseLeave={(e) => { if (!on) e.currentTarget.style.background = 'transparent'; }}
             >
               <Icon name={t.icon} size={21} strokeWidth={on ? 2.2 : 1.9} />
-              <span style={{ position: 'absolute', left: 14, right: 14, bottom: -6, height: 3, borderRadius: 3, background: on ? 'var(--amber-400)' : 'transparent' }} />
               {badge > 0 && (
                 /* Hung off the icon's corner from the tab's OWN width (a
                    percentage), not layout.tabWidth: the strip shrinks the
@@ -380,7 +384,7 @@ export default function AppHeader() {
               onClick={() => openOnly(moreOpen ? null : 'more')}
               style={{
                 position: 'relative', width: moreWidth, height: 44, border: 'none', borderRadius: 'var(--radius-sm)',
-                background: moreOpen ? 'rgba(255,255,255,0.12)' : 'transparent', cursor: 'pointer',
+                background: moreOpen ? 'var(--chrome-fill-strong)' : 'transparent', cursor: 'pointer',
                 display: 'flex', alignItems: 'center', justifyContent: 'center',
                 color: moreOpen ? 'var(--chrome-ink)' : 'var(--chrome-ink-soft)', flex: 'none',
               }}
@@ -510,7 +514,7 @@ export default function AppHeader() {
               border: 'none', borderRadius: 'var(--radius-pill)', background: 'var(--chrome-fill)',
               cursor: 'pointer', transition: 'background var(--dur-fast) var(--ease-out)',
             }}
-            onMouseEnter={(e) => { e.currentTarget.style.background = 'rgba(255,255,255,0.22)'; }}
+            onMouseEnter={(e) => { e.currentTarget.style.background = 'var(--chrome-fill-strong)'; }}
             onMouseLeave={(e) => { e.currentTarget.style.background = 'var(--chrome-fill)'; }}
           >
             <UserAvatar user={user} size={30} fallbackStyle={AMBER_CHIP} />
@@ -548,6 +552,11 @@ export default function AppHeader() {
                   dialog returns it somewhere. */}
               <MenuRow icon="key-round" label="Change password" sub="On My Profile"
                        onClick={() => { accountRef.current?.focus(); setMenuOpen(false); navigate('/profile?tab=notifications&password=1'); }} />
+            </div>
+            <div style={{ height: 1, background: 'var(--divider)' }} />
+            <div style={{ padding: '10px 15px 12px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
+              <span aria-hidden="true" style={{ fontWeight: 700, fontSize: 13, color: 'var(--text-strong)' }}>Glass</span>
+              <Segmented label="Glass" options={GLASS_OPTIONS} value={glass} onChange={(v) => { setGlass(v); saveGlass(v); }} />
             </div>
             <div style={{ height: 1, background: 'var(--divider)' }} />
             <div style={{ padding: 6 }}>

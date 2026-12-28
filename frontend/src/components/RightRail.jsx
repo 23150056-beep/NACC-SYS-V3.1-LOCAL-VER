@@ -31,7 +31,7 @@ const STATUS_TONE = {
 // Dashboard's own cards (CardHead) instead of the rail's smaller one.
 function RailCard({ icon, title, meta, children, footer, wide = false }) {
   return (
-    <div style={{ flex: 'none', background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 'var(--radius-card)', boxShadow: 'var(--shadow-card)', overflow: 'hidden' }}>
+    <div className="racco-glass" style={{ flex: 'none', background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 'var(--radius-card)', boxShadow: 'var(--shadow-card)', overflow: 'hidden' }}>
       <div style={{ padding: wide ? '12px 14px' : '11px 13px', borderBottom: '1px solid var(--divider)', display: 'flex', alignItems: 'center', gap: wide ? 10 : 8 }}>
         <Icon name={icon} size={wide ? 18 : 17} style={{ color: 'var(--blue-600)' }} />
         <span style={{ flex: 1, fontFamily: 'var(--font-sans)', fontWeight: 800, fontSize: wide ? 15 : 13, ...(wide ? { letterSpacing: '-0.01em' } : null), color: 'var(--text-strong)' }}>{title}</span>
@@ -93,7 +93,7 @@ export function CensusCard({ wide = false }) {
 
   return (
     <RailCard icon="line-chart" title={isPsych ? 'My caseload' : 'Census at a glance'} wide={wide}>
-      <div style={{ display: 'grid', gridTemplateColumns: wide ? 'repeat(auto-fit, minmax(140px, 1fr))' : '1fr 1fr', gap: 1, background: 'var(--divider)' }}>
+      <div className="racco-tiles" style={{ display: 'grid', gridTemplateColumns: wide ? 'repeat(auto-fit, minmax(140px, 1fr))' : '1fr 1fr', gap: 1, background: 'var(--divider)' }}>
         {railStats.map((s) => (
           <button
             key={s.label} type="button" onClick={() => navigate(s.to)}
@@ -269,7 +269,7 @@ export default function RightRail() {
   const layout = useLayout();
   return (
     <aside
-      className="racco-scroll"
+      className="racco-scroll racco-bleed"
       aria-label="At a glance"
       style={{ width: layout.rightRailWidth, flex: 'none', display: 'flex', flexDirection: 'column', gap: 12, overflowY: 'auto' }}
     >

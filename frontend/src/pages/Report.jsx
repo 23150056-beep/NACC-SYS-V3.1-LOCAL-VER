@@ -39,7 +39,7 @@ function KindTiles({ active, onChange, counts }) {
     refs.current[KINDS[to].id]?.focus();
   };
   return (
-    <div role="tablist" aria-label="What to show" className="racco-rep-tiles racco-no-print">
+    <div role="tablist" aria-label="What to show" className="racco-rep-tiles racco-tiles racco-glass racco-no-print">
       {KINDS.map((k, i) => {
         const on = k.id === active;
         return (
@@ -208,7 +208,7 @@ export default function Report() {
 
       <KindTiles active={tab} onChange={setTab} counts={counts} />
 
-      <div style={{ background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 'var(--radius-card)', boxShadow: 'var(--shadow-card)', overflow: 'hidden' }}>
+      <div className="racco-glass" style={{ background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 'var(--radius-card)', boxShadow: 'var(--shadow-card)', overflow: 'hidden' }}>
         {/* The search applies to whichever kind is open. */}
         <div className="racco-rep-toolbar racco-no-print" style={TOOLBAR}>
           <div className="racco-rep-search">

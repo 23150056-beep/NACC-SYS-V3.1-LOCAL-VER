@@ -257,7 +257,7 @@ export default function ScheduleCalendar({
   });
 
   return (
-      <div ref={rootRef} style={{ background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 'var(--radius-card)', boxShadow: 'var(--shadow-card)', overflow: 'hidden' }}>
+      <div ref={rootRef} className="racco-glass" style={{ background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 'var(--radius-card)', boxShadow: 'var(--shadow-card)', overflow: 'hidden' }}>
         <div style={{ height: 'max(520px, calc(100vh - 280px))' }}>
           <DnDCalendar
             localizer={localizer}

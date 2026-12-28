@@ -47,6 +47,7 @@ export default function MonitoringSummary({ rows, value, onChange, loading }) {
   const now = new Date();
   return (
     <div
+      className="racco-tiles racco-glass"
       role="group" aria-label="Monitoring summary. Press a tile to filter the list."
       style={{ display: 'grid', gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))`, gap: 1, background: 'var(--border)', border: '1px solid var(--border)', borderRadius: 'var(--radius-card)', boxShadow: 'var(--shadow-card)', overflow: 'hidden' }}
     >

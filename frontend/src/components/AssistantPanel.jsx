@@ -583,7 +583,7 @@ export default function AssistantPanel() {
           aria-labelledby={titleId}
           tabIndex={-1}
           onKeyDown={onKeyDown}
-          className={`racco-no-print racco-assistant-panel${docked ? ' is-docked' : ''}`}
+          className={`racco-no-print racco-solid racco-assistant-panel${docked ? ' is-docked' : ''}`}
         >
           <div className="as-head">
             <span aria-hidden="true" className="as-mark"><Icon name="sparkles" size={18} /></span>

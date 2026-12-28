@@ -133,7 +133,7 @@ export default function Dashboard() {
         </Alert>
       )}
       {/* Greeting + the things you came here to do. */}
-      <div style={{ ...cardStyle, padding: '12px 14px', display: 'flex', flexDirection: 'column', gap: 11 }}>
+      <div className="racco-glass" style={{ ...cardStyle, padding: '12px 14px', display: 'flex', flexDirection: 'column', gap: 11 }}>
         <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}>
           <h1 style={{ fontFamily: 'var(--font-sans)', fontWeight: 800, fontSize: 16, lineHeight: 1.2, letterSpacing: '-0.01em', color: 'var(--text-strong)' }}>
             {greeting()}, {firstName}
@@ -189,11 +189,11 @@ export default function Dashboard() {
       {/* A social worker gets the Census at a glance in this place instead
           (owner, 28 Oct 2026); everyone else keeps the pre-assessment card. */}
       {isStaff ? <CensusCard wide /> : (
-      <div style={{ ...cardStyle, border: '1px solid var(--blue-200)' }}>
+      <div className="racco-glass" style={{ ...cardStyle, border: '1px solid var(--blue-200)' }}>
         <div style={{ background: 'var(--blue-50)' }}>
           <CardHead level={2} icon="hourglass" tone="warning" title="Pre-assessments waiting on someone" meta={`${paCounts.notFinished} open`} />
         </div>
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 1, background: 'var(--divider)' }}>
+        <div className="racco-tiles" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 1, background: 'var(--divider)' }}>
           {[
             { label: 'Not yet started', n: Number(census.by_pre_assessment?.not_started) || 0, hint: 'Active children with no pre-assessment started', fg: 'var(--red-700)' },
             { label: 'In progress', n: paCounts.inProgress, hint: 'Started or being re-assessed, not finished', fg: 'var(--warning-700)' },
@@ -219,7 +219,7 @@ export default function Dashboard() {
           28 Oct 2026). */}
       {isStaff && <TodayCard wide />}
       {!isPsych && !isStaff && perPsych.length > 0 && (
-        <div style={cardStyle}>
+        <div className="racco-glass" style={cardStyle}>
           <CardHead level={2} title="Clinical team this range" meta="completed pre-assessments" />
           <div style={{ padding: '12px 14px', display: 'flex', flexDirection: 'column', gap: 10 }}>
             {perPsych.map((p) => (
@@ -245,7 +245,7 @@ export default function Dashboard() {
           asking for a decision today - straight after the figures, above the
           chart, so it is still read before anything is scrolled past. */}
       {gaps.length > 0 && (
-        <div style={{ ...cardStyle, border: '1px solid var(--red-200)' }}>
+        <div className="racco-glass" style={{ ...cardStyle, border: '1px solid var(--red-200)' }}>
           <div style={{ padding: '11px 14px', display: 'flex', alignItems: 'center', gap: 10, background: 'var(--red-50)', borderBottom: '1px solid var(--red-100)' }}>
             <IconChip icon="siren" tone="danger" style={{ background: 'var(--red-100)' }} />
             <span style={{ flex: 1, minWidth: 0 }}>
@@ -307,7 +307,7 @@ export default function Dashboard() {
       )}
 
       {/* Census. */}
-      <div style={cardStyle}>
+      <div className="racco-glass" style={cardStyle}>
         <div style={{ padding: '12px 14px 0', display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}>
           <div>
             <div className="racco-eyebrow" style={{ fontSize: 'var(--text-3xs)', marginBottom: 3 }}>Census</div>

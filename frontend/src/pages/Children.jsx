@@ -1124,7 +1124,7 @@ export default function Children() {
         value={tileKey} onChange={pickTile} loading={!loaded}
       />
 
-      <div style={{ background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 'var(--radius-card)', boxShadow: 'var(--shadow-card)', overflow: 'hidden' }}>
+      <div className="racco-glass" style={{ background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 'var(--radius-card)', boxShadow: 'var(--shadow-card)', overflow: 'hidden' }}>
         {/* Toolbar. Search, the counted status filters and the sort, all in
             the card's own header strip rather than floating above it — the
             filters and the rows they filter belong to the same object. */}

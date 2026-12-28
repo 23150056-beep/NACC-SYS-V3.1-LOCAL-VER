@@ -1,3 +1,4 @@
+import { createPortal } from 'react-dom';
 import React, { useEffect, useRef, useState } from 'react';
 import api from '../../api/client';
 import {
@@ -571,7 +572,7 @@ export default function ChildForm({ form, setForm, draftKey, psychologists, soci
     setFocusReq(null);
   }, [focusReq, step]);
   useEffect(() => { if (blockers.length === 0) setNeedOpen(false); }, [blockers.length]);
-  return (
+  return createPortal(
     <div className="racco-form-overlay" onClick={requestClose}>
       <form className="racco-form-shell" onSubmit={submit} onClick={(e) => e.stopPropagation()}>
         <div className="racco-form-head" style={{ padding: '18px 24px', borderBottom: '1px solid var(--border)', display: 'flex', alignItems: 'center', justifyContent: 'space-between', background: 'var(--ink-50)' }}>
@@ -1269,6 +1270,7 @@ export default function ChildForm({ form, setForm, draftKey, psychologists, soci
           )}
         </div>
       </form>
-    </div>
+    </div>,
+    document.body,
   );
 }

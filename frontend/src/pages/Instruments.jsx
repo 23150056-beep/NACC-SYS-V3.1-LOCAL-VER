@@ -1,3 +1,4 @@
+import { createPortal } from 'react-dom';
 import { useCallback, useEffect, useState } from 'react';
 import api from '../api/client';
 import { useActivity } from '../context/ActivityContext';
@@ -156,7 +157,7 @@ export default function Instruments() {
         </p>
       </div>
 
-      <div style={{ background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 'var(--radius-card)', boxShadow: 'var(--shadow-card)', overflow: 'hidden' }}>
+      <div className="racco-glass" style={{ background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 'var(--radius-card)', boxShadow: 'var(--shadow-card)', overflow: 'hidden' }}>
         {tab === 'catalog' ? (
           instruments.length === 0 ? (
             <EmptyState icon={<Icon name="clipboard-pen" size={24} />} title="No instruments in the catalog" description="Add the titles of the instruments you administer on paper." />
@@ -230,7 +231,7 @@ export default function Instruments() {
         />
       )}
 
-      {tpl && (
+      {tpl && createPortal((
         <div onClick={() => setTpl(null)} style={{ position: 'fixed', inset: 0, background: 'rgba(14,19,29,0.32)', display: 'flex', justifyContent: 'flex-end', zIndex: 70, animation: 'racco-fade-in var(--dur-base) var(--ease-out)' }}>
           <div onClick={(e) => e.stopPropagation()} style={{ width: 560, maxWidth: '94%', height: '100%', background: 'var(--surface)', boxShadow: 'var(--shadow-xl)', display: 'flex', flexDirection: 'column', animation: 'racco-slide-left var(--dur-slow) var(--ease-out)' }}>
             <div style={{ padding: '18px 20px', borderBottom: '1px solid var(--border)', display: 'flex', alignItems: 'center', justifyContent: 'space-between', background: 'var(--ink-50)' }}>
@@ -282,7 +283,7 @@ export default function Instruments() {
             </div>
           </div>
         </div>
-      )}
+      ), document.body)}
 
       {deactivating && (
         <ConfirmDialog

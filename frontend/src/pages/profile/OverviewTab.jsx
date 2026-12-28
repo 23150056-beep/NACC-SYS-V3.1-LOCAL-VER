@@ -50,7 +50,7 @@ export default function OverviewTab() {
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
       <div>
-          <div className="racco-eyebrow" style={{ marginBottom: 10 }}>At a glance</div>
+          <div className="racco-eyebrow racco-on-wall" style={{ marginBottom: 10 }}>At a glance</div>
           <div className="racco-profile-stats">
             {stats === null ? (
               [0, 1, 2].map((i) => <Skeleton key={i} height={96} radius="var(--radius-lg)" />)

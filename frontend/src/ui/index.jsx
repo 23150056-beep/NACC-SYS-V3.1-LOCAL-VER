@@ -185,6 +185,7 @@ export function Button({ children, variant = 'primary', size = 'md', iconLeft = 
 export function Card({ children, title = null, eyebrow = null, actions = null, footer = null, padding = 'var(--space-6)', interactive = false, accent = null, style = {} }) {
   return (
     <div
+      className="racco-glass"
       style={{ background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 'var(--radius-card)', boxShadow: 'var(--shadow-card)', overflow: 'hidden', position: 'relative', transition: interactive ? 'box-shadow var(--dur-base) var(--ease-out), transform var(--dur-base) var(--ease-out)' : 'none', ...style }}
       onMouseEnter={interactive ? (e) => { e.currentTarget.style.boxShadow = 'var(--shadow-lg)'; e.currentTarget.style.transform = 'translateY(-2px)'; } : undefined}
       onMouseLeave={interactive ? (e) => { e.currentTarget.style.boxShadow = 'var(--shadow-card)'; e.currentTarget.style.transform = 'translateY(0)'; } : undefined}
@@ -215,7 +216,7 @@ export function StatCard({ label, value, tone = 'brand', icon = null, trend = nu
   const c = tones[tone] || tones.brand;
   const up = trendDir === 'up';
   return (
-    <div style={{ background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 'var(--radius-card)', boxShadow: 'var(--shadow-card)', padding: '14px 16px', display: 'flex', flexDirection: 'column', gap: 7, ...style }}>
+    <div className="racco-glass" style={{ background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 'var(--radius-card)', boxShadow: 'var(--shadow-card)', padding: '14px 16px', display: 'flex', flexDirection: 'column', gap: 7, ...style }}>
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
         <span style={{ fontFamily: 'var(--font-sans)', fontWeight: 800, fontSize: 'var(--text-3xs)', letterSpacing: '0.09em', textTransform: 'uppercase', color: 'var(--text-muted)' }}>{label}</span>
         {icon && <span style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: 30, height: 30, borderRadius: 'var(--radius-control)', background: chipBg[tone] || chipBg.brand, color: c }}>{icon}</span>}
@@ -258,7 +259,7 @@ export function ConfidenceMeter({ value = 0, tone = 'brand', label = 'Confidence
 export function Alert({ children, tone = 'info', title = null, icon = null, disclaimer = false, style = {} }) {
   if (disclaimer) {
     return (
-      <div style={{ background: 'var(--ink-50)', borderLeft: '3px solid var(--ink-400)', borderRadius: 'var(--radius-sm)', padding: 'var(--space-3) var(--space-4)', fontSize: 'var(--text-sm)', color: 'var(--text-muted)', fontStyle: 'italic', lineHeight: 1.5, ...style }}>
+      <div className="racco-disclaimer" style={{ background: 'var(--ink-50)', borderLeft: '3px solid var(--ink-400)', borderRadius: 'var(--radius-sm)', padding: 'var(--space-3) var(--space-4)', fontSize: 'var(--text-sm)', color: 'var(--text-muted)', fontStyle: 'italic', lineHeight: 1.5, ...style }}>
         {title && <strong style={{ color: 'var(--text-body)', fontStyle: 'normal' }}>{title} </strong>}
         {children}
       </div>
@@ -983,7 +984,7 @@ export const PAGE = { display: 'flex', flexDirection: 'column', gap: 12, minWidt
  * where the title sat 300px away from the button that acted on it. */
 export function PageHeader({ title, subtitle = null, children = null, style = {} }) {
   return (
-    <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap', ...style }}>
+    <div className="racco-page-head racco-glass" style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap', ...style }}>
       <div style={{ minWidth: 0 }}>
         <h1 style={{ fontFamily: 'var(--font-sans)', fontWeight: 800, fontSize: 19, lineHeight: 1.2, letterSpacing: '-0.015em', color: 'var(--text-strong)' }}>{title}</h1>
         {subtitle && <p style={{ fontSize: 12.5, color: 'var(--text-muted)', marginTop: 2 }}>{subtitle}</p>}

@@ -159,7 +159,7 @@ export default function AuditTrail() {
       <div ref={top} style={{ scrollMarginTop: 8 }} />
       <PageHeader title="Audit trail" subtitle={SUBTITLE[role] || SUBTITLE.Staff} />
 
-      <div style={{ background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 'var(--radius-lg)', overflow: 'hidden' }}>
+      <div className="racco-glass" style={{ background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 'var(--radius-lg)', overflow: 'hidden' }}>
         <div style={{ padding: '10px 12px', display: 'flex', flexDirection: 'column', gap: 10, background: 'var(--ink-25)', borderBottom: '1px solid var(--divider)' }}>
           {isAdmin && (
             <FilterPills

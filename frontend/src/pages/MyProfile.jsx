@@ -103,7 +103,7 @@ export default function MyProfile() {
     <div style={{ ...PAGE, maxWidth: 1080 }}>
 
       {/* ---------------------------- header ---------------------------- */}
-      <div style={{ background: 'var(--surface)', border: '1px solid var(--border)',
+      <div className="racco-glass" style={{ background: 'var(--surface)', border: '1px solid var(--border)',
                     borderRadius: 'var(--radius-lg)', boxShadow: 'var(--shadow-sm)',
                     overflow: 'hidden', marginBottom: 18 }}>
         {/* The same gradient as the sign-in page, so the account screen and the

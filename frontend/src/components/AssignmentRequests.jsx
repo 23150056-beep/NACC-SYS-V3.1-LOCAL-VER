@@ -179,7 +179,7 @@ export default function AssignmentRequests({ onChanged }) {
       {(failed || requests.length > 0) && (
         <section
           aria-labelledby="assignment-requests-title"
-          style={{ background: 'var(--surface)', border: '1px solid var(--amber-200)', borderRadius: 'var(--radius-card)', boxShadow: 'var(--shadow-card)', overflow: 'hidden' }}
+          className="racco-glass" style={{ background: 'var(--surface)', border: '1px solid var(--amber-200)', borderRadius: 'var(--radius-card)', boxShadow: 'var(--shadow-card)', overflow: 'hidden' }}
         >
           <div style={{ padding: '11px 14px', display: 'flex', alignItems: 'center', gap: 10, background: 'var(--amber-50)', borderBottom: '1px solid var(--divider)' }}>
             <IconChip icon="user-plus" tone="warning" />

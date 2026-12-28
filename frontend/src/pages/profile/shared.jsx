@@ -51,7 +51,7 @@ export function StatTile({ icon, tone, value, label, hint }) {
   const colors = { brand: 'var(--blue-600)', amber: 'var(--amber-600)', success: 'var(--success-600)' };
   const soft = { brand: 'var(--blue-50)', amber: 'var(--amber-50)', success: 'var(--success-50)' };
   return (
-    <div style={{ background: 'var(--surface)', border: '1px solid var(--border)',
+    <div className="racco-glass" style={{ background: 'var(--surface)', border: '1px solid var(--border)',
                   borderRadius: 'var(--radius-lg)', boxShadow: 'var(--shadow-sm)',
                   padding: '16px 18px', display: 'flex', flexDirection: 'column', gap: 6 }}>
       <span style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center',

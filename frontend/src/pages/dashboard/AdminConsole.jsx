@@ -291,7 +291,7 @@ function SystemHealth({ health, version, recoveryKeySet }) {
   const flagged = rows.filter((r) => r.status === 'warn' || r.status === 'bad').length;
   const chip = bad ? ['var(--red-50)', 'var(--red-700)'] : flagged ? ['var(--warning-50)', 'var(--warning-700)'] : ['var(--success-50)', 'var(--success-700)'];
   return (
-    <div style={{ ...cardStyle, display: 'flex', flexDirection: 'column' }}>
+    <div className="racco-glass" style={{ ...cardStyle, display: 'flex', flexDirection: 'column' }}>
       <CardHead icon="heart-pulse" tone={bad ? 'danger' : flagged ? 'warning' : 'success'} title="System health">
         <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, height: 22, padding: '0 10px', borderRadius: 'var(--radius-pill)', background: chip[0], color: chip[1], fontWeight: 800, fontSize: 11.5 }}>
           <span aria-hidden="true" style={{ width: 6, height: 6, borderRadius: '50%', background: 'currentColor' }} />
@@ -376,7 +376,7 @@ function PeopleAccess({ people }) {
   const section = { padding: '11px 14px', borderTop: '1px solid var(--divider)' };
   const daysQuiet = (iso) => Math.max(0, Math.floor((Date.now() - new Date(iso).getTime()) / 86400000));
   return (
-    <div style={cardStyle}>
+    <div className="racco-glass" style={cardStyle}>
       <CardHead icon="users" tone="brand" title="People & access" meta={`${total} active ${plural(total, 'account', 'accounts')}`} />
       <div style={{ padding: '11px 14px', display: 'flex', gap: 6, flexWrap: 'wrap' }}>
         {roles.map(([role, n]) => (
@@ -477,7 +477,7 @@ function SecurityLog({ events, more }) {
   const [all, setAll] = useState(false);
   const shown = all ? events : events.slice(0, LOG_SHOWN);
   return (
-    <div style={{ ...cardStyle, display: 'flex', flexDirection: 'column' }}>
+    <div className="racco-glass" style={{ ...cardStyle, display: 'flex', flexDirection: 'column' }}>
       <CardHead icon="scroll-text" tone="neutral" title="Security log" meta="last 7 days" />
       <div style={{ flex: 1 }}>
         {events.length === 0 && (

@@ -65,11 +65,12 @@ function Shell({ children }) {
   const main = useRef(null);
   useLayoutEffect(() => { main.current?.scrollTo({ top: 0 }); }, [pathname]);
   return (
-    <div className="racco-shell" style={{ display: 'flex', flexDirection: 'column', height: '100%', background: 'var(--bg-app)', overflow: 'hidden' }}>
+    <div className="racco-shell" style={{ display: 'flex', flexDirection: 'column', height: '100%', overflow: 'hidden' }}>
+      <div className="racco-wallpaper" aria-hidden="true" />
       <AppHeader />
       <div className={`racco-shell-row${layout.dockOpen ? ' is-dock-open' : ''}`} style={{ flex: 1, minHeight: 0, display: 'flex', gap: layout.gap, padding: layout.pad, overflow: 'hidden' }}>
         {layout.leftRailOn && <Sidebar />}
-        <main ref={main} className="racco-scroll" style={{ flex: 1, minWidth: 0, overflowX: 'hidden', overflowY: 'auto', paddingRight: 2 }}>
+        <main ref={main} className="racco-scroll racco-bleed" style={{ flex: 1, minWidth: 0, overflowX: 'hidden', overflowY: 'auto' }}>
           <Suspense fallback={<RouteLoading />}>{children}</Suspense>
         </main>
         {layout.rightRailOn && <RightRail />}
