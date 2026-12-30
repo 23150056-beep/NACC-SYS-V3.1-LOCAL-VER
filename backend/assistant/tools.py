@@ -828,9 +828,44 @@ def _breakdown_named(words):
     return found.pop() if len(found) == 1 else None
 
 
+# Asking what the assistant itself is for, English and Tagalog. The whole
+# question has to be this, so nothing longer is ever taken over.
+_FILLERS = re.compile(r" (?:po|ba|naman|please|here)(?= )")
+_ASKS_WHAT_IT_DOES = re.compile(r"""
+    (?:\ (?:hi|hello|hey|good\ (?:morning|afternoon|evening)|kumusta|
+          magandang\ (?:umaga|hapon|gabi)|ok))*
+    \ (?:
+        help(?:\ me)?
+      | what(?:\ else)?\ can\ you\ do(?:\ for\ me)?
+      | what\ do\ you\ do
+      | what\ (?:can|should)\ i\ ask(?:\ you(?:\ about)?)?
+      | how\ can\ you\ help(?:\ me)?
+      | what\ can\ you\ help(?:\ me)?\ with
+      | what\ are\ you\ (?:able\ to\ do|for)
+      | what\ questions\ can\ i\ ask
+      | (?:anong|ano(?:\ ang)?)(?:\ mga)?\ (?:
+            kaya\ mo(?:ng\ gawin)?
+          | (?:pwede|puwede)(?:ng|\ kong)\ itanong(?:\ (?:sa\ iyo|sa\ yo|sayo))?
+          | (?:nagagawa|magagawa)\ mo
+          | maitutulong\ mo(?:\ sa\ akin)?)
+      | paano\ ka\ makakatulong(?:\ sa\ akin)?
+    )\ """, re.VERBOSE)
+
+
+def _asks_what_it_does(words):
+    """`words` is a question as _plain() gives it."""
+    return bool(_ASKS_WHAT_IT_DOES.fullmatch(_FILLERS.sub("", words)))
+
+
 def _rerouted(words, call, children, story):
     """(tool, args) where the words say the model took the wrong tool."""
     reason = call.args.get("reason")
+    if _asks_what_it_does(words):
+        # These reasons already answer with what can be asked.
+        if (call.ok and call.tool == "answer_directly"
+                and reason in (None, "unsupported", "general_knowledge")):
+            return None
+        return "answer_directly", {"reason": "unsupported"}
     period = _period_named(words)
 
     # A child's summary or a concern search may be about a child called Rain,
@@ -1313,6 +1348,8 @@ def correct_greeting(question, call):
         return call
     if call.args.get("reason") == "action_request":
         return call                       # already classified, and not a greeting
+    if _asks_what_it_does(_plain(question)):
+        return call                       # "Hi, what can you do?"
     words = _PUNCT.sub(" ", str(question or "").lower()).split()
     if words and len(words) <= 5 and words[0] in _GREETING_WORDS:
         return ToolCall(tool="answer_directly",

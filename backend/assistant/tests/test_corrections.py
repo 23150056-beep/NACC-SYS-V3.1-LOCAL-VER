@@ -1886,3 +1886,67 @@ class RoundSixTest(SimpleTestCase):
             with self.subTest(raw):
                 self.assertEqual(C, fixed(question, tool, raw).tool)
 
+
+
+class WhatItCanDoTest(SimpleTestCase):
+    ASKS = (
+        "What can you do?", "what can you do for me", "What do you do?",
+        "What can I ask?", "What can I ask you about?", "What should I ask?",
+        "What else can you do?", "How can you help me?",
+        "What can you help me with?", "What are you able to do?",
+        "What questions can I ask here?", "What are you for?", "Help", "help me!",
+        "Hi, what can you do?", "Good morning po, what can I ask you?",
+        "OK please help", "Ano ang kaya mong gawin?", "Anong kaya mong gawin?",
+        "Ano po ba ang mga kaya mo?", "Ano ang pwede kong itanong sa'yo?",
+        "Ano ang mga pwedeng itanong?", "Ano ang puwede kong itanong sa iyo?",
+        "Ano ang nagagawa mo?", "Ano magagawa mo po?",
+        "Paano ka makakatulong sa akin?", "Ano ang maitutulong mo sa akin?",
+        "Magandang umaga po, ano ang kaya mong gawin?",
+        "Kumusta, what can you do?",
+    )
+    CALLS = ((D, {"reason": "greeting_or_closing"}),
+             (D, {"reason": "action_request"}),
+             (A, {"when": "today"}))
+    ALONE = (
+        ("What can you do about Kim's absences", D, {"reason": "action_request"}),
+        ("What can I do today", A, {"when": "today"}),
+        ("What do you do when a child is absent", D, {"reason": "general_knowledge"}),
+        ("Help me find children with no consent", C, {}),
+        ("What can you tell me about CHILD", "get_child_summary", {"name": "CHILD"}),
+        ("Ano ang pwede kong gawin bukas", A, {"when": "tomorrow"}),
+        ("Good morning!", D, {"reason": "greeting_or_closing"}),
+        ("Salamat po", D, {"reason": "greeting_or_closing"}),
+        ("Kumusta po", D, {"reason": "greeting_or_closing"}),
+        ("Can you help me book a session", D, {"reason": "action_request"}),
+    )
+
+    def run_rules(self, question, tool, raw, **kwargs):
+        return tools.correct_greeting(question, fixed(question, tool, raw, **kwargs))
+
+    def test_the_answer_is_what_can_be_asked(self):
+        for question in self.ASKS:
+            for tool, raw in self.CALLS:
+                with self.subTest(question=question, tool=tool, raw=raw):
+                    call = self.run_rules(question, tool, raw)
+                    self.assertEqual((D, "unsupported"),
+                                     (call.tool, call.args.get("reason")))
+
+    def test_anything_longer_is_left_alone(self):
+        for question, tool, raw in self.ALONE:
+            call = tools.validate(tool, raw)
+            children = ["CHILD"] if "CHILD" in question else []
+            with self.subTest(question):
+                got = tools.correct_from_words(question, call, raw, children=children)
+                self.assertIs(call, got)
+                self.assertEqual(call, tools.correct_greeting(question, got))
+
+
+class WhatItCanDoAskTest(APITestCase):
+    def test_a_greeting_from_the_model_still_names_what_can_be_asked(self):
+        AssistantSetting.objects.update_or_create(pk=1, defaults={"enabled": True})
+        self.client.force_authenticate(person("sw@racco1.gov.ph", Role.STAFF))
+        with patch.object(services.OllamaClient, "choose_tool",
+                          lambda *a, **k: (D, {"reason": "greeting_or_closing"})):
+            data = self.client.post(
+                ASK, {"question": "Hi, what can you do?"}, format="json").data
+        self.assertEqual(tools.capability_text(Role.STAFF), data["result"]["text"])
