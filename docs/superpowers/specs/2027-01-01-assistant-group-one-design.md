@@ -31,6 +31,39 @@ findings are folded in below.
   (`test_casework_overview.py`), and reads its own endpoint.
 - No child's name reaches the model. Wording rules cover English and Tagalog.
 
+## 0. A simpler look, first
+
+Owner, 1 Jan 2027: "the current have too much details when I open it". Measured
+on a local copy at 1440 as all four roles, with the notice the demo shows: 98 to
+119 words and 10 to 12 controls on opening. For the social worker it also gave
+two numbers at once, "18 things need you" beside "Go through 2 children". The
+design below is 24 words and 8 controls. Mock-ups: the canvas page "Simpler look".
+
+- **Opening**: the orb, "Good evening, <name>", ONE button ("18 children need
+  you"), two questions (one for the role, and "How do I...?"), the box. Nothing
+  waiting: the button becomes one quiet line, "Nothing is waiting on you".
+- **One number.** It counts what this person can act on, and is the same in the
+  button, the list behind it, the one-by-one walk and the badge.
+- **The list is behind the button**: plain rows with one action each, then
+  "Show N more". "Go one by one" sits at its top. The ISA's "Good to know" and
+  the Officer's workload are in there, folded. On a child's record the opening
+  offers that child instead.
+- **Header**: the word "Assistant", a More button and Close. More holds New
+  conversation, Keep beside the page, Full screen and What can I ask?. The
+  status line appears only when something is wrong.
+- **The notice about the outside service stays in sight**, as one line under the
+  box with Details. Details says what is masked and that buttons send nothing.
+  It is never folded away completely: staff are typing about children. Where the
+  model runs on this machine the line says "English or Tagalog" instead.
+- **Answers**: no orb or frame on each one. The heading and the filter beside it
+  say what was understood, which is what the "Looking up..." line was for; an
+  answer with no filter keeps that line. One follow-up, no strip of starters
+  under it, and "Did this help?" as two small icons.
+- Colour for meaning only: amber stays for a row somebody is waiting on.
+
+Everything in the sections below is drawn in this look. Nothing is removed that
+cannot be reached in one press more.
+
 ## 1. One copy of the desk figures (groundwork)
 
 `useOverview` keeps its answer inside the Dashboard's console or casework desk,
@@ -176,6 +209,7 @@ list has been used.
 
 | Step | What | Size |
 |---|---|---|
+| 0 | The simpler look: opening, More menu, answers | medium |
 | 1 | Desk provider, health helper, the new links, the two overview additions | medium |
 | 2 | ISA and Officer lists, badge | medium |
 | 3 | How-to table, recognition, tests | medium |
@@ -183,7 +217,7 @@ list has been used.
 | 5 | How-to card, browse list, suggestion buttons | medium |
 | 6 | Checks below, `CLAUDE.md` | |
 
-Steps 1-2 and 3-5 do not wait for each other, so the lists can ship first. No
+Step 0 goes first, so the rest is drawn once. Steps 1-2 and 3-5 do not wait for each other, so the lists can ship first. No
 migration, no new endpoint, no setting: nothing for the deploy but the push.
 
 ## 7. How it will be checked
