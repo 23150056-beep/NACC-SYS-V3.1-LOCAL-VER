@@ -4282,6 +4282,37 @@ full freedom over layouts and additions. Design and what was left out:
   Missing tile on Results & Reports, a remark from a Monitoring row, sections
   in Settings, day headings in the audit trail.
 
+## Less scrolling: Records and the ISA's Dashboard
+
+Owner, 1 Jan 2027: fit each page "without scrolling too much", still readable,
+logic unchanged. These two first; any other page waits for the owner's OK.
+Design: `docs/superpowers/specs/2027-01-01-less-scrolling-design.md`.
+
+- **Records pages its list**: 10 rows (default), 25 or All, kept in
+  `localStorage` `nacc-records-rows`. In `Children.jsx` `visible` is the WHOLE
+  filtered list and `shown` the page; only the rows and phone cards read
+  `shown`. Export CSV, its logged count, the tiles and Previous/Next child must
+  keep reading `visible`. Any change of search, tab, tile, filter or sort goes
+  to page 1 (`listKey`); a background refresh does not. The page is kept in the
+  history entry, so Back from a child returns to it.
+- **The toolbar and column titles stick** inside `<main>`. The card is
+  `overflow: clip`: `hidden` makes it a scroller and nothing sticks. The titles
+  stick only while the table fits its card, which is measured.
+- **"All set" is muted**, so a row that needs something is the coloured one.
+  Psychologist caseloads start folded.
+- **The console folds queues at zero** into one "Nothing waiting: ..." line
+  (`foldClear`, the console's only; the casework desk still draws every tile).
+- **Health, People, Workload and Security are four tabs of one card**
+  (`ConsoleTabs`). All four stay mounted, `hidden`, or a Test's answer is lost
+  on a switch. A tab wears a badge only when something inside wants a look. The
+  lockout badge reads the queue, not the log, which keeps the newest five. The
+  recovery-key warning stands above the tabs.
+- **A zero is never red**: Reminders and the pre-assessment labels are muted
+  at 0, on every role's Dashboard.
+- **The assistant's first-time tip is a line under the header**, not a popover
+  over the page. Under 1024px the round launcher slides away on scrolling down
+  and returns on scrolling up, at the foot, on a new screen and for the keyboard.
+
 ## The public homepage
 
 Owner, 28 Dec 2026 ("minimal as possible", approved from a mock).

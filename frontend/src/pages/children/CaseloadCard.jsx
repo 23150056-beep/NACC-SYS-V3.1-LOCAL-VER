@@ -9,15 +9,15 @@ import './records.css';
  * (owner, 30 Sep 2026: "not pain in the eye ... it's messing up this
  * module"). Now it is its own quiet section: one line per psychologist, the
  * busiest first, a bar to compare them at a glance, amber - not red - from
- * five, as the Assignment step's picker marks it. It can be folded away, and
- * stays folded on this device.
+ * five, as the Assignment step's picker marks it. It starts folded to one
+ * line, and stays open on this device once opened.
  */
 const KEY = 'nacc-caseload-open';
 const HEAVY = 5;
 
 export default function CaseloadCard({ psychologists }) {
   const [open, setOpen] = useState(() => {
-    try { return localStorage.getItem(KEY) !== 'false'; } catch { return true; }
+    try { return localStorage.getItem(KEY) === 'true'; } catch { return false; }
   });
   const toggle = () => setOpen((v) => {
     try { localStorage.setItem(KEY, String(!v)); } catch { /* private browsing */ }

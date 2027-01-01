@@ -99,6 +99,11 @@ export default function Dashboard() {
     [stats.pre_assessed_per_psychologist],
   );
 
+  // The ISA's figures and clinical team share a line where there is room.
+  const isIsa = role === 'Administrator';
+  const paired = isIsa && layout.paneWidth >= 740 && perPsych.length > 0;
+  const paColumns = !paired && layout.paneWidth >= 500;
+
   // The figures. A social worker gets the Census at a glance in this place
   // (owner, 28 Oct 2026); everyone else the pre-assessment card.
   const paCard = (
@@ -106,7 +111,7 @@ export default function Dashboard() {
       <div style={{ background: 'var(--blue-50)' }}>
         <CardHead level={2} icon="hourglass" tone="warning" title="Pre-assessments waiting on someone" meta={`${paCounts.notFinished} open`} />
       </div>
-      <div className="racco-tiles" style={{ display: 'grid', gridTemplateColumns: layout.paneWidth >= 500 ? 'repeat(3, minmax(0, 1fr))' : 'minmax(0, 1fr)', gap: 1, background: 'var(--divider)' }}>
+      <div className="racco-tiles" style={{ display: 'grid', gridTemplateColumns: paColumns ? 'repeat(3, minmax(0, 1fr))' : 'minmax(0, 1fr)', gap: 1, background: 'var(--divider)' }}>
         {[
           { label: 'Not yet started', n: Number(census.by_pre_assessment?.not_started) || 0, hint: 'Active children with no pre-assessment started', fg: 'var(--red-700)' },
           { label: 'In progress', n: paCounts.inProgress, hint: 'Started or being re-assessed, not finished', fg: 'var(--warning-700)' },
@@ -116,8 +121,8 @@ export default function Dashboard() {
              Monitoring counts it), with the finished count in the hint. */
           { label: 'In Pre-Assessment', n: paCounts.notFinished, hint: `Not finished yet · ${paCounts.finished} completed${paCounts.reassessing ? ` · ${paCounts.reassessing} re-assessing` : ''}`, fg: 'var(--blue-700)' },
         ].map((b) => (
-          <div key={b.label} className={`dash-figure${layout.paneWidth >= 500 ? '' : ' is-row'}`}>
-            <span style={{ fontFamily: 'var(--font-sans)', fontWeight: 800, fontSize: 'var(--text-3xs)', letterSpacing: '0.08em', textTransform: 'uppercase', color: b.fg }}>{b.label}</span>
+          <div key={b.label} className={`dash-figure${paColumns ? '' : ' is-row'}`}>
+            <span style={{ fontFamily: 'var(--font-sans)', fontWeight: 800, fontSize: 'var(--text-3xs)', letterSpacing: '0.08em', textTransform: 'uppercase', color: b.n ? b.fg : 'var(--text-muted)' }}>{b.label}</span>
             <span style={{ fontFamily: 'var(--font-display)', fontWeight: 800, fontSize: 32, lineHeight: 1, color: 'var(--text-strong)', fontVariantNumeric: 'tabular-nums' }}>{b.n}</span>
             <span style={{ fontSize: 12, lineHeight: 1.45, color: 'var(--text-muted)' }}>{b.hint}</span>
           </div>
@@ -128,7 +133,7 @@ export default function Dashboard() {
   const figures = (
     <>
       {!layout.rightRailOn && !isStaff && <CensusCard wide />}
-      {isStaff ? <CensusCard wide /> : paCard}
+      {isStaff ? <CensusCard wide /> : !isIsa && paCard}
     </>
   );
   // With no third column the day sits right after the figures, not at the foot.
@@ -234,7 +239,13 @@ export default function Dashboard() {
       {isPsych && <AssignmentRequests />}
       {figures}
       {isPsych && <>{day}<MarkSessions /></>}
-      {role === 'Administrator' && <>{day}{team}{reminders}</>}
+      {isIsa && (
+        <>
+          {day}
+          {paired ? <div className="dash-pair">{paCard}{team}</div> : <>{paCard}{team}</>}
+          {reminders}
+        </>
+      )}
       {isStaff && <>{day}{reminders}</>}
       {isPsych && reminders}
       {role === 'Officer' && (

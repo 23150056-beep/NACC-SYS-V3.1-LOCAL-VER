@@ -11,7 +11,6 @@
 }
 .racco-rec-chip[data-tone="danger"] { background: var(--red-50); color: var(--red-700); }
 .racco-rec-chip[data-tone="amber"] { background: var(--amber-50); color: var(--amber-700); }
-.racco-rec-chip[data-tone="success"] { background: var(--success-50); color: var(--success-700); }
 .racco-rec-chip[data-tone="brand"] { background: var(--blue-50); color: var(--blue-700); }
 .racco-rec-chip[data-tone="faint"] { background: transparent; color: var(--text-muted); font-weight: 600; padding-left: 0; }
 .racco-rec-dot { width: 6px; height: 6px; border-radius: 50%; flex: none; }
@@ -66,6 +65,33 @@ button.racco-rec-chip { border: 1px solid currentColor; cursor: pointer; margin:
 
 .racco-rec-legend { font-size: 11.5px; color: var(--text-muted); line-height: 1.45; }
 
+/* ---- What stays in view while the list scrolls ----
+ * Inside <main>, whose padding (--bleed-y) sticky offsets count from: minus
+ * that puts the bar under the header, with no strip of rows showing above it.
+ * Below the header's own menus. The colours come from .racco-solid. */
+.racco-rec-stick { position: sticky; top: calc(-1 * var(--bleed-y, 0px)); z-index: 4; }
+/* A control the keyboard reaches is scrolled clear of them. */
+.racco-rec-row button, .racco-rec-card button { scroll-margin-top: var(--rec-stuck, 0px); }
+
+/* ---- The footer: count, rows a page, Previous / Next ---- */
+.racco-rec-foot {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px;
+  padding: 5px 12px; background: var(--ink-25); border-top: 1px solid var(--divider);
+}
+.racco-rec-count { font-weight: 600; font-size: 13px; color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.racco-rec-count strong { color: var(--text-strong); }
+.racco-rec-rows { display: inline-flex; align-items: center; gap: 6px; margin-left: auto; font-weight: 600; font-size: 13px; color: var(--text-muted); }
+.racco-rec-rows > span { display: block; width: 74px; }
+.racco-rec-pages { display: flex; align-items: center; gap: 10px; }
+.racco-rec-count + .racco-rec-pages { margin-left: auto; }
+.racco-rec-page {
+  display: inline-flex; align-items: center; justify-content: center; gap: 4px;
+  height: 32px; padding: 0 12px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm);
+  background: var(--surface); font-family: var(--font-sans); font-weight: 700; font-size: 12.5px;
+  color: var(--text-body); cursor: pointer;
+}
+.racco-rec-page[aria-disabled="true"] { opacity: 0.5; cursor: not-allowed; }
+
 /* ---- Phone cards (the list switches to these under 640px) ---- */
 .racco-rec-cards { list-style: none; margin: 0; padding: 0; }
 .racco-rec-card {
@@ -80,6 +106,11 @@ button.racco-rec-chip { border: 1px solid currentColor; cursor: pointer; margin:
   color: var(--text-strong); text-align: left; cursor: pointer;
 }
 .racco-rec-card-sub { font-size: 13px; line-height: 1.35; color: var(--text-muted); margin-top: 1px; }
+/* Under the name, not under the avatar (32 and its 10px gap). */
+.racco-rec-card-line, .racco-rec-card[data-closed="false"] .racco-rec-card-chips { padding-left: 42px; }
+.racco-rec-card-line { margin-top: 4px; font-size: 13px; line-height: 1.45; color: var(--text-muted); }
+.racco-rec-ok { display: inline-block; white-space: nowrap; }
+.racco-rec-ok svg { display: inline; vertical-align: -2px; margin-right: 3px; }
 .racco-rec-card-chips { display: flex; flex-wrap: wrap; gap: 6px 6px; margin-top: 8px; }
 .racco-rec-card-chips .racco-rec-chip { font-size: 13px; padding: 3px 10px; }
 .racco-rec-card-note { margin: 8px 0 0; font-size: 13px; line-height: 1.4; color: var(--text-muted);
@@ -90,6 +121,9 @@ button.racco-rec-chip { border: 1px solid currentColor; cursor: pointer; margin:
   /* A finger-sized target: the eye, Reopen, the caseload's Hide/Show. */
   .racco-rec-tap { min-width: 44px; min-height: 44px; }
   .racco-rec-hint { display: none; }
+  /* The tile sets its padding inline. Records only: other screens share
+   * the tile classes. */
+  .racco-rec-tiles > .racco-queue-tile { padding-top: 8px !important; padding-bottom: 5px !important; }
   button.racco-rec-chip { min-height: 44px; padding: 3px 14px; }
   /* The toolbar's own controls, at the size a finger needs. The Input and
    * the shared Segmented/FilterPills set their sizes inline, hence !important. */
@@ -101,4 +135,7 @@ button.racco-rec-chip { border: 1px solid currentColor; cursor: pointer; margin:
   .racco-rec-wide { width: 100% !important; }
   .racco-rec-clear { min-width: 44px; min-height: 44px; }
   .racco-rec-empty button { min-height: 44px; }
+  .racco-rec-page, .racco-rec-rows select { height: 44px !important; }
+  .racco-rec-rows > span { width: 84px; }
+  .racco-rec-pages { flex: 1 1 100%; justify-content: space-between; }
 }

@@ -24,6 +24,8 @@
   transition: transform var(--dur-fast) var(--ease-out);
 }
 .racco-assistant-launcher:hover { transform: translateY(-2px); }
+/* Out of the way while the page scrolls down (AssistantPanel.jsx). */
+.racco-assistant-launcher[data-tucked="true"]:not(:focus-visible) { transform: translateY(100px); pointer-events: none; }
 /* The global focus rule makes what it rings position: relative with small
    corners: it threw the launcher to the top of the page, squared off. */
 .racco-shell .racco-assistant-launcher:focus-visible { position: fixed; z-index: 60; border-radius: 50%; }
@@ -264,6 +266,7 @@ html .racco-shell .racco-assistant-panel.is-full {
 .as-dots span { width: 7px; height: 7px; border-radius: 50%; background: var(--brand); }
 @media (prefers-reduced-motion: reduce) {
   .as-dots span, .racco-assistant-panel { animation: none !important; transition: none !important; }
+  .racco-assistant-launcher { transition: none; }
   .racco-assistant-launcher:hover { transform: none; }
 }
 .as-rate { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--text-muted); }

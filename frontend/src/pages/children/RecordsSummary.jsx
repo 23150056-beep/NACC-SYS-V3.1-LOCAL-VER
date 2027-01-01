@@ -45,9 +45,9 @@ export default function RecordsSummary({ rows, apptsByChild, tiles, value, onCha
   const cols = paneWidth >= 700 ? 4 : 2;
   return (
     <div
-      className="racco-tiles racco-glass"
+      className="racco-tiles racco-rec-tiles racco-glass"
       role="group" aria-label="Records summary. Press a tile to filter the list."
-      style={{ display: 'grid', gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))`, gap: 1, background: 'var(--border)', border: '1px solid var(--border)', borderRadius: 'var(--radius-card)', boxShadow: 'var(--shadow-card)', overflow: 'hidden', marginBottom: 16 }}
+      style={{ display: 'grid', gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))`, gap: 1, background: 'var(--border)', border: '1px solid var(--border)', borderRadius: 'var(--radius-card)', boxShadow: 'var(--shadow-card)', overflow: 'hidden' }}
     >
       {tiles.map((t) => {
         const n = rows.filter((c) => inTile(t.key, c, apptsByChild)).length;
@@ -64,14 +64,17 @@ export default function RecordsSummary({ rows, apptsByChild, tiles, value, onCha
             style={{
               background: on ? 'var(--blue-50)' : 'var(--surface)', border: 'none', textAlign: 'left',
               borderBottom: on ? '3px solid var(--blue-500)' : '3px solid transparent',
-              padding: '14px 16px 11px', display: 'flex', flexDirection: 'column', gap: 5, minWidth: 0,
+              padding: '10px 14px 7px', display: 'flex', flexDirection: 'column', gap: 3, minWidth: 0,
               fontFamily: 'var(--font-sans)', cursor: 'pointer',
             }}
           >
-            <span style={{ fontFamily: 'var(--font-display)', fontWeight: 800, fontSize: 28, lineHeight: 1, color: warn ? 'var(--amber-700)' : live ? 'var(--text-strong)' : 'var(--text-muted)', fontVariantNumeric: 'tabular-nums' }}>
-              {loading ? '–' : n}
+            {/* The number beside its label: a line less on every tile. */}
+            <span style={{ display: 'flex', alignItems: 'center', gap: 9, minWidth: 0 }}>
+              <span style={{ fontFamily: 'var(--font-display)', fontWeight: 800, fontSize: 28, lineHeight: 1, color: warn ? 'var(--amber-700)' : live ? 'var(--text-strong)' : 'var(--text-muted)', fontVariantNumeric: 'tabular-nums' }}>
+                {loading ? '–' : n}
+              </span>{' '}
+              <span style={{ fontWeight: 700, fontSize: 14, lineHeight: '18px', color: live ? 'var(--text-strong)' : 'var(--text-muted)', minWidth: 0 }}>{t.label}</span>
             </span>
-            <span style={{ fontWeight: 700, fontSize: 14, lineHeight: '19px', color: live ? 'var(--text-strong)' : 'var(--text-muted)' }}>{t.label}</span>
             <span className="racco-rec-hint">{t.hint}</span>
           </button>
         );

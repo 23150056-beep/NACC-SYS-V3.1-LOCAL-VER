@@ -398,6 +398,28 @@ export default function AssistantPanel() {
     return () => document.body.classList.remove('as-has-launcher');
   }, [floating]);
 
+  /* The launcher slides away while the page is read downward and comes back on
+   * the way up, at the foot, on a new screen, and for the keyboard (the CSS
+   * leaves a focus-visible one alone). A page that does not scroll sends no
+   * scroll, so it is always there. */
+  const [tucked, setTucked] = useState(false);
+  useEffect(() => {
+    setTucked(false);
+    if (!floating) return undefined;
+    let last = 0;
+    const onScroll = (e) => {
+      const box = e.target;
+      if (!box.matches?.('.racco-shell main')) return;
+      const y = box.scrollTop;
+      if (y <= 0 || y + box.clientHeight >= box.scrollHeight - 4) setTucked(false);
+      else if (Math.abs(y - last) < 6) return;
+      else setTucked(y > last);
+      last = y;
+    };
+    document.addEventListener('scroll', onScroll, true);
+    return () => document.removeEventListener('scroll', onScroll, true);
+  }, [floating, pathname]);
+
   // Whatever had focus when the panel opened gets it back when it closes (the
   // header button, the launcher, the page's own control) - the launcher when
   // that is gone. Taken in a layout effect: it runs before the dialog
@@ -806,6 +828,7 @@ export default function AssistantPanel() {
         onClick={toggleAssistant}
         className="racco-no-print racco-assistant-launcher racco-btn"
         data-open={open}
+        data-tucked={tucked && !open}
         aria-expanded={open}
         aria-controls={panelId}
         aria-keyshortcuts="Control+/ Meta+/"

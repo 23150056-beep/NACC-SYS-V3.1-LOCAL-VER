@@ -73,6 +73,8 @@ export function CensusCard({ wide = false }) {
   const byPa = census.by_pre_assessment || {};
   const pa = preAssessmentCounts(byPa);
   const reNote = pa.reassessing ? ` · ${pa.reassessing} re-assessing` : '';
+  // Red only while there is something to be reminded of.
+  const gapColor = gaps.length ? 'var(--red-700)' : 'var(--text-muted)';
 
   /* Four numbers, and each one is a link to the screen that explains it —
    * a count you cannot act on is decoration. */
@@ -81,13 +83,13 @@ export function CensusCard({ wide = false }) {
     // Not finished = not started + in progress + re-assessing, as Monitoring counts it (owner, 15 Nov 2026; 18 Dec 2026).
     { label: 'In Pre-Assessment', value: pa.notFinished, hint: `${pa.finished} completed${reNote}`, color: 'var(--blue-600)', to: '/monitoring' },
     { label: 'Today', value: today.length, hint: 'appointments', color: 'var(--text-body)', to: '/schedule' },
-    { label: 'Reminders', value: gaps.length, hint: gapHint, color: 'var(--red-700)', to: '/' },
+    { label: 'Reminders', value: gaps.length, hint: gapHint, color: gapColor, to: '/' },
   ] : [
     { label: 'Active', value: census.active ?? 0, hint: 'children in care', color: 'var(--success-700)', to: '/children' },
     // A live re-assessment (the child is already Completed) counts as in progress, as Monitoring shows it.
     { label: 'Pre-assessed', value: byPa.completed ?? 0, hint: `${pa.inProgress} in progress`, color: 'var(--blue-600)', to: '/monitoring' },
     { label: 'Archived', value: census.inactive ?? 0, hint: 'terminated cases', color: 'var(--text-body)', to: '/children?status=inactive' },
-    { label: 'Reminders', value: gaps.length, hint: gapHint, color: 'var(--red-700)', to: '/' },
+    { label: 'Reminders', value: gaps.length, hint: gapHint, color: gapColor, to: '/' },
   ];
 
   // On the Dashboard the reminders are further down the same page.

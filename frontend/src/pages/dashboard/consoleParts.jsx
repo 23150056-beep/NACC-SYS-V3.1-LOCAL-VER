@@ -45,7 +45,7 @@ export function SubHead({ children, meta }) {
   return (
     <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 8, marginBottom: 8 }}>
       <span className="racco-eyebrow" style={{ fontSize: 'var(--text-3xs)' }}>{children}</span>
-      {meta && <span style={{ fontWeight: 600, fontSize: 11.5, color: 'var(--text-muted)' }}>{meta}</span>}
+      {meta && <span style={{ fontWeight: 600, fontSize: 11.5, color: 'var(--text-muted)', whiteSpace: 'nowrap' }}>{meta}</span>}
     </div>
   );
 }
@@ -152,7 +152,7 @@ function rowSizes(n, cols) {
   return sizes;
 }
 
-function Tile({ queue, urgent, tight, open, onToggle, panelId, span }) {
+function Tile({ queue, urgent, tight, row, open, onToggle, panelId, span }) {
   const navigate = useNavigate();
   const [hover, setHover] = useState(false);
   const meta = QUEUES[queue.key];
@@ -164,20 +164,23 @@ function Tile({ queue, urgent, tight, open, onToggle, panelId, span }) {
   const lines = tight ? 2 : 1; // phones: reserve two lines so hints line up across a row
   const label = meta.label[queue.count === 1 ? 0 : 1];
   const interactive = expandable || (live && !!queue.link);
+  const chevron = interactive && (
+    <Icon name={open ? 'chevron-down' : 'chevron-right'} size={17} style={{ color: hover || open ? 'var(--blue-600)' : 'var(--ink-400)', transition: 'transform var(--dur-fast) var(--ease-out)' }} />
+  );
+  // `row`: a tile with its line to itself reads across, at about half the height.
   const body = (
     <>
-      <span style={{ display: 'flex', alignItems: 'center', gap: 10, marginRight: 4 }}>
+      <span style={{ display: 'flex', alignItems: 'center', gap: 10, marginRight: row ? 0 : 4 }}>
         <IconChip icon={meta.icon} tone={action ? 'warning' : 'neutral'} size={30} style={live ? undefined : { color: 'var(--text-faint)' }} />
         <span style={{ fontFamily: 'var(--font-display)', fontWeight: 800, fontSize: 30, lineHeight: 1, color: live ? 'var(--text-strong)' : 'var(--text-faint)', fontVariantNumeric: 'tabular-nums' }}>{queue.count}</span>
-        <span style={{ flex: 1 }} />
-        {interactive && (
-          <Icon name={open ? 'chevron-down' : 'chevron-right'} size={17} style={{ color: hover || open ? 'var(--blue-600)' : 'var(--ink-400)', transition: 'transform var(--dur-fast) var(--ease-out)' }} />
-        )}
+        {!row && <span style={{ flex: 1 }} />}
+        {!row && chevron}
       </span>
-      <span style={{ display: 'flex', flexDirection: 'column', gap: 2, minWidth: 0 }}>
-        <span style={{ fontWeight: 800, fontSize: 13, lineHeight: '17px', minHeight: 17 * lines, color: live ? 'var(--text-strong)' : 'var(--text-muted)' }}>{label}</span>
-        <span style={{ fontSize: 11.5, lineHeight: '16px', minHeight: 16 * lines, color: 'var(--text-muted)', overflowWrap: 'break-word', wordBreak: 'normal' }}>{queue.hint}</span>
+      <span style={{ display: 'flex', flexDirection: 'column', gap: row ? 0 : 2, minWidth: 0, flex: row ? 1 : undefined }}>
+        <span style={{ fontWeight: 800, fontSize: 13, lineHeight: '17px', minHeight: row ? undefined : 17 * lines, color: live ? 'var(--text-strong)' : 'var(--text-muted)' }}>{label}</span>
+        <span style={{ fontSize: 11.5, lineHeight: '16px', minHeight: row ? undefined : 16 * lines, color: 'var(--text-muted)', overflowWrap: 'break-word', wordBreak: 'normal' }}>{queue.hint}</span>
       </span>
+      {row && chevron}
     </>
   );
   // The amber bar is a border, not a box-shadow: an inline shadow would also
@@ -188,8 +191,8 @@ function Tile({ queue, urgent, tight, open, onToggle, panelId, span }) {
     gridColumn: `span ${span}`,
     background: hover || open ? 'var(--ink-25)' : 'var(--surface)', border: 'none', textAlign: 'left',
     borderLeft: action ? '3px solid var(--amber-400)' : 'none',
-    padding: action ? '12px 8px 12px 11px' : '12px 8px 12px 14px',
-    display: 'flex', flexDirection: 'column', gap: 7, minWidth: 0,
+    padding: action ? `${row ? 9 : 12}px 8px ${row ? 9 : 12}px 11px` : `${row ? 9 : 12}px 8px ${row ? 9 : 12}px 14px`,
+    display: 'flex', flexDirection: row ? 'row' : 'column', alignItems: row ? 'center' : undefined, gap: row ? 14 : 7, minWidth: 0,
     fontFamily: 'var(--font-sans)', width: '100%',
   };
   if (!interactive) {
@@ -290,12 +293,41 @@ function QueuePanel({ queue, id, onChanged }) {
   );
 }
 
-function TileSkeletons({ groups, cols }) {
+/* The queues at zero, under `foldClear`: a line of names instead of a tile each.
+ * What the good case is stays with the name, as a title and for a screen reader. */
+function ClearLine({ queues }) {
+  return (
+    <p className="dash-clear">
+      <Icon name="check-circle" size={14} style={{ flex: 'none', marginTop: 2, color: 'var(--success-700)' }} />
+      <span>
+        Nothing waiting:{' '}
+        {queues.map((q, i) => (
+          <Fragment key={q.key}>
+            <span title={q.hint}>{QUEUES[q.key].label[1]}<span className="racco-sr-only">: {q.hint}</span></span>
+            {i < queues.length - 1 && ', '}
+          </Fragment>
+        ))}
+      </span>
+    </p>
+  );
+}
+
+function TileSkeletons({ groups, cols, slim }) {
   return (
     <div aria-hidden="true">
       {groups.map((g, gi) => (
         <div key={g.key} style={{ borderTop: gi ? '1px solid var(--divider)' : 'none' }}>
           <QueueLabel meta="">{g.label}</QueueLabel>
+          {/* `slim`: one row and the clear line, so the page moves little when the answer lands. */}
+          {slim ? (
+            <div style={{ borderTop: '1px solid var(--divider)' }}>
+              <div style={{ padding: '10px 14px', display: 'flex', alignItems: 'center', gap: 14 }}>
+                <Skeleton width={30} height={30} radius="var(--radius-control)" />
+                <Skeleton width="45%" height={26} />
+              </div>
+              <div style={{ padding: '9px 14px', borderTop: '1px solid var(--divider)' }}><Skeleton width="70%" height={13} /></div>
+            </div>
+          ) : (
           <div className="racco-tiles" style={{ display: 'grid', gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))`, gap: 1, background: 'var(--divider)', borderTop: '1px solid var(--divider)' }}>
             {[0, 1, 2, 3].map((i) => (
               <div key={i} style={{ background: 'var(--surface)', padding: '12px 14px', display: 'flex', flexDirection: 'column', gap: 9 }}>
@@ -308,6 +340,7 @@ function TileSkeletons({ groups, cols }) {
               </div>
             ))}
           </div>
+          )}
         </div>
       ))}
     </div>
@@ -334,7 +367,7 @@ export function ConsoleError({ message, onRetry, busy, canRetry }) {
   );
 }
 
-export function NeedsYouNow({ needs, groups, footer, loadingText, error, canRetry, busy, onRetry, onChanged, cols, tight }) {
+export function NeedsYouNow({ needs, groups, footer, loadingText, error, canRetry, busy, onRetry, onChanged, cols, tight, foldClear }) {
   const [openKey, setOpenKey] = useState(null);
   // The list that is open is forgotten once its queue has nothing to show (it
   // emptied, or a refresh cut its rows). Left remembered, it hides while the
@@ -391,20 +424,23 @@ export function NeedsYouNow({ needs, groups, footer, loadingText, error, canRetr
         // The panel goes in after the last tile of the row the opened tile is in.
         // Rows are filled, never left with a grey gap: a lone last tile takes
         // one from the row before it, and each row shares the width.
-        const sizes = rowSizes(queuesHere.length, cols);
+        const tiles = foldClear ? queuesHere.filter((q) => q.count > 0) : queuesHere;
+        const clear = foldClear ? queuesHere.filter((q) => q.count === 0) : [];
+        const sizes = rowSizes(tiles.length, cols);
         const rowOf = sizes.flatMap((size, r) => Array(size).fill(r));
-        const openedRow = opened ? rowOf[queuesHere.indexOf(opened)] : -1;
+        const openedRow = opened ? rowOf[tiles.indexOf(opened)] : -1;
         return (
           <div key={g.key} onKeyDown={closeOnEscape} style={{ borderTop: gi ? '1px solid var(--divider)' : 'none' }}>
             <QueueLabel meta={`${items} ${plural(items, 'item', 'items')}`}>{g.label}</QueueLabel>
-            <div className="racco-tiles" style={{ display: 'grid', gridTemplateColumns: 'repeat(12, minmax(0, 1fr))', gap: 1, background: 'var(--divider)', borderTop: '1px solid var(--divider)' }}>
-              {queuesHere.flatMap((q, i) => {
+            {tiles.length > 0 && <div className="racco-tiles" style={{ display: 'grid', gridTemplateColumns: 'repeat(12, minmax(0, 1fr))', gap: 1, background: 'var(--divider)', borderTop: '1px solid var(--divider)' }}>
+              {tiles.flatMap((q, i) => {
                 const tile = (
                   <Tile
                     key={q.key} queue={q} urgent={g.urgent || !!g.amber?.includes(q.key)} tight={tight}
                     open={opened?.key === q.key} panelId={`console-queue-${q.key}`}
                     onToggle={() => setOpenKey((k) => (k === q.key ? null : q.key))}
                     span={12 / sizes[rowOf[i]]}
+                    row={!!foldClear && (sizes[rowOf[i]] === 1 || (sizes[rowOf[i]] === 2 && cols >= 4))}
                   />
                 );
                 const endsOpenedRow = opened && rowOf[i] === openedRow && rowOf[i + 1] !== openedRow;
@@ -412,14 +448,15 @@ export function NeedsYouNow({ needs, groups, footer, loadingText, error, canRetr
                   ? [tile, <QueuePanel key={`panel-${opened.key}`} queue={opened} id={`console-queue-${opened.key}`} onChanged={onChanged} />]
                   : [tile];
               })}
-            </div>
+            </div>}
+            {clear.length > 0 && <ClearLine queues={clear} />}
           </div>
         );
       }) : error ? (
         <ConsoleError message={error} onRetry={onRetry} busy={busy} canRetry={canRetry} />
       ) : (
         <>
-          <TileSkeletons groups={groups} cols={cols} />
+          <TileSkeletons groups={groups} cols={cols} slim={foldClear} />
           <span role="status" style={{ position: 'absolute', width: 1, height: 1, overflow: 'hidden', clip: 'rect(0 0 0 0)' }}>{loadingText}</span>
         </>
       )}
@@ -495,7 +532,8 @@ function leaveRange(start, end) {
   return start === end ? monthDay(start) : `${monthDay(start)}–${monthDay(end)}`;
 }
 
-export function Workload({ workload, noSocialWorker, twoCols }) {
+// `plain`: inside another card (the console's tabs), so it draws no panel of its own.
+export function Workload({ workload, noSocialWorker, twoCols, plain }) {
   const noHours = new Set(workload.no_availability.map((p) => p.id));
   const held = workload.psychologists.reduce((sum, p) => sum + p.active, 0) + workload.unassigned;
   const biggest = Math.max(0, ...workload.psychologists.map((p) => p.active + p.pending), ...workload.social_workers.map((s) => s.active), workload.unassigned, noSocialWorker);
@@ -504,7 +542,7 @@ export function Workload({ workload, noSocialWorker, twoCols }) {
   const scale = Math.max(20, biggest);
   const leave = workload.on_leave;
   return (
-    <div className="racco-glass" style={{ ...cardStyle, display: 'flex', flexDirection: 'column' }}>
+    <div className={plain ? undefined : 'racco-glass'} style={{ ...(plain ? null : cardStyle), display: 'flex', flexDirection: 'column' }}>
       <CardHead icon="gauge" tone="brand" title="Workload" meta={`${held} ${plural(held, 'child', 'children')} in care`} />
       <div style={{ flex: 1, padding: '12px 14px', display: 'grid', gridTemplateColumns: twoCols ? 'minmax(0, 1fr) minmax(0, 1fr)' : 'minmax(0, 1fr)', gap: twoCols ? 18 : 16, alignContent: 'start' }}>
         <div>
@@ -599,10 +637,10 @@ export function Workload({ workload, noSocialWorker, twoCols }) {
 
 /* ------------------------------- loading ------------------------------- */
 
-// What the four cards under "Needs you now" will be, so the page below them
-// (the figures, the team, the care gaps) does not start out at the top of the
-// screen and then jump a screenful down when the answer lands. The heights are
-// what the cards measure with a normal day's data, not a promise.
+// What the card under "Needs you now" will be, so the page below it (the
+// figures, the team, the care gaps) does not start out at the top of the screen
+// and then jump down when the answer lands. The height is what the card
+// measures with a normal day's data, not a promise.
 export function CardSkeleton({ rows, minHeight }) {
   return (
     <div className="racco-glass" style={{ ...cardStyle, minHeight }}>

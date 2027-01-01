@@ -1,11 +1,11 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useSearchParams, useNavigate } from 'react-router-dom';
+import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useLocation, useSearchParams, useNavigate } from 'react-router-dom';
 import api from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import { useActivity } from '../context/ActivityContext';
 import {
   Alert, Avatar, Badge, Button, ConfirmDialog, EmptyState, FilterPills, hoverLift, Icon, iconBtn,
-  Input, Menu, PAGE, PageHeader, Segmented, Select, TD, TH, THEAD_ROW, TOOLBAR, TR,
+  Input, Menu, PAGE, PageHeader, Segmented, Select, Skeleton, TD, TH, THEAD_ROW, TOOLBAR, TR,
 } from '../ui';
 import { useToast } from '../context/ToastContext';
 import { useConfirm, useNotice } from '../context/ConfirmContext';
@@ -22,6 +22,7 @@ import { EMPTY, NOT_AN_ANSWER, formFromRecord, newIntakeToken, previousPsycholog
 import ChildDrawer from './children/ChildDrawer';
 import { useTerminateCase } from '../components/TerminateCase';
 import CaseloadCard from './children/CaseloadCard';
+import Pager from './children/Pager';
 import RemoveDuplicateDialog from './children/RemoveDuplicateDialog';
 import ReopenAsk from './children/ReopenAsk';
 import { addDays, agencyToday, dayAndTime, isUpcomingThisWeek } from '../utils/time';
@@ -65,7 +66,17 @@ const PA_DOT = {
 };
 
 // The list's cells: one size up from the shared TD, for a table that reads at a glance.
-const TD14 = { ...TD, fontSize: 14, padding: '14px 14px' };
+const TD14 = { ...TD, fontSize: 14, padding: '6px 14px' };
+
+// Rows a page, kept in this browser; anything else stored reads as 10.
+const ROWS_KEY = 'nacc-records-rows';
+const ROW_SIZES = ['10', '25', 'all'];
+const readRows = () => {
+  try {
+    const v = localStorage.getItem(ROWS_KEY);
+    return ROW_SIZES.includes(v) ? v : '10';
+  } catch { return '10'; }
+};
 
 function csvCell(v) {
   const s = v == null ? '' : String(v);
@@ -101,7 +112,7 @@ function PaState({ child }) {
   );
 }
 
-/* The next session in two lines: the day, then the time. Only the coming seven
+/* The next session on one line: the day, then the time. Only the coming seven
  * days are loaded, so "none" is said as "none in the next 7 days", never as "none". */
 function NextCell({ child: c, appts }) {
   if (c.status !== 'active') return <span style={{ color: 'var(--text-faint)' }}>—</span>;
@@ -109,9 +120,9 @@ function NextCell({ child: c, appts }) {
   if (!next) return <span style={{ color: 'var(--text-muted)' }}>None in the next 7 days</span>;
   const isToday = next.start.slice(0, 10) === agencyToday();
   return (
-    <span style={{ display: 'inline-flex', flexDirection: 'column', gap: 1 }}>
+    <span style={{ fontSize: 13, color: 'var(--text-muted)' }}>
       <span style={{ fontWeight: 600, fontSize: 14, color: isToday ? 'var(--amber-700)' : 'var(--text-strong)' }}>{isToday ? 'Today' : fmtDay(next.start)}</span>
-      <span style={{ fontSize: 13, color: 'var(--text-muted)' }}>{fmtTime(next.start)}</span>
+      {' · '}{fmtTime(next.start)}
     </span>
   );
 }
@@ -127,8 +138,8 @@ function StatusCell({ child: c, canManage, onFix }) {
   const items = needsAttention(c);
   if (items.length === 0) {
     return (
-      <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 14, fontWeight: 600, color: 'var(--success-700)', whiteSpace: 'nowrap' }}>
-        <Icon name="check-circle" size={16} /> All set
+      <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 14, color: 'var(--text-muted)', whiteSpace: 'nowrap' }}>
+        <Icon name="check" size={14} /> All set
       </span>
     );
   }
@@ -200,6 +211,7 @@ export default function Children() {
   const confirm = useConfirm();
   const notice = useNotice();
   const navigate = useNavigate();
+  const location = useLocation();
   const layout = useLayout();
   const canManage = KEEPS_RECORDS.includes(user?.role_name);
   // Chooses who holds a record, closes by outcome, removes a duplicate: the
@@ -352,6 +364,42 @@ export default function Children() {
       ? String(b.updated_at || '').localeCompare(String(a.updated_at || '')) || b.id - a.id
       : a.fullname.localeCompare(b.fullname, undefined, { sensitivity: 'base' }));
 
+  /* Only the table and the phone cards show a page of `visible`; everything
+   * else (Export, tiles, Previous/Next child, empty states) uses the whole. */
+  const [rowsPer, setRowsPer] = useState(readRows);
+  // Anything the person changes about the list goes back to page 1; a
+  // background refresh changes none of these and keeps the page.
+  const listKey = JSON.stringify([q, status, tileKey, reasonFilter, swFilter, sortMode, rowsPer]);
+  // The page also rides in the history entry, so Back from a child's record
+  // returns to it; a fresh visit has none and opens at page 1.
+  const [at, setAt] = useState(() => {
+    const kept = location.state?.recordsPage;
+    return { key: listKey, page: kept?.key === listKey && Number.isInteger(kept.page) && kept.page >= 1 ? kept.page : 1 };
+  });
+  if (at.key !== listKey) setAt({ key: listKey, page: 1 });
+  const perPage = rowsPer === 'all' ? visible.length || 1 : Number(rowsPer);
+  const pages = Math.max(1, Math.ceil(visible.length / perPage));
+  const page = Math.min(at.key === listKey ? at.page : 1, pages);
+  const shown = visible.slice((page - 1) * perPage, page * perPage);
+  const pickRows = (v) => {
+    setRowsPer(v);
+    try { localStorage.setItem(ROWS_KEY, v); } catch { /* lasts until reload */ }
+  };
+  // After Previous/Next, a list whose top has scrolled away is brought back.
+  const card = useRef(null);
+  const turned = useRef(false);
+  const goPage = (n) => {
+    turned.current = true;
+    setAt({ key: listKey, page: n });
+    navigate({ pathname: location.pathname, search: location.search }, { replace: true, state: { ...location.state, recordsPage: { key: listKey, page: n } } });
+  };
+  useLayoutEffect(() => {
+    if (!turned.current) return;
+    turned.current = false;
+    const main = card.current?.closest('main');
+    if (main && card.current.getBoundingClientRect().top < main.getBoundingClientRect().top) card.current.scrollIntoView({ block: 'start' });
+  }, [page]);
+
   // The child's page steps through the list as it stood when a record was opened.
   const rememberList = () => saveChildList(visible.map((c) => c.id));
   useEffect(() => { if (sel) rememberList(); }, [sel]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -433,22 +481,31 @@ export default function Children() {
     <Menu label={`Actions for ${c.fullname}`} size={size} items={rowActions(c)} trigger={<Icon name="more-vertical" size={17} />} />
   );
 
-  /* The next appointment as a phone chip. The list only knows the coming seven
-   * days, so "none" is said as "none in the next 7 days", never as "none". */
-  const nextChip = (c) => {
-    if (c.status !== 'active') return null;
+  /* The next session on the phone card's plain line. The list only knows the
+   * coming seven days, so "none" is said as "none in the next 7 days". */
+  const nextLine = (c) => {
     const next = (apptsByChild[c.id] || [])[0];
-    if (!next) return <Chip tone="faint">No session in the next 7 days</Chip>;
-    const isToday = next.start.slice(0, 10) === agencyToday();
-    return <Chip tone={isToday ? 'amber' : 'neutral'}>{isToday ? `Next: today ${fmtTime(next.start)}` : `Next: ${fmtDay(next.start)}`}</Chip>;
+    if (!next) return <span>No session in the next 7 days</span>;
+    if (next.start.slice(0, 10) !== agencyToday()) return <span>Next {fmtDay(next.start)}, {fmtTime(next.start)}</span>;
+    return <span style={{ color: 'var(--amber-700)', fontWeight: 700 }}>Next today {fmtTime(next.start)}</span>;
   };
 
-  /* The status as a phone chip, the same words as the table's Status column. */
+  /* The card's line of facts. Nothing to act on lives here, so it stays plain:
+   * who and when. */
+  const cardLine = (c) => {
+    const parts = [
+      c.psychologist_name ? <span key="who">{c.psychologist_name}</span> : null,
+      c.status === 'active' ? <span key="next">{nextLine(c)}</span> : <span key="closed">Closed</span>,
+    ].filter(Boolean);
+    return parts.map((part, i) => <Fragment key={part.key}>{i > 0 && ' · '}{part}</Fragment>);
+  };
+
+  /* What needs doing, as a phone chip: the same words as the table's Status
+   * column, and nothing at all when there is nothing to act on. */
   const statusChip = (c) => {
-    if (c.status !== 'active') return <Chip>Closed</Chip>;
-    if (!canManage) return <Chip><PaState child={c} /></Chip>;
+    if (c.status !== 'active' || !canManage) return null;
     const items = needsAttention(c);
-    if (items.length === 0) return <Chip tone="success"><Icon name="check-circle" size={14} />All set</Chip>;
+    if (items.length === 0) return null;
     const first = items[0];
     const fix = statusFix(c)(first);
     const inner = <><Icon name={ATTN_ICON[first.tone]} size={14} />{first.label}{items.length > 1 ? ` +${items.length - 1} more` : ''}</>;
@@ -468,7 +525,11 @@ export default function Children() {
   const renderCard = (c) => {
     const pending = c.pending_assignment;
     const declined = !pending && !c.psychologist ? c.declined_assignment : null;
+    const chip = statusChip(c);
     const sub = [c.ref, c.age != null ? `${c.age} yrs` : null, c.case_type, isAdmin ? (c.social_worker_name ? `SW ${c.social_worker_name}` : 'No social worker') : null].filter(Boolean).join(' · ');
+    // The quiet word for the state ends the line under the name: on a line of
+    // its own it made nearly every card a row taller.
+    const quiet = c.status === 'active' && (!canManage || needsAttention(c).length === 0);
     return (
       <li key={c.id} className="racco-rec-card" data-closed={c.status === 'inactive'} onClick={() => setSel(c)}>
         <div className="racco-rec-card-top">
@@ -476,11 +537,17 @@ export default function Children() {
           <div className="racco-rec-card-main">
             <button type="button" className="racco-rec-card-name" aria-label={`${c.fullname}, case ${c.ref}. Open details.`}
               onClick={(e) => { e.stopPropagation(); setSel(c); }}>{c.fullname}</button>
-            <div className="racco-rec-card-sub">{sub}</div>
+            <div className="racco-rec-card-sub">
+              {sub}
+              {/* It carries its own mark (a tick, a dot), so no "·" before it:
+                  a wrap would leave one hanging. */}
+              {quiet && <>{'\u2002'}<span className="racco-rec-ok">{canManage ? <><Icon name="check" size={13} />All set</> : <PaState child={c} />}</span></>}
+            </div>
           </div>
           {showArchiveColumns ? null : rowMenu(c, 44)}
         </div>
-        <div className="racco-rec-card-chips">
+        {!showArchiveColumns && <div className="racco-rec-card-line">{cardLine(c)}</div>}
+        {(showArchiveColumns || pending || declined || chip) && <div className="racco-rec-card-chips">
           {showArchiveColumns ? (
             <>
               {termReasons(c.termination).map((x) => <Chip key={x}>{x}</Chip>)}
@@ -488,17 +555,15 @@ export default function Children() {
             </>
           ) : (
             <>
-              {c.psychologist_name && <Chip>{c.psychologist_name}</Chip>}
               {pending && <Chip tone="amber" title="The child joins their records once they accept.">Awaiting {pending.psychologist_name}</Chip>}
               {declined && <Chip tone="danger" title={`${declined.psychologist_name} declined: ${declined.reason}`}>Declined by {declined.psychologist_name}</Chip>}
               {/* "No psychologist" is the status chip's to say (needsAttention);
                   said here too, the card read it twice. A psychologist's own
                   list never has a child without one. */}
-              {nextChip(c)}
-              {statusChip(c)}
+              {chip}
             </>
           )}
-        </div>
+        </div>}
         {showArchiveColumns && c.termination?.note && <p className="racco-rec-card-note">{c.termination.note}</p>}
         {showArchiveColumns && c.termination?.referral_where && (
           <p className="racco-rec-card-note">Next: {c.termination.referral_where} · {c.termination.referral_who}{c.termination.referral_when ? ` · ${fmtDate(c.termination.referral_when)}` : ''}</p>
@@ -526,7 +591,6 @@ export default function Children() {
           action={<Button variant="secondary" size="sm" onClick={load}>Try again</Button>} />
       );
     }
-    if (!loaded) return <div role="status" style={{ padding: '28px 16px', fontSize: 14, color: 'var(--text-muted)' }}>Loading records…</div>;
     const filtered = Boolean((isAdmin && swFilter) || (showArchiveColumns && reasonFilter));
     const clearFilters = () => { setSwFilter(''); setReasonFilter(''); };
     if (wanted) {
@@ -568,6 +632,51 @@ export default function Children() {
     }
     return <EmptyState icon={<Icon name="folder-open" size={24} />} title="No records yet." description={canManage ? 'Add a record to start one.' : undefined} />;
   };
+
+  /* Placeholders the shape of the rows while the first answer is awaited, so
+   * the wait is never read as "no records". A failed load says so instead. */
+  const skeletons = (
+    <>
+      <span role="status" className="racco-sr-only">Loading records…</span>
+      <div aria-hidden="true">
+        {Array.from({ length: 10 }, (_, i) => (
+          <div key={i} style={{ display: 'flex', alignItems: 'center', gap: 12, height: phone ? 84 : 53, padding: '0 14px', borderBottom: '1px solid var(--divider-row)' }}>
+            <Skeleton width={32} height={32} radius="50%" style={{ flex: 'none' }} />
+            <div style={{ flex: 2, display: 'flex', flexDirection: 'column', gap: 7 }}>
+              <Skeleton width="55%" height={13} />
+              <Skeleton width="75%" height={11} />
+            </div>
+            {!phone && <><Skeleton style={{ flex: 1 }} /><Skeleton style={{ flex: 1 }} /><Skeleton style={{ flex: 1 }} /></>}
+          </div>
+        ))}
+      </div>
+    </>
+  );
+
+  /* The toolbar (on a phone only the search box) and the column titles stay in
+   * view while the list scrolls. Both heights change with wrapping, and the
+   * titles can only stick while the table needs no sideways scroller of its
+   * own, so all three are measured. */
+  const [stuck, setStuck] = useState({ bar: 0, head: 0, fits: false });
+  const barRef = useRef(null);
+  const wrapRef = useRef(null);
+  useLayoutEffect(() => {
+    const bar = barRef.current;
+    const wrap = wrapRef.current;
+    const table = wrap?.firstElementChild;
+    const measure = () => {
+      const next = {
+        bar: bar ? Math.floor(bar.getBoundingClientRect().height) : 0,
+        head: table?.tHead?.offsetHeight || 0,
+        fits: Boolean(table) && table.scrollWidth <= wrap.clientWidth,
+      };
+      setStuck((p) => (p.bar === next.bar && p.head === next.head && p.fits === next.fits ? p : next));
+    };
+    measure();
+    const seen = new ResizeObserver(measure);
+    [bar, wrap, table].filter(Boolean).forEach((el) => seen.observe(el));
+    return () => seen.disconnect();
+  });
 
   /* Built in the browser from the rows already on screen — there is no export
    * endpoint, and adding one would put a second, differently-scoped copy of
@@ -1160,6 +1269,22 @@ export default function Children() {
   });
   const onDupOpenExisting = (m) => { setForm(null); const c = rows.find((r) => r.id === m.id); if (c) setSel(c); };
 
+  const searchBox = (
+        <div className="racco-rec-search">
+          <Input
+            size="md" style={{ width: 320 }} fullWidth={false}
+            placeholder="Search by name or case number" value={q} onChange={(e) => setQ(e.target.value)}
+            leading={<Icon name="search" size={16} />} aria-label="Search records by name or case number"
+            trailing={q ? (
+              <button type="button" className="racco-rec-clear" aria-label="Clear search" onClick={() => setQ('')}
+                style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: 24, height: 24, padding: 0, border: 'none', background: 'transparent', borderRadius: '50%', color: 'var(--text-muted)', cursor: 'pointer' }}>
+                <Icon name="x" size={15} />
+              </button>
+            ) : null}
+          />
+        </div>
+  );
+
   return (
     <div style={{ ...PAGE, position: 'relative' }}>
       <PageHeader
@@ -1181,24 +1306,15 @@ export default function Children() {
         value={tileKey} onChange={pickTile} loading={!loaded}
       />
 
-      <div className="racco-glass" style={{ background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 'var(--radius-card)', boxShadow: 'var(--shadow-card)', overflow: 'hidden' }}>
+      {/* overflow: clip, not hidden: hidden would make the card a scroller
+          and nothing in it could stick to the page. */}
+      <div ref={card} className="racco-glass" style={{ background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 'var(--radius-card)', boxShadow: 'var(--shadow-card)', overflow: 'clip', '--rec-stuck': `${stuck.bar + (stuck.fits ? stuck.head : 0)}px` }}>
+        {phone && <div ref={barRef} className="racco-solid racco-rec-toolbar racco-rec-stick" style={TOOLBAR}>{searchBox}</div>}
         {/* Toolbar. Search, the counted status filters and the sort, all in
             the card's own header strip rather than floating above it — the
             filters and the rows they filter belong to the same object. */}
-        <div className="racco-rec-toolbar" style={TOOLBAR}>
-          <div className="racco-rec-search">
-            <Input
-              size="md" style={{ width: 320 }} fullWidth={false}
-              placeholder="Search by name or case number" value={q} onChange={(e) => setQ(e.target.value)}
-              leading={<Icon name="search" size={16} />} aria-label="Search records by name or case number"
-              trailing={q ? (
-                <button type="button" className="racco-rec-clear" aria-label="Clear search" onClick={() => setQ('')}
-                  style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: 24, height: 24, padding: 0, border: 'none', background: 'transparent', borderRadius: '50%', color: 'var(--text-muted)', cursor: 'pointer' }}>
-                  <Icon name="x" size={15} />
-                </button>
-              ) : null}
-            />
-          </div>
+        <div ref={phone ? undefined : barRef} className={phone ? 'racco-rec-toolbar' : 'racco-solid racco-rec-toolbar racco-rec-stick'} style={TOOLBAR}>
+          {!phone && searchBox}
           <FilterPills
             label="Filter children by status"
             value={status} onChange={pickStatus}
@@ -1239,22 +1355,25 @@ export default function Children() {
           </div>
         )}
 
-        {visible.length === 0 ? (
+        {!loaded && !listFailed ? skeletons : visible.length === 0 ? (
           <div className="racco-rec-empty">{emptyList()}</div>
         ) : phone ? (
-          <ul className="racco-rec-cards" aria-label="Records">{visible.map(renderCard)}</ul>
+          <ul className="racco-rec-cards" aria-label="Records">{shown.map(renderCard)}</ul>
         ) : (
-          <div className="racco-scroll" style={{ overflowX: 'auto' }}>
+          <div ref={wrapRef} className="racco-scroll" style={{ overflowX: stuck.fits ? 'visible' : 'auto' }}>
             <table style={{ width: '100%', borderCollapse: 'collapse' }}>
               <thead>
                 <tr style={THEAD_ROW}>
                   {columns.map((h) => (
-                    <th key={h.key} scope="col" style={{ ...TH, position: 'relative', fontSize: 12.5, padding: '10px 14px', textAlign: h.right ? 'right' : 'left' }}>{h.label}</th>
+                    <th key={h.key} scope="col" className={stuck.fits ? 'racco-solid' : undefined} style={{
+                      ...TH, fontSize: 12.5, padding: '8px 14px', textAlign: h.right ? 'right' : 'left',
+                      ...(stuck.fits ? { position: 'sticky', zIndex: 3, top: `calc(${stuck.bar}px - var(--bleed-y, 0px))`, background: 'var(--ink-25)' } : { position: 'relative' }),
+                    }}>{h.label}</th>
                   ))}
                 </tr>
               </thead>
               <tbody>
-                {visible.map((c) => (
+                {shown.map((c) => (
                   /* The row stays clickable for the mouse, but the keyboard and
                      screen readers use the child's name, a real button: a row
                      that is itself role=button cannot hold the buttons in it
@@ -1264,9 +1383,9 @@ export default function Children() {
                     style={{ ...TR, cursor: 'pointer', transition: 'background var(--dur-fast) var(--ease-out)' }}
                     onMouseEnter={(e) => (e.currentTarget.style.background = 'var(--blue-50)')} onMouseLeave={(e) => (e.currentTarget.style.background = 'transparent')}
                   >
-                    <td style={{ padding: '14px 14px', ...(tight ? { width: '100%', maxWidth: 0, minWidth: 190 } : { maxWidth: 380 }) }}>
+                    <td style={{ padding: '6px 14px', ...(tight ? { width: '100%', maxWidth: 0, minWidth: 190 } : { maxWidth: 380 }) }}>
                       <div style={{ display: 'flex', alignItems: 'center', gap: 12, minWidth: 0 }}>
-                        <Avatar name={c.fullname} tone={c.status === 'inactive' ? 'neutral' : 'brand'} size={36} />
+                        <Avatar name={c.fullname} tone={c.status === 'inactive' ? 'neutral' : 'brand'} size={32} />
                         <div style={{ minWidth: 0 }}>
                           <button type="button" className="racco-rec-name" aria-label={`${c.fullname}, case ${c.ref}. Open details.`}
                             onClick={(e) => { e.stopPropagation(); setSel(c); }}>{c.fullname}</button>
@@ -1288,7 +1407,7 @@ export default function Children() {
                             {c.termination?.note || '—'}
                           </span>
                         </td>}
-                        <td style={{ padding: '14px 14px' }}>
+                        <td style={{ padding: '6px 14px' }}>
                           <div style={{ display: 'flex', gap: 6 }}>
                             <button title="View full record" aria-label={`View ${c.fullname}'s record`} onClick={(e) => { e.stopPropagation(); rememberList(); navigate(`/report/child/${c.id}`); }} {...hoverLift({ lift: -1, shadow: 'var(--shadow-md)' })} style={iconBtn('var(--blue-600)')}><Icon name="eye" size={15} /></button>
                             {canManage && (
@@ -1329,11 +1448,13 @@ export default function Children() {
           </div>
         )}
 
-        <div style={{ padding: '9px 12px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, background: 'var(--ink-25)', borderTop: '1px solid var(--divider)' }}>
-          <span style={{ fontWeight: 600, fontSize: 13, color: 'var(--text-muted)' }}>
-            {loaded && <>Showing <strong style={{ color: 'var(--text-strong)' }}>{visible.length}</strong> of {rows.length} children</>}
-          </span>
-        </div>
+        {loaded && (
+          <Pager
+            page={page} pages={pages} size={rowsPer} onSize={pickRows} onPage={goPage}
+            from={(page - 1) * perPage + 1} to={(page - 1) * perPage + shown.length} count={visible.length}
+            total={{ tab: counts[status] || 0, all: rows.length }}
+          />
+        )}
       </div>
 
       {canManage && psychologists.length > 0 && <CaseloadCard psychologists={psychologists} />}

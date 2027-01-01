@@ -246,6 +246,59 @@
 .dash-figure.is-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 12px; row-gap: 2px; align-items: center; padding: 10px 14px; }
 .dash-figure.is-row > :nth-child(2) { grid-area: 1 / 2 / 3 / 3; }
 
+/* The queues at zero, as one line (consoleParts ClearLine) */
+.dash-clear {
+  display: flex;
+  gap: 8px;
+  margin: 0;
+  padding: 7px 14px 8px;
+  border-top: 1px solid var(--divider);
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--text-muted);
+}
+
+/* The console's four tabs. The outline is drawn inside (.dash-inset): the card clips. */
+.dash-tabs { display: flex; flex-wrap: wrap; border-bottom: 1px solid var(--divider); }
+.dash-tab {
+  flex: 1 1 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 44px;
+  padding: 0 8px;
+  border: 0;
+  border-bottom: 3px solid transparent;
+  background: none;
+  font-weight: 800;
+  font-size: 13.5px;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+.dash-tab:hover { color: var(--text-strong); }
+.dash-tab[aria-selected="true"] { border-bottom-color: var(--blue-600); color: var(--blue-700); }
+.dash-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: var(--radius-pill);
+  background: var(--warning-50);
+  border: 1px solid var(--warning-100);
+  color: var(--warning-700);
+  font-size: 11.5px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+.dash-badge.is-danger { background: var(--red-50); border-color: var(--red-100, var(--red-50)); color: var(--red-700); }
+
+/* The ISA's figures beside the clinical team (Dashboard.jsx) */
+.dash-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; align-items: stretch; }
+.dash-pair > * { min-width: 0; }
+
 /* The count over a bar */
 .dash-col { position: relative; }
 .dash-col::before {
@@ -262,3 +315,18 @@
 
 /* Rows that fill a clipped card draw their focus ring inside it. */
 .dash-inset:focus-visible { outline: 2px solid var(--blue-600); outline-offset: -3px; box-shadow: none; }
+
+/* In half a pane the figures close up, so the names get the width. */
+.dash-pair .dash-team th,
+.dash-pair .dash-team td { padding-left: 10px; padding-right: 10px; }
+/* The outer columns stay in line with the card's title and "all time", and the
+   figures take two-line headers' worth and no more. */
+.dash-pair .dash-team tr > :first-child { padding-left: 14px; }
+.dash-pair .dash-team tr > :last-child { padding-right: 14px; }
+.dash-pair .dash-team th:nth-child(n+3) { width: 116px; }
+
+/* On a phone the badge goes under its word: beside it the four do not fit one
+   line, and one tab was left on a line of its own. */
+@media (max-width: 479px) {
+  .dash-tab { flex-direction: column; gap: 2px; padding: 4px 2px; }
+}

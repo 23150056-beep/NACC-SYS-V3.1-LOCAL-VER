@@ -16,6 +16,7 @@ import {
   CardHead, CardSkeleton, DeskHeader, NeedsYouNow, Quiet, SubHead, Workload, cardStyle, linkBtn, monthDay, plural,
 } from './consoleParts';
 import UserAvatar from '../../components/UserAvatar';
+import './dashboard.css';
 
 /* The ISA's admin console, at the top of their Dashboard.
  *
@@ -180,7 +181,7 @@ function TestButton({ title, running, onRun }) {
   );
 }
 
-function HealthRow({ item, last, detail, extra }) {
+function HealthRow({ item, detail, extra }) {
   const { user } = useAuth();
   const confirm = useConfirm();
   const { tests, setTest } = useDesk();
@@ -215,7 +216,7 @@ function HealthRow({ item, last, detail, extra }) {
 
   const tone = result?.phase === 'done' ? RESULT_TONE[result.tone] : null;
   return (
-    <div style={{ flex: 1, display: 'flex', alignItems: 'center', padding: '9px 14px', borderBottom: last ? 'none' : '1px solid var(--divider-row)' }}>
+    <div style={{ flex: 1, display: 'flex', alignItems: 'center', padding: '9px 14px' }}>
       <div style={{ flex: 1, minWidth: 0, display: 'flex', alignItems: 'flex-start', gap: 12 }}>
         <StatusDot tone={health} />
         <span style={{ flex: 1, minWidth: 0 }}>
@@ -253,23 +254,24 @@ function upSince(iso) {
 const knownCommit = (c) => !!c && c !== 'unknown';
 const mono = { fontFamily: 'var(--font-mono, monospace)', fontSize: 11.5 };
 
-function SystemHealth({ data }) {
+// How many rows of the health card want a look, for its chip and its tab.
+function healthSummary(data, tests) {
+  const tones = healthRows(data).map((h) => judge(h, tests[h.key]).tone);
+  const bad = tones.includes('danger');
+  const flagged = tones.filter((t) => t === 'warning' || t === 'danger').length;
+  return { bad, flagged };
+}
+
+function SystemHealth({ data, twoCols }) {
   const { tests } = useDesk();
-  const card = useRef(null);
-  useOpenFromLink('section', 'health', () => requestAnimationFrame(() => {
-    card.current?.scrollIntoView({ block: 'start' });
-    card.current?.focus({ preventScroll: true });
-  }));
-  const { version, recovery_key_set: recoveryKeySet } = data;
+  const { version } = data;
   const web = import.meta.env.VITE_WEB_COMMIT;
   const apiShort = version?.api_commit ? version.api_commit.slice(0, 7) : null;
   const rows = healthRows(data).map((h) => {
-    const { tone } = judge(h, tests[h.key]);
-    if (h.key !== 'version') return { item: h, tone, detail: h.detail };
+    if (h.key !== 'version') return { item: h, detail: h.detail };
     const since = version?.api_started_at ? upSince(version.api_started_at) : '';
     return {
       item: h,
-      tone,
       detail: (
         <>
           API <span style={mono}>{apiShort || 'unknown'}</span> &middot; Web <span style={mono}>{knownCommit(web) ? web : 'unknown'}</span>
@@ -283,30 +285,31 @@ function SystemHealth({ data }) {
       ) : null,
     };
   });
-  const bad = rows.filter((r) => r.tone === 'danger').length;
-  const flagged = rows.filter((r) => r.tone === 'warning' || r.tone === 'danger').length;
+  const { bad, flagged } = healthSummary(data, tests);
   const chip = bad ? ['var(--red-50)', 'var(--red-700)'] : flagged ? ['var(--warning-50)', 'var(--warning-700)'] : ['var(--success-50)', 'var(--success-700)'];
   return (
-    <div ref={card} tabIndex={-1} aria-label="System health" role="group" className="racco-glass" style={{ ...cardStyle, display: 'flex', flexDirection: 'column' }}>
+    <>
       <CardHead icon="heart-pulse" tone={bad ? 'danger' : flagged ? 'warning' : 'success'} title="System health">
         <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, height: 22, padding: '0 10px', borderRadius: 'var(--radius-pill)', background: chip[0], color: chip[1], fontWeight: 800, fontSize: 11.5 }}>
           <span aria-hidden="true" style={{ width: 6, height: 6, borderRadius: '50%', background: 'currentColor' }} />
           {flagged ? `${flagged} to check` : 'All good'}
         </span>
       </CardHead>
-      {/* The rows share whatever height People & access leaves them, so the
-          card stays level with its neighbour without a blank band. */}
-      <div style={{ flex: 1, display: 'flex', flexDirection: 'column' }}>
+      <div style={{ display: 'grid', gridTemplateColumns: twoCols ? 'minmax(0, 1fr) minmax(0, 1fr)' : 'minmax(0, 1fr)' }}>
         {rows.map((r, i) => (
-          <HealthRow key={r.item.key} item={r.item} detail={r.detail} extra={r.extra} last={i === rows.length - 1} />
+          <div
+            key={r.item.key}
+            style={{
+              display: 'flex', flexDirection: 'column',
+              borderTop: i >= (twoCols ? 2 : 1) ? '1px solid var(--divider-row)' : 'none',
+              borderLeft: twoCols && i % 2 ? '1px solid var(--divider-row)' : 'none',
+            }}
+          >
+            <HealthRow item={r.item} detail={r.detail} extra={r.extra} />
+          </div>
         ))}
       </div>
-      {recoveryKeySet && (
-        <div role="status" style={{ padding: '10px 14px', borderTop: '1px solid var(--border)', background: 'var(--warning-50)', color: 'var(--warning-700)', fontSize: 12.5, lineHeight: 1.45, fontWeight: 700 }}>
-          The recovery key (ISA_RECOVERY_PASSWORD) is still set on the server. Remove it now that you are back in.
-        </div>
-      )}
-    </div>
+    </>
   );
 }
 
@@ -366,13 +369,15 @@ const ROLE_CHIP = {
   Officer: ['RACC Officer', 'RACC Officers'],
 };
 
-function PeopleAccess({ people }) {
+function PeopleAccess({ people, cols }) {
   const roles = Object.entries(people.roles || {});
   const total = roles.reduce((s, [, n]) => s + n, 0);
-  const section = { padding: '11px 14px', borderTop: '1px solid var(--divider)' };
+  // Side by side where there is room; the left border of the first in a row is
+  // pushed out of the card, which clips it.
+  const section = { padding: '11px 14px', borderTop: '1px solid var(--divider)', borderLeft: '1px solid var(--divider)', marginLeft: -1, minWidth: 0 };
   const daysQuiet = (iso) => Math.max(0, Math.floor((Date.now() - new Date(iso).getTime()) / 86400000));
   return (
-    <div className="racco-glass" style={cardStyle}>
+    <>
       <CardHead icon="users" tone="brand" title="People & access" meta={`${total} active ${plural(total, 'account', 'accounts')}`} />
       <div style={{ padding: '11px 14px', display: 'flex', gap: 6, flexWrap: 'wrap' }}>
         {roles.map(([role, n]) => (
@@ -384,6 +389,7 @@ function PeopleAccess({ people }) {
         ))}
       </div>
 
+      <div style={{ display: 'grid', gridTemplateColumns: cols ? 'repeat(auto-fit, minmax(230px, 1fr))' : 'minmax(0, 1fr)' }}>
       <div style={section}>
         <SubHead meta={`${people.signed_in_today.length} ${plural(people.signed_in_today.length, 'person', 'people')}`}>Signed in today</SubHead>
         {people.signed_in_today.length === 0 ? <Quiet>Nobody has signed in yet today.</Quiet> : (
@@ -432,7 +438,8 @@ function PeopleAccess({ people }) {
           />
         )}
       </div>
-    </div>
+      </div>
+    </>
   );
 }
 
@@ -473,9 +480,9 @@ function SecurityLog({ events, more }) {
   const [all, setAll] = useState(false);
   const shown = all ? events : events.slice(0, LOG_SHOWN);
   return (
-    <div className="racco-glass" style={{ ...cardStyle, display: 'flex', flexDirection: 'column' }}>
+    <>
       <CardHead icon="scroll-text" tone="neutral" title="Security log" meta="last 7 days" />
-      <div style={{ flex: 1 }}>
+      <div>
         {events.length === 0 && (
           <div style={{ padding: '12px 14px' }}><Quiet>Nothing to report in the last 7 days.</Quiet></div>
         )}
@@ -516,6 +523,108 @@ function SecurityLog({ events, more }) {
           {all ? 'Show fewer' : `Show all ${events.length} events`}
         </button>
       )}
+    </>
+  );
+}
+
+/* ------------------------------- the tabs ------------------------------- */
+
+const TABS = [
+  ['health', 'Health'], ['people', 'People'], ['workload', 'Workload'], ['security', 'Security'],
+];
+
+/* The four cards as one, a tab each, so the page is not four screens of them.
+ * All four stay mounted (`hidden`), so a Test's answer and "Show all" survive a
+ * switch. A tab wears a badge only when something inside wants a look. */
+function ConsoleTabs({ data, noSocialWorker, paneWidth }) {
+  const { tests } = useDesk();
+  const health = healthSummary(data, tests);
+  // Picked once: a refresh must not move the person off the tab they are on.
+  const [tab, setTab] = useState(() => (health.flagged ? 'health' : 'people'));
+  const card = useRef(null);
+  const buttons = useRef({});
+  useOpenFromLink('section', 'health', () => {
+    setTab('health');
+    requestAnimationFrame(() => {
+      card.current?.scrollIntoView({ block: 'start' });
+      buttons.current.health?.focus({ preventScroll: true });
+    });
+  });
+
+  const onKeyDown = (e) => {
+    const at = TABS.findIndex(([k]) => k === tab);
+    const to = { ArrowRight: at + 1, ArrowLeft: at - 1, Home: 0, End: TABS.length - 1 }[e.key];
+    if (to === undefined) return;
+    e.preventDefault();
+    const [key] = TABS[(to + TABS.length) % TABS.length];
+    setTab(key);
+    buttons.current[key]?.focus();
+  };
+
+  const { workload } = data;
+  const temp = data.people.temp_passwords.length;
+  // What the Workload card already warns about: nobody to hold a child, or no hours.
+  const unheld = workload.unassigned + noSocialWorker
+    + [...workload.psychologists.filter((p) => p.inactive_account), ...workload.social_workers.filter((s) => s.inactive_account)]
+      .reduce((sum, p) => sum + p.active, 0);
+  const noHours = workload.no_availability.length;
+  // From the queue, not the log: the log keeps only the newest five lockouts.
+  const lockouts = data.needs.find((q) => q.key === 'lockouts')?.count ?? 0;
+  // [what is drawn, what a screen reader is told after it, red or amber]
+  const badges = {
+    health: health.flagged ? [health.flagged, 'to check', health.bad] : null,
+    people: temp ? [temp, `temporary ${plural(temp, 'password', 'passwords')} not changed`] : null,
+    workload: unheld || noHours ? [
+      <Icon key="w" name="alert-triangle" size={12} />,
+      // No figure for children: one with neither worker would count twice.
+      [unheld && 'children with no holder',
+        noHours && `${noHours} with no availability`].filter(Boolean).join(', '),
+    ] : null,
+    security: lockouts ? [lockouts, `${plural(lockouts, 'lockout', 'lockouts')} in the last 24 hours`] : null,
+  };
+
+  const panels = {
+    health: <SystemHealth data={data} twoCols={paneWidth >= 700} />,
+    people: <PeopleAccess people={data.people} cols={paneWidth >= 520} />,
+    workload: <Workload plain workload={workload} noSocialWorker={noSocialWorker} twoCols={paneWidth >= 370} />,
+    security: <SecurityLog events={data.security_log} more={data.security_log_more || []} />,
+  };
+
+  return (
+    <div ref={card} className="racco-glass" style={cardStyle}>
+      {data.recovery_key_set && (
+        <div role="status" style={{ padding: '10px 14px', borderBottom: '1px solid var(--border)', background: 'var(--warning-50)', color: 'var(--warning-700)', fontSize: 12.5, lineHeight: 1.45, fontWeight: 700 }}>
+          The recovery key (ISA_RECOVERY_PASSWORD) is still set on the server. Remove it now that you are back in.
+        </div>
+      )}
+      <div className="dash-tabs" role="tablist" aria-label="System, people, workload and security" onKeyDown={onKeyDown}>
+        {TABS.map(([key, label]) => (
+          <button
+            key={key} type="button" role="tab" id={`console-tab-${key}`} aria-controls={`console-panel-${key}`}
+            aria-selected={tab === key} tabIndex={tab === key ? 0 : -1}
+            ref={(el) => { buttons.current[key] = el; }}
+            className="racco-btn dash-tab dash-inset" onClick={() => setTab(key)}
+          >
+            {label}
+            {badges[key] && (
+              <span className={`dash-badge${badges[key][2] ? ' is-danger' : ''}`}>
+                <span aria-hidden="true" style={{ display: 'inline-flex' }}>{badges[key][0]}</span>
+                <span className="racco-sr-only">{typeof badges[key][0] === 'number' ? `${badges[key][0]} ` : ''}{badges[key][1]}</span>
+              </span>
+            )}
+          </button>
+        ))}
+      </div>
+      {TABS.map(([key]) => (
+        // A floor under the wide panels, so a short one does not pull the page up.
+        <div
+          key={key} role="tabpanel" id={`console-panel-${key}`} aria-labelledby={`console-tab-${key}`}
+          hidden={tab !== key} tabIndex={0} className="dash-inset"
+          style={paneWidth >= 700 ? { minHeight: 250 } : undefined}
+        >
+          {panels[key]}
+        </div>
+      ))}
     </div>
   );
 }
@@ -536,16 +645,10 @@ export default function AdminConsole() {
   // left rail and the right rail both take width, and a media query cannot see
   // that. (Pane is 854 px in a 1440 window, 818 in 1100, 778 in 1366, 692 in
   // 1280 - the right rail comes in at 1180 - 772 in 820, 342 in 390.)
-  //  - Four tiles to a row from 680, two down to 320, one below that. Each group
-  //    holds four tiles, so every one of those fills its rows. A tile is still
-  //    about 170 px wide at 680, enough for its label and a three-line hint.
-  //  - The card pairs sit side by side from 740 and stack below it: narrower
-  //    than that, two cards leave each one a title that wraps.
+  //  - Up to four tiles to a row from 680, two down to 320, one below that. A
+  //    tile is still about 170 px wide at 680, enough for a three-line hint.
   const tileCols = paneWidth >= 680 ? 4 : paneWidth >= 320 ? 2 : 1;
   const tight = tileCols === 2 && paneWidth < 520;
-  const sideBySide = paneWidth >= 740;
-  const cardWidth = sideBySide ? (paneWidth - 12) / 2 : paneWidth;
-  const pair = { display: 'grid', gridTemplateColumns: sideBySide ? 'repeat(2, minmax(0, 1fr))' : 'minmax(0, 1fr)', gap: 12, alignItems: 'stretch' };
 
   const noSocialWorker = data?.needs.find((q) => q.key === 'no_social_worker')?.count ?? 0;
   // The assistant's own row in System health: the footer's switch reads it.
@@ -557,31 +660,13 @@ export default function AdminConsole() {
       <NeedsYouNow
         needs={data?.needs} groups={GROUPS} loadingText="Loading the admin console…"
         error={data ? '' : error} canRetry={!refused} busy={busy} onRetry={refresh}
-        cols={tileCols} tight={tight} onChanged={refreshAfterWrite}
+        cols={tileCols} tight={tight} onChanged={refreshAfterWrite} foldClear
         footer={<ConsoleActions narrow={paneWidth < 560} assistant={assistant} onChanged={refreshAfterWrite} />}
       />
       {data ? (
-        <>
-          <div style={pair}>
-            <SystemHealth data={data} />
-            <PeopleAccess people={data.people} />
-          </div>
-          <div style={pair}>
-            <Workload workload={data.workload} noSocialWorker={noSocialWorker} twoCols={cardWidth >= 370} />
-            <SecurityLog events={data.security_log} more={data.security_log_more || []} />
-          </div>
-        </>
+        <ConsoleTabs data={data} noSocialWorker={noSocialWorker} paneWidth={paneWidth} />
       ) : !error && (
-        <div aria-hidden="true" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-          <div style={pair}>
-            <CardSkeleton rows={5} minHeight={383} />
-            <CardSkeleton rows={5} minHeight={383} />
-          </div>
-          <div style={pair}>
-            <CardSkeleton rows={5} minHeight={383} />
-            <CardSkeleton rows={5} minHeight={383} />
-          </div>
-        </div>
+        <div aria-hidden="true"><CardSkeleton rows={5} minHeight={330} /></div>
       )}
     </section>
   );
