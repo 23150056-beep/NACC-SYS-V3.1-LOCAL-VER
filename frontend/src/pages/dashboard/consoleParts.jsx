@@ -1,8 +1,8 @@
-/* eslint-disable react-refresh/only-export-components -- this file is the shared parts: the components and the constants and hook they are built from, which change together */
-import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
-import api from '../../api/client';
+/* eslint-disable react-refresh/only-export-components -- this file is the shared parts: the components and the constants they are built from, which change together */
+import { Fragment, useEffect, useState } from 'react';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { verifyPsychologist } from '../../api/auth';
+import { useCensus } from '../../context/CensusContext';
 import { useConfirm } from '../../context/ConfirmContext';
 import { useToast } from '../../context/ToastContext';
 import { firstError } from '../../utils/errors';
@@ -67,77 +67,6 @@ export function Quiet({ children }) {
 // A 'YYYY-MM-DD' string is a day and an ISO string an instant; both are
 // worded in the agency's zone (utils/agencyTime.js).
 export const monthDay = (value) => agencyDateText(value, { month: 'short', day: 'numeric' });
-
-/* ------------------------------ the overview ------------------------------ */
-
-/* One request feeds a whole desk (the ISA's console: /admin/overview/, the
- * RACC Officer's casework desk: /casework/overview/), made when it opens and
- * again on Refresh.
- *
- * A reply that arrives after a newer request, or after the desk is gone, is
- * dropped rather than written over what is on screen. Every call takes the next
- * number, and only the call that still holds the latest one may write. One
- * request at a time: Strict Mode mounts, unmounts and mounts again in
- * development, which would otherwise ask twice for the same answer.
- *
- * A plain Refresh joins a request that is already out. A read asked for after a
- * write (`fresh`: the footer's transfer and assistant switch) must not: that
- * request left before the write and may carry the old picture, so it sends its
- * own, and the older one's reply is dropped when it arrives, whichever of the
- * two comes back first.
- *
- * `refused` is whether the last failure was a 403, an answer that asking again
- * cannot change; `denied` and `failed` are the two sentences for a refusal and
- * for any other failure. */
-export function useOverview({ url, denied, failed }) {
-  const [data, setData] = useState(null);
-  const [error, setError] = useState('');
-  const [refused, setRefused] = useState(false);
-  const [busy, setBusy] = useState(true);
-  const [checkedAt, setCheckedAt] = useState(null);
-  const latest = useRef(0);
-  const inFlight = useRef(null);
-
-  const load = useCallback(async ({ fresh = false } = {}) => {
-    const mine = ++latest.current;
-    setBusy(true);
-    try {
-      if (fresh || !inFlight.current) {
-        const sent = api.get(url).finally(() => {
-          // Only the request that is still the current one clears the slot; an
-          // older one settling late must not hide a newer one still out.
-          if (inFlight.current === sent) inFlight.current = null;
-        });
-        inFlight.current = sent;
-      }
-      const res = await inFlight.current;
-      if (mine !== latest.current) return;
-      setData(res.data);
-      setCheckedAt(Date.now());
-      setError('');
-      setRefused(false);
-    } catch (err) {
-      if (mine !== latest.current) return;
-      const refusal = err.response?.status === 403;
-      setRefused(refusal);
-      setError(refusal ? denied : failed);
-    } finally {
-      if (mine === latest.current) setBusy(false);
-    }
-  }, [url, denied, failed]);
-
-  // The three ways to ask are named so no button hands its click event to
-  // `load` as if it were the options.
-  const refresh = useCallback(() => load(), [load]);
-  const refreshAfterWrite = useCallback(() => load({ fresh: true }), [load]);
-
-  useEffect(() => {
-    load();
-    return () => { latest.current += 1; };
-  }, [load]);
-
-  return { data, error, refused, busy, checkedAt, refresh, refreshAfterWrite };
-}
 
 /* ------------------------------ 1. header ------------------------------ */
 
@@ -415,6 +344,30 @@ export function NeedsYouNow({ needs, groups, footer, loadingText, error, canRetr
     const queue = needs.find((q) => q.key === openKey);
     if (!queue || queue.count === 0 || queue.items.length === 0) setOpenKey(null);
   }, [needs, openKey]);
+  // /?queue=<key> opens that tile's rows and puts the focus on it.
+  const [params, setParams] = useSearchParams();
+  const wanted = params.get('queue');
+  // The RACC Officer's desk sits under the day's figures: scrolled before they
+  // are in, the tile is pushed off screen again.
+  const { loading: dayLoading } = useCensus();
+  const ready = !!needs && !dayLoading;
+  useEffect(() => {
+    // A failed read has no tile to open; the link is still used up.
+    if (!wanted || !(ready || error)) return;
+    const queue = needs?.find((q) => q.key === wanted);
+    if (queue && queue.count > 0) {
+      if (queue.items.length > 0) setOpenKey(wanted);
+      requestAnimationFrame(() => {
+        const tile = document.getElementById(`console-tile-${wanted}`);
+        tile?.scrollIntoView({ block: 'center' });
+        tile?.focus({ preventScroll: true });
+      });
+    }
+    const next = new URLSearchParams(params);
+    next.delete('queue');
+    setParams(next, { replace: true });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [wanted, ready, error]);
   // Escape closes the list that is open and puts the focus back on its tile.
   const closeOnEscape = (e) => {
     if (e.key !== 'Escape' || !openKey) return;

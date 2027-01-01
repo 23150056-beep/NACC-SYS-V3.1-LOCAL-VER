@@ -1,6 +1,6 @@
 # The assistant, group one: a to-do list for every role, how-to help, and "Did you mean"
 
-1 Jan 2027. **A plan; nothing here is built.** The owner asked for suggestions
+1 Jan 2027, built the same day. The owner asked for suggestions
 (30 Dec 2026) and said to go ahead with a detailed plan for the first group.
 Mock-ups: a private Design canvas, "NACC SYS assistant: help for every role".
 

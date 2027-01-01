@@ -1249,22 +1249,28 @@ _ANY_ROOM = re.compile(
     r" (?:openings?|slots?|bakante|libre) ")
 
 
+def after_politeness(parts, more=()):
+    """`parts`, a question's words, from the first that is not politeness.
+    `more` are a caller's own extra polite words (howto.for_action)."""
+    while parts:
+        if parts[:3] in (["i", "need", "to"], ["i", "want", "to"]):
+            parts = parts[3:]
+        elif parts[0] in ("can", "could", "will", "would") and parts[1:2] == ["you"]:
+            parts = parts[2:]
+        elif parts[0] in _POLITE or parts[0] in more:
+            parts = parts[1:]
+        else:
+            break
+    return parts
+
+
 def _ordered(words):
     """Whether the question opens with an order to change something.
 
     Politeness is stepped over ("can you", "I need to"), and so is a Tagalog
     "i-", "pa" or "paki", apart or joined to its verb.
     """
-    parts = words.split()
-    while parts:
-        if parts[:3] in (["i", "need", "to"], ["i", "want", "to"]):
-            parts = parts[3:]
-        elif parts[0] in ("can", "could", "will", "would") and parts[1:2] == ["you"]:
-            parts = parts[2:]
-        elif parts[0] in _POLITE:
-            parts = parts[1:]
-        else:
-            break
+    parts = after_politeness(words.split())
     if not parts:
         return False
     verb, rest = parts[0], parts[1:]

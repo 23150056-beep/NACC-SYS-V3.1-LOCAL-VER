@@ -31,7 +31,7 @@ function KeepRefs({ children: text }) {
 const MAX_CHILDREN = 1000;
 const firstBatch = (rows) => rows.slice(0, MAX_CHILDREN);
 
-export function PsychCaseloadDrawer({ onClose, onAsked }) {
+export function PsychCaseloadDrawer({ onClose, onAsked, initialFrom }) {
   const confirm = useConfirm();
   const { refresh: refreshChildren } = useChildren();
   const [once] = useSingleFlight();
@@ -112,6 +112,14 @@ export function PsychCaseloadDrawer({ onClose, onAsked }) {
     if (value === to) setTo('');
     setTicked(new Set(firstBatch(byHolder.get(Number(value))?.rows || []).map((c) => c.id)));
   };
+  // A link may name whose children to move; picked once the lists are in.
+  const linked = useRef(initialFrom);
+  useEffect(() => {
+    if (!lists) return;
+    if (holders.some((h) => String(h.id) === linked.current)) pickFrom(linked.current);
+    linked.current = null;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [lists]);
   const toggle = (id) => setTicked((now) => {
     const next = new Set(now);
     if (next.has(id)) next.delete(id);

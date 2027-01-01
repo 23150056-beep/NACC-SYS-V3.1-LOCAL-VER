@@ -29,7 +29,7 @@ import re
 import unicodedata
 
 from django.db import transaction
-from django.db.models import Count
+from django.db.models import Count, Exists, OuterRef
 from django.http import Http404
 from rest_framework import status
 from rest_framework.response import Response
@@ -260,6 +260,22 @@ def what_keeps_it(child):
     if child.assigned_psychologist_id:
         found.append("a psychologist assigned")
     return found
+
+
+def removable(pks):
+    """Which of these records `what_keeps_it` would let go: the same rule for
+    many records at once, in one query."""
+    rows = Child.objects.filter(pk__in=pks, assigned_psychologist__isnull=True)
+    for rel in Child._meta.related_objects:
+        model = rel.related_model
+        label = model._meta.label
+        held = model._default_manager.filter(**{rel.field.name: OuterRef("pk")})
+        if label == "children.AssignmentRequest":
+            held = _accepted(held)
+        elif label in TAKEN_ALONG:
+            continue
+        rows = rows.filter(~Exists(held))
+    return set(rows.values_list("pk", flat=True))
 
 
 def _and(parts):

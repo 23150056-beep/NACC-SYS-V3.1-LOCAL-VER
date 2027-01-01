@@ -937,7 +937,24 @@ class SmsHealthTest(ConsoleCase):
         self.custodian(claimed=at(minutes=5))                       # still sending
         line = self.health("sms")
         self.assertEqual(line["status"], "warn")
+        self.assertIs(line["waits"], True)          # amber for this alone
         self.assertIn("1 reminder not confirmed sent", line["detail"])
+
+    @override_settings(SMS_PROVIDER="semaphore", SMS_API_KEY="k", SMS_DAILY_CREDIT_LIMIT=10)
+    def test_waits_is_true_when_only_time_clears_the_warning(self):
+        self.assertIs(self.health("sms")["waits"], False)
+        self.spend(credits=8, created_at=at(hours=1))
+        self.assertIs(self.health("sms")["waits"], True)          # amber, near the limit
+        self.reminder(date(2026, 10, 14), claimed=at(minutes=20))
+        # A stalled run too: it leaves the last 24 hours by itself and the ISA
+        # can do nothing about it.
+        self.assertIs(self.health("sms")["waits"], True)
+        self.spend(credits=2, created_at=at(hours=1))
+        self.assertIs(self.health("sms")["waits"], True)          # red, the limit
+        with override_settings(SMS_API_KEY=""):
+            self.assertIs(self.health("sms")["waits"], False)
+        with override_settings(SMS_PROVIDER="console"):
+            self.assertIs(self.health("sms")["waits"], False)
 
     @override_settings(SMS_PROVIDER="philsms", SMS_API_KEY="k")
     def test_other_gateways_are_named(self):
@@ -1045,6 +1062,7 @@ class UploadsHealthTest(ConsoleCase):
         line = self.health("uploads")
         self.assertEqual(line["status"], "warn")
         self.assertEqual(line["detail"], "Local disk, which a host wipes on every deploy · no files yet")
+        self.assertIs(line["waits"], False)
 
     @override_settings(DEBUG=True)
     def test_local_disk_while_developing_is_fine(self):

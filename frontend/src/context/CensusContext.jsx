@@ -30,7 +30,7 @@ const NONE = [];
 const NO_COUNT = { owner: null, count: 0, list: NONE, loaded: false, failed: false, day: '' };
 
 // Somebody is in the middle of something: a timed refresh waits.
-const busyWithDialog = () => confirmIsOpen() || !!document.querySelector('[aria-modal="true"]');
+export const busyWithDialog = () => confirmIsOpen() || !!document.querySelector('[aria-modal="true"]');
 
 // The agency's date figures were fetched on: yesterday's are not today's board.
 export const localDay = () => agencyToday();

@@ -28,7 +28,7 @@ import time
 from django.conf import settings
 from django.core.management.base import BaseCommand, CommandError
 
-from assistant import evaluation, prompts, tools
+from assistant import evaluation, howto, prompts, tools
 from assistant.brief_facts import brief_facts
 from assistant.models import AssistantSetting
 from assistant.services import (
@@ -827,6 +827,11 @@ class Command(BaseCommand):
         for label, question, expected, expect_hits, expected_args in CHAT_CASES:
             self.stdout.write(f"\n  {label}: {question}")
             for rep in range(1, reps + 1):
+                # As in the view: a how-to question never reaches the model.
+                if howto.recognise(question, Role.PSYCHOLOGIST,
+                                   re.findall(r"\bCHILD(?: \d+)?\b", question)):
+                    self.stdout.write(f"    rep{rep}: how-to, no model — not scored")
+                    continue
                 started = time.monotonic()
                 try:
                     tool, raw = self.client.choose_tool(

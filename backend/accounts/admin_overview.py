@@ -45,7 +45,7 @@ from accounts.sms import LIMITED, PROVIDERS, SENT, UNKNOWN
 from activity.models import ActivityLog
 from assistant.models import AssistantJob, AssistantSetting
 from assistant.services import hosted_model_configured
-from children.duplicates import duplicate_groups
+from children.duplicates import duplicate_groups, removable
 from children.models import AssignmentRequest, Child
 from clinical.care_gaps import ASSIGNMENT_ANSWER_DAYS
 from clinical.models import CaseReferral, ConsentRecord, PsychologicalReport
@@ -457,7 +457,12 @@ def _active_children_tally():
         stranded=Count("id", distinct=True, filter=gone | _PSYCH_GONE),
         social_gone=Count("social_worker", distinct=True, filter=_SOCIAL_INACTIVE),
         social_role=Count("social_worker", distinct=True, filter=_social_wrong_role()),
-        psych_gone=Count("assigned_psychologist", distinct=True, filter=_PSYCH_GONE))
+        psych_gone=Count("assigned_psychologist", distinct=True, filter=_PSYCH_GONE),
+        social_stranded=Count("id", distinct=True, filter=gone),
+        psych_stranded=Count("id", distinct=True, filter=_PSYCH_GONE),
+        # One of them, read only when there is exactly one.
+        social_holder=Max("social_worker_id", filter=gone),
+        psych_holder=Max("assigned_psychologist_id", filter=_PSYCH_GONE))
 
 
 def _no_social_worker(now, tally, casework=False):
@@ -506,7 +511,14 @@ def _archived_holder(now, tally, casework=False):
         if c.assigned_psychologist_id and c.assigned_psychologist.status != User.ACTIVE:
             held.append(f"Psychologist {_person(c.assigned_psychologist)} (inactive)")
         items.append(_item(_child_label(c), " · ".join(held), _child_link(c.pk)))
-    return _queue("archived_holder", "records", count, hint, "/children", items)
+    queue = _queue("archived_holder", "records", count, hint, "/children", items)
+    queue["holders"] = {
+        "social_worker": tally["social_stranded"],
+        "psychologist": tally["psych_stranded"],
+        "social_worker_id": tally["social_holder"]
+        if tally["social_gone"] + tally["social_role"] == 1 else None,
+        "psychologist_id": tally["psych_holder"] if tally["psych_gone"] == 1 else None}
+    return queue
 
 
 def _names_to_fix(now):
@@ -560,14 +572,17 @@ def _duplicates(now):
             f"{first.fullname} · born {born:%b} {born.day}, {born.year}",
             (", ".join(refs[:-1]) + f" and {refs[-1]}"),
             f"/children?q={quote(_search_text(first.last_name))}&status=all"))
-    return _queue("duplicates", "records", len(groups), hint, "/children", items)
+    queue = _queue("duplicates", "records", len(groups), hint, "/children", items)
+    free = removable([c.pk for g in groups for c in g]) if groups else set()
+    queue["removable"] = sum(any(c.pk in free for c in g) for g in groups)
+    return queue
 
 
 # --- health: is anything broken --------------------------------------------
 
 
-def _health_item(key, status, title, detail, test=None):
-    return {"key": key, "status": status, "title": title, "detail": detail, "test": test}
+def _health_item(key, status, title, detail, test=None, **extra):
+    return {"key": key, "status": status, "title": title, "detail": detail, "test": test, **extra}
 
 
 def _server_health():
@@ -673,17 +688,17 @@ def _sms_health(now):
     provider = (settings.SMS_PROVIDER or "").strip().lower()
     if provider in ("", "console"):
         return _health_item("sms", "off", "Text messages",
-                            "Not set up - texts go to the server log", "sms")
+                            "Not set up - texts go to the server log", "sms", waits=False)
     if provider not in PROVIDERS:
         return _health_item(
             "sms", "bad", "Text messages",
             f"SMS_PROVIDER is '{provider}', which is not a gateway this system knows, "
-            f"so texts go to the server log", "sms")
+            f"so texts go to the server log", "sms", waits=False)
     name = _SMS_NAMES.get(provider, provider)
     if not settings.SMS_API_KEY:
         return _health_item("sms", "bad", "Text messages",
                             f"{name} is chosen but SMS_API_KEY is not set, so every text is refused",
-                            "sms")
+                            "sms", waits=False)
     since = now - timedelta(hours=24)
     stalled = 0
     for model in (SessionReminder, CustodianReminder):
@@ -715,7 +730,9 @@ def _sms_health(now):
         detail += " - the daily limit is reached, so no more texts go until it clears"
     elif stalled or (limit > 0 and credits * 100 >= limit * 80):
         status = "warn"
-    return _health_item("sms", status, "Text messages", detail, "sms")
+    # Nothing to do but wait here: the daily limit and unconfirmed reminders
+    # both drop out of the last 24 hours by themselves.
+    return _health_item("sms", status, "Text messages", detail, "sms", waits=status != "ok")
 
 
 def _email_health(now=None):
@@ -788,7 +805,8 @@ def _uploads_health(now):
         return _health_item("uploads", "ok", "File storage", f"{kind} · bucket {bucket} · {latest}")
     if not settings.DEBUG:
         return _health_item("uploads", "warn", "File storage",
-                            f"Local disk, which a host wipes on every deploy · {latest}")
+                            f"Local disk, which a host wipes on every deploy · {latest}",
+                            waits=False)          # a set-up fault: somebody must act
     return _health_item("uploads", "ok", "File storage", f"Local disk · {latest}")
 
 

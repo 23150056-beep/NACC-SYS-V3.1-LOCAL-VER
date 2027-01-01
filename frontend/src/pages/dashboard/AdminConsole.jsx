@@ -1,16 +1,19 @@
-import { useCallback, useState } from 'react';
+import { useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import api from '../../api/client';
 import { testEmailDelivery } from '../../api/email';
 import { checkSmsGateway } from '../../api/sms';
 import { useAuth } from '../../context/AuthContext';
 import { useConfirm } from '../../context/ConfirmContext';
+import { useDesk, useDeskOpening } from '../../context/DeskContext';
 import { useLayout } from '../../context/LayoutContext';
 import { Icon, ROLE_META } from '../../ui';
+import { halvesDiffer, healthRows, judge } from '../../utils/deskHealth';
+import { useOpenFromLink } from '../../utils/links';
 import { agencyDateText, agencyDay, agencyToday, clock, dayDiff } from '../../utils/time';
 import ConsoleActions from './ConsoleActions';
 import {
-  CardHead, CardSkeleton, DeskHeader, NeedsYouNow, Quiet, SubHead, Workload, cardStyle, linkBtn, monthDay, plural, useOverview,
+  CardHead, CardSkeleton, DeskHeader, NeedsYouNow, Quiet, SubHead, Workload, cardStyle, linkBtn, monthDay, plural,
 } from './consoleParts';
 import UserAvatar from '../../components/UserAvatar';
 
@@ -22,8 +25,7 @@ import UserAvatar from '../../components/UserAvatar';
  * gaps and the census stay exactly as they were underneath.
  *
  * Everything on it comes from ONE request, GET /api/admin/overview/
- * (backend accounts/admin_overview.py), made when the console opens and again
- * on Refresh. The only other calls are the three Test buttons, each of which
+ * (backend accounts/admin_overview.py), held by context/DeskContext.jsx. The only other calls are the three Test buttons, each of which
  * asks for something an administrator can already ask for in Settings, and the
  * footer's actions (ConsoleActions.jsx), which are ones an administrator already
  * had on the Users, Records and Settings screens.
@@ -79,14 +81,14 @@ const GROUPS = [
 // A colour on its own is not a status, so each is also named in words beside
 // the title, and the dot carries the same words for a screen reader.
 const DOT = {
-  ok: ['var(--success-500)', 'var(--success-50)', 'Healthy', 'var(--success-700)'],
-  warn: ['var(--warning-500)', 'var(--warning-50)', 'Needs a look', 'var(--warning-700)'],
-  bad: ['var(--red-500)', 'var(--red-50)', 'Broken', 'var(--red-700)'],
-  off: ['var(--ink-400)', 'var(--ink-50)', 'Not set up', 'var(--text-muted)'],
+  success: ['var(--success-500)', 'var(--success-50)', 'var(--success-700)'],
+  warning: ['var(--warning-500)', 'var(--warning-50)', 'var(--warning-700)'],
+  danger: ['var(--red-500)', 'var(--red-50)', 'var(--red-700)'],
+  neutral: ['var(--ink-400)', 'var(--ink-50)', 'var(--text-muted)'],
 };
 
-function StatusDot({ status }) {
-  const [c, halo] = DOT[status] || DOT.off;
+function StatusDot({ tone }) {
+  const [c, halo] = DOT[tone];
   return <span aria-hidden="true" style={{ width: 9, height: 9, borderRadius: '50%', flex: 'none', marginTop: 5, background: c, boxShadow: `0 0 0 3px ${halo}` }} />;
 }
 
@@ -178,13 +180,15 @@ function TestButton({ title, running, onRun }) {
   );
 }
 
-function HealthRow({ item, status, last, detail, extra, onTest }) {
+function HealthRow({ item, last, detail, extra }) {
   const { user } = useAuth();
   const confirm = useConfirm();
-  const [result, setResult] = useState(null);
+  const { tests, setTest } = useDesk();
+  const result = tests[item.key];
   const running = result?.phase === 'running';
   const test = item.test ? TESTS[item.test] : null;
-  const [, , word, wordColor] = DOT[status] || DOT.off;
+  const { tone: health, word } = judge(item, result);
+  const wordColor = DOT[health][2];
 
   const run = async () => {
     if (!test || running) return;
@@ -197,17 +201,15 @@ function HealthRow({ item, status, last, detail, extra, onTest }) {
       });
       if (!yes) return;
     }
-    setResult({ phase: 'running' });
-    onTest?.(item.key, false);
+    setTest(item.key, { phase: 'running' });
     try {
       const answer = await withTimeout(test.call(), test.seconds * 1000);
       const outcome = test.read(answer, item.status);
-      setResult({ phase: 'done', at: new Date(), ...outcome });
       // A test that ran and failed is evidence the row is not healthy. One that
       // could not run (below) proves nothing either way.
-      onTest?.(item.key, outcome.tone === 'bad');
+      setTest(item.key, { phase: 'done', at: new Date(), ...outcome, failed: outcome.tone === 'bad' });
     } catch (err) {
-      setResult({ phase: 'done', at: new Date(), tone: 'bad', title: 'Could not run the test', detail: sentenceFor(err, test.seconds) });
+      setTest(item.key, { phase: 'done', at: new Date(), tone: 'bad', title: 'Could not run the test', detail: sentenceFor(err, test.seconds) });
     }
   };
 
@@ -215,7 +217,7 @@ function HealthRow({ item, status, last, detail, extra, onTest }) {
   return (
     <div style={{ flex: 1, display: 'flex', alignItems: 'center', padding: '9px 14px', borderBottom: last ? 'none' : '1px solid var(--divider-row)' }}>
       <div style={{ flex: 1, minWidth: 0, display: 'flex', alignItems: 'flex-start', gap: 12 }}>
-        <StatusDot status={status} />
+        <StatusDot tone={health} />
         <span style={{ flex: 1, minWidth: 0 }}>
           <span style={{ display: 'flex', alignItems: 'baseline', gap: 8, flexWrap: 'wrap' }}>
             <span style={{ fontWeight: 800, fontSize: 13, lineHeight: 1.3, color: 'var(--text-strong)' }}>{item.title}</span>
@@ -251,47 +253,41 @@ function upSince(iso) {
 const knownCommit = (c) => !!c && c !== 'unknown';
 const mono = { fontFamily: 'var(--font-mono, monospace)', fontSize: 11.5 };
 
-function SystemHealth({ health, version, recoveryKeySet }) {
-  // Rows whose Test button has just reported a failure. The server's own word
-  // for the row cannot see that (it never calls the gateway or the model), so
-  // until the test is run again a failed row reads "Needs a look" and the card's
-  // chip counts it, instead of "Healthy" and "All good" above a red result.
-  const [failedTests, setFailedTests] = useState({});
-  const noteTest = useCallback((key, failed) => {
-    setFailedTests((now) => (!!now[key] === failed ? now : { ...now, [key]: failed }));
-  }, []);
+function SystemHealth({ data }) {
+  const { tests } = useDesk();
+  const card = useRef(null);
+  useOpenFromLink('section', 'health', () => requestAnimationFrame(() => {
+    card.current?.scrollIntoView({ block: 'start' });
+    card.current?.focus({ preventScroll: true });
+  }));
+  const { version, recovery_key_set: recoveryKeySet } = data;
   const web = import.meta.env.VITE_WEB_COMMIT;
   const apiShort = version?.api_commit ? version.api_commit.slice(0, 7) : null;
-  // Two services deploy independently off one push, so for a few minutes the
-  // API can be on the new commit and the web still on the old one. Said only
-  // when both are known and differ: an unknown commit proves nothing.
-  const differ = knownCommit(apiShort) && knownCommit(web) && apiShort !== String(web).slice(0, 7);
-  const rows = health.map((h) => {
-    if (h.key !== 'version') {
-      return { item: h, status: failedTests[h.key] && h.status === 'ok' ? 'warn' : h.status, detail: h.detail };
-    }
+  const rows = healthRows(data).map((h) => {
+    const { tone } = judge(h, tests[h.key]);
+    if (h.key !== 'version') return { item: h, tone, detail: h.detail };
     const since = version?.api_started_at ? upSince(version.api_started_at) : '';
     return {
       item: h,
-      status: differ && h.status === 'ok' ? 'warn' : h.status,
+      tone,
       detail: (
         <>
           API <span style={mono}>{apiShort || 'unknown'}</span> &middot; Web <span style={mono}>{knownCommit(web) ? web : 'unknown'}</span>
           {since ? <> &middot; up since {since}</> : null}
         </>
       ),
-      extra: differ ? (
+      extra: halvesDiffer(version) ? (
         <span style={{ display: 'block', fontSize: 12, lineHeight: 1.45, fontWeight: 800, color: 'var(--warning-700)', marginTop: 1 }}>
           The two halves differ - one is still deploying
         </span>
       ) : null,
     };
   });
-  const bad = rows.filter((r) => r.status === 'bad').length;
-  const flagged = rows.filter((r) => r.status === 'warn' || r.status === 'bad').length;
+  const bad = rows.filter((r) => r.tone === 'danger').length;
+  const flagged = rows.filter((r) => r.tone === 'warning' || r.tone === 'danger').length;
   const chip = bad ? ['var(--red-50)', 'var(--red-700)'] : flagged ? ['var(--warning-50)', 'var(--warning-700)'] : ['var(--success-50)', 'var(--success-700)'];
   return (
-    <div className="racco-glass" style={{ ...cardStyle, display: 'flex', flexDirection: 'column' }}>
+    <div ref={card} tabIndex={-1} aria-label="System health" role="group" className="racco-glass" style={{ ...cardStyle, display: 'flex', flexDirection: 'column' }}>
       <CardHead icon="heart-pulse" tone={bad ? 'danger' : flagged ? 'warning' : 'success'} title="System health">
         <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, height: 22, padding: '0 10px', borderRadius: 'var(--radius-pill)', background: chip[0], color: chip[1], fontWeight: 800, fontSize: 11.5 }}>
           <span aria-hidden="true" style={{ width: 6, height: 6, borderRadius: '50%', background: 'currentColor' }} />
@@ -302,7 +298,7 @@ function SystemHealth({ health, version, recoveryKeySet }) {
           card stays level with its neighbour without a blank band. */}
       <div style={{ flex: 1, display: 'flex', flexDirection: 'column' }}>
         {rows.map((r, i) => (
-          <HealthRow key={r.item.key} item={r.item} status={r.status} detail={r.detail} extra={r.extra} onTest={noteTest} last={i === rows.length - 1} />
+          <HealthRow key={r.item.key} item={r.item} detail={r.detail} extra={r.extra} last={i === rows.length - 1} />
         ))}
       </div>
       {recoveryKeySet && (
@@ -528,11 +524,13 @@ function SecurityLog({ events, more }) {
 
 export default function AdminConsole() {
   const { paneWidth } = useLayout();
-  const { data, error, refused, busy, checkedAt, refresh, refreshAfterWrite } = useOverview({
-    url: '/admin/overview/',
-    denied: 'Only the ISA can open the admin console.',
-    failed: 'The admin console could not be loaded. Check your connection and try again.',
-  });
+  const { data, failed, refused, busy, at: checkedAt, load } = useDeskOpening();
+  const error = !failed ? '' : refused ? 'Only the ISA can open the admin console.'
+    : 'The admin console could not be loaded. Check your connection and try again.';
+  // Nothing to show it in: the link is used up.
+  useOpenFromLink('section', 'health', () => {}, !(failed && !data));
+  const refresh = () => load();
+  const refreshAfterWrite = () => load({ fresh: true });
 
   // Everything follows the pane the Dashboard actually has, not the window: the
   // left rail and the right rail both take width, and a media query cannot see
@@ -565,7 +563,7 @@ export default function AdminConsole() {
       {data ? (
         <>
           <div style={pair}>
-            <SystemHealth health={data.health} version={data.version} recoveryKeySet={!!data.recovery_key_set} />
+            <SystemHealth data={data} />
             <PeopleAccess people={data.people} />
           </div>
           <div style={pair}>

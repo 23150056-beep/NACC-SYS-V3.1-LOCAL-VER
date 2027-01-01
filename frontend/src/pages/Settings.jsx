@@ -6,6 +6,7 @@ import {
 import { useLayout } from '../context/LayoutContext';
 import { useToast } from '../context/ToastContext';
 import { useConfirm } from '../context/ConfirmContext';
+import { useDesk } from '../context/DeskContext';
 import { useAssistant } from '../context/AssistantContext';
 import {
   getAssistantSettings, saveAssistantSettings, getAssistantMetrics, checkAssistant,
@@ -68,6 +69,7 @@ const textarea = {
 
 export default function Settings() {
   const toast = useToast();
+  const desk = useDesk();
   const hostedModel = !useAssistant().drafting;
   const confirm = useConfirm();
   // What the server holds, and what is being typed. The draft is its own state
@@ -147,6 +149,8 @@ export default function Settings() {
     try {
       const saved = await saveAssistantSettings(next);
       setCfg(saved);
+      // Not a write the desk hears about, and its assistant row just changed.
+      desk.load({ fresh: true });
       toast.success('Assistant settings saved');
       return saved;
     } catch {

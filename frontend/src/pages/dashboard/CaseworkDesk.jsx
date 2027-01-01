@@ -1,8 +1,10 @@
 import { useState } from 'react';
+import { useDeskOpening } from '../../context/DeskContext';
 import { useLayout } from '../../context/LayoutContext';
 import { Button, Icon } from '../../ui';
+import { useOpenFromLink } from '../../utils/links';
 import {
-  CardSkeleton, DeskHeader, NeedsYouNow, Workload, useOverview,
+  CardSkeleton, DeskHeader, NeedsYouNow, Workload,
 } from './consoleParts';
 import { TransferDrawer, useTransferDone } from './TransferDrawer';
 import { PsychCaseloadDrawer, usePsychCaseloadDone } from './PsychCaseloadDrawer';
@@ -13,8 +15,7 @@ import { PsychCaseloadDrawer, usePsychCaseloadDone } from './PsychCaseloadDrawer
  * The Officer decides who holds a record and how a case ends; it is not IT. So
  * the desk answers two questions: which records are stuck on somebody, and who
  * is carrying what. Everything comes from ONE request, GET /api/casework/overview/
- * (backend accounts/casework.py), made when the desk opens and again on
- * Refresh. That answer carries the four queues about records and the workload,
+ * (backend accounts/casework.py), held by context/DeskContext.jsx. That answer carries the four queues about records and the workload,
  * and nothing of IT's: no accounts, sign-ins, health, version or security log,
  * and no email address (an account with no name reads "Unnamed account #5").
  * Only an account in OVERSEES_CASEWORK that is not the ISA mounts this; the ISA
@@ -41,6 +42,10 @@ const GROUPS = [
 function DeskActions({ narrow, onChanged }) {
   const [open, setOpen] = useState(false);
   const [caseload, setCaseload] = useState(false);
+  // /?do=transfer and /?do=caseload, with &from=<id> to pick the holder.
+  const [from, setFrom] = useState(null);
+  useOpenFromLink('do', 'transfer', (q) => { setFrom(q.get('from')); setOpen(true); }, open || caseload, ['from']);
+  useOpenFromLink('do', 'caseload', (q) => { setFrom(q.get('from')); setCaseload(true); }, open || caseload, ['from']);
   const caseloadDone = usePsychCaseloadDone(onChanged);
   const asked = async (done) => {
     setCaseload(false);
@@ -56,27 +61,27 @@ function DeskActions({ narrow, onChanged }) {
       <div style={{ padding: '11px 14px', background: 'var(--ink-25)', borderTop: '1px solid var(--divider)', display: 'grid', gridTemplateColumns: narrow ? 'minmax(0, 1fr)' : 'max-content minmax(0, 1fr)', columnGap: 14, rowGap: narrow ? 6 : 8, alignItems: 'start' }}>
         <span className="racco-eyebrow" style={{ fontSize: 'var(--text-3xs)', ...(narrow ? null : { display: 'flex', alignItems: 'center', height: 32 }) }}>Records</span>
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-          <Button size="sm" variant="secondary" iconLeft={<Icon name="arrow-right-left" size={15} />} onClick={() => setOpen(true)}>
+          <Button size="sm" variant="secondary" iconLeft={<Icon name="arrow-right-left" size={15} />} onClick={() => { setFrom(null); setOpen(true); }}>
             Transfer records
           </Button>
-          <Button size="sm" variant="secondary" iconLeft={<Icon name="users" size={15} />} onClick={() => setCaseload(true)}>
+          <Button size="sm" variant="secondary" iconLeft={<Icon name="users" size={15} />} onClick={() => { setFrom(null); setCaseload(true); }}>
             Move a psychologist&apos;s children
           </Button>
         </div>
       </div>
-      {open && <TransferDrawer onClose={() => setOpen(false)} onMoved={moved} />}
-      {caseload && <PsychCaseloadDrawer onClose={() => setCaseload(false)} onAsked={asked} />}
+      {open && <TransferDrawer initialFrom={from} onClose={() => setOpen(false)} onMoved={moved} />}
+      {caseload && <PsychCaseloadDrawer initialFrom={from} onClose={() => setCaseload(false)} onAsked={asked} />}
     </>
   );
 }
 
 export default function CaseworkDesk() {
   const { paneWidth } = useLayout();
-  const { data, error, refused, busy, checkedAt, refresh, refreshAfterWrite } = useOverview({
-    url: '/casework/overview/',
-    denied: 'Only the ISA and the RACC Officer can open the casework desk.',
-    failed: 'The casework desk could not be loaded. Check your connection and try again.',
-  });
+  const { data, failed, refused, busy, at: checkedAt, load } = useDeskOpening();
+  const error = !failed ? '' : refused ? 'Only the ISA and the RACC Officer can open the casework desk.'
+    : 'The casework desk could not be loaded. Check your connection and try again.';
+  const refresh = () => load();
+  const refreshAfterWrite = () => load({ fresh: true });
 
   // The pane the Dashboard actually has, as the console reads it: four tiles to
   // a row from 680, two down to 320, one below that.

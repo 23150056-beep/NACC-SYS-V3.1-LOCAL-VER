@@ -40,7 +40,7 @@ const NAMED = 12;
 const MAX_RECORDS = 1000;
 const firstBatch = (rows) => rows.slice(0, MAX_RECORDS);
 
-export function TransferDrawer({ onClose, onMoved }) {
+export function TransferDrawer({ onClose, onMoved, initialFrom }) {
   const confirm = useConfirm();
   // The drawer reads its own list on purpose; this only tells the shared copy
   // that holders changed.
@@ -143,6 +143,14 @@ export function TransferDrawer({ onClose, onMoved }) {
     if (value === to) setTo('');
     setTicked(new Set(firstBatch(byHolder.get(Number(value)) || []).map((c) => c.id)));
   };
+  // A link may name whose records to move; picked once the lists are in.
+  const linked = useRef(initialFrom);
+  useEffect(() => {
+    if (!lists) return;
+    if (holders.some((h) => String(h.id) === linked.current)) pickFrom(linked.current);
+    linked.current = null;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [lists]);
   const toggle = (id) => setTicked((now) => {
     const next = new Set(now);
     if (next.has(id)) next.delete(id);

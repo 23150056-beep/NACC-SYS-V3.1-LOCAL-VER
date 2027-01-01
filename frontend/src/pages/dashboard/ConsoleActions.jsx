@@ -11,6 +11,7 @@ import {
 } from '../../ui';
 import { assistantSwitchConfirm } from '../../utils/assistantSwitch';
 import { smsTestConfirm } from '../../utils/smsTestConfirm';
+import { useOpenFromLink } from '../../utils/links';
 import { useSingleFlight } from '../../utils/singleFlight';
 import { plural } from './consoleParts';
 import { TransferDrawer, useTransferDone } from './TransferDrawer';
@@ -177,6 +178,12 @@ export default function ConsoleActions({ narrow, assistant, onChanged }) {
   const notice = useNotice();
   const toast = useToast();
   const [panel, setPanel] = useState(null); // 'reset' | 'transfer' | null
+  // /?do=transfer and /?do=caseload, with &from=<id> to pick the holder.
+  const [from, setFrom] = useState(null);
+  const openLinked = (name) => (q) => { setFrom(q.get('from')); setPanel(name); };
+  useOpenFromLink('do', 'transfer', openLinked('transfer'), panel !== null, ['from']);
+  useOpenFromLink('do', 'caseload', openLinked('caseload'), panel !== null, ['from']);
+  const open = (name) => { setFrom(null); setPanel(name); };
   const [onceText, sendingText] = useSingleFlight();
   const [onceSwitch, switching] = useSingleFlight();
 
@@ -271,9 +278,9 @@ export default function ConsoleActions({ narrow, assistant, onChanged }) {
       label: 'Accounts',
       items: [
         { key: 'add', label: 'Add user', icon: 'user-plus', run: () => navigate('/users?new=1') },
-        { key: 'reset', label: 'Reset a password', icon: 'key-round', run: () => setPanel('reset') },
-        { key: 'transfer', label: 'Transfer records', icon: 'arrow-right-left', run: () => setPanel('transfer') },
-        { key: 'caseload', label: "Move a psychologist's children", icon: 'users', run: () => setPanel('caseload') },
+        { key: 'reset', label: 'Reset a password', icon: 'key-round', run: () => open('reset') },
+        { key: 'transfer', label: 'Transfer records', icon: 'arrow-right-left', run: () => open('transfer') },
+        { key: 'caseload', label: "Move a psychologist's children", icon: 'users', run: () => open('caseload') },
       ],
     },
     {
@@ -326,8 +333,8 @@ export default function ConsoleActions({ narrow, assistant, onChanged }) {
         ))}
       </div>
       {panel === 'reset' && <ResetPicker onClose={() => setPanel(null)} />}
-      {panel === 'transfer' && <TransferDrawer onClose={() => setPanel(null)} onMoved={moved} />}
-      {panel === 'caseload' && <PsychCaseloadDrawer onClose={() => setPanel(null)} onAsked={asked} />}
+      {panel === 'transfer' && <TransferDrawer initialFrom={from} onClose={() => setPanel(null)} onMoved={moved} />}
+      {panel === 'caseload' && <PsychCaseloadDrawer initialFrom={from} onClose={() => setPanel(null)} onAsked={asked} />}
     </>
   );
 }

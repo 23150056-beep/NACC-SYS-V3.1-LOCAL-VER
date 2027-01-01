@@ -6,6 +6,7 @@ import { AssistantProvider } from './context/AssistantContext';
 import { ToastProvider } from './context/ToastContext';
 import { LayoutProvider, useLayout } from './context/LayoutContext';
 import { CensusProvider } from './context/CensusContext';
+import { DeskProvider } from './context/DeskContext';
 import { ChildrenProvider } from './context/ChildrenContext';
 import { ConfirmProvider } from './context/ConfirmContext';
 import { EVERY_ROLE, INSTRUMENT_MANAGERS, KEEPS_RECORDS } from './config/roles';
@@ -143,6 +144,7 @@ export default function App() {
               route would re-fetch it on every click. */}
           <LayoutProvider>
           <CensusProvider>
+          <DeskProvider>
           <ChildrenProvider>
           <Suspense fallback={<RouteLoading />}>
           <Routes>
@@ -176,6 +178,7 @@ export default function App() {
           </Routes>
           </Suspense>
           </ChildrenProvider>
+          </DeskProvider>
           </CensusProvider>
           </LayoutProvider>
         </BrowserRouter>

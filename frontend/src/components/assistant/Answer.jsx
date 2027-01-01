@@ -76,10 +76,8 @@ function Breakdown({ result, onNavigate }) {
         </div>
       ) : (
         <table className="as-bars">
-          <caption style={{
-            captionSide: 'top', textAlign: 'left', padding: '0 0 6px',
-            fontSize: 13, fontWeight: 700, color: 'var(--text-strong)',
-          }}>{result.title}</caption>
+          {/* Drawn as the answer's heading; kept here to name the table. */}
+          <caption className="racco-sr-only">{result.title}</caption>
           <tbody>
             {rows.map((r) => (
               <tr key={r.label}>
@@ -414,7 +412,51 @@ function Flags({ result, onNavigate }) {
   );
 }
 
-function body({ result, onNavigate }) {
+// **x** marks the name of a button or screen.
+const bold = (text) => text.split(/\*\*(.+?)\*\*/).map((part, i) => (
+  // eslint-disable-next-line react/no-array-index-key
+  i % 2 ? <strong key={i}>{part}</strong> : part
+));
+
+// `childId` is the record that is open; it never leaves the browser.
+function Howto({ result, onNavigate, childId }) {
+  const navigate = useNavigate();
+  const { lead, who, topic } = result;
+  if (who || !topic) return <Line>{bold(who || lead || '')}</Line>;
+  const { link } = topic;
+  const forChild = Boolean(childId && link?.child_to);
+  const to = link && (forChild ? link.child_to.replace('{child}', childId) : link.to);
+  return (
+    <div className="as-howto">
+      {lead && <p>{lead}</p>}
+      <h4>{topic.title}</h4>
+      <ol>{topic.steps.map((step) => <li key={step}>{bold(step)}</li>)}</ol>
+      {topic.note && <p className="as-sub">{bold(topic.note)}</p>}
+      {link && (
+        <button type="button" className="as-go" onClick={() => { onNavigate?.(); navigate(to); }}>
+          {(forChild && link.child_label) || link.label}
+        </button>
+      )}
+    </div>
+  );
+}
+
+// The line above an answer, beside its filter. null where the body says it.
+export function headingOf(result) {
+  const n = result?.total ?? result?.items?.length ?? 0;
+  const of = (one, many) => (n ? `${n} ${n === 1 ? one : many}` : null);
+  switch (result?.kind) {
+    case 'appointments': return of('session', 'sessions');
+    case 'availability': return of('open time', 'open times');
+    case 'children':
+    case 'care_gaps': return of('child', 'children');
+    case 'self_report_flags': return of('self-report', 'self-reports');
+    case 'breakdown': return result.rows?.length ? result.title : null;
+    default: return null;
+  }
+}
+
+function body({ result, onNavigate, childId }) {
   switch (result?.kind) {
     case 'breakdown': return <Breakdown result={result} onNavigate={onNavigate} />;
     case 'availability': return <Availability result={result} />;
@@ -423,6 +465,8 @@ function body({ result, onNavigate }) {
     case 'children': return <Children result={result} onNavigate={onNavigate} />;
     case 'summary': return <Summary result={result} onNavigate={onNavigate} />;
     case 'message': return <Line muted>{result.text}</Line>;
+    case 'howto': return <Howto result={result} onNavigate={onNavigate} childId={childId} />;
+    case 'ask': return <Line>{result.text}</Line>;
     default: return null;
   }
 }

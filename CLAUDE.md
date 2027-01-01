@@ -1488,22 +1488,43 @@ Built 26 Aug 2026. A docked panel on every protected screen, backed by
   for a role it has no account for.
 - **The panel is a dialog** (`components/AssistantPanel.jsx`): one toggle with
   `aria-expanded`, Esc returns focus to whatever opened it, modal below 640px,
-  a polite log, the input readOnly (not disabled) while answering. The dot in
-  its header is green only after the model actually answered; a 503 carries a fixed
+  a polite log, the input readOnly (not disabled) while answering. The header
+  has a status line only when something is wrong; a 503 carries a fixed
   `reason` (`switched_off`, `runtime_unreachable`, `hosted_not_allowed`) that
   the panel says in words. Doors: the header button (1024px+), Ctrl+/ (not
   while another modal is up), the launcher, "Ask about this child", and the
   header search's "Ask the assistant" row, which sends only when chosen.
-- **It opens on what needs you now** (owner, 24 Dec 2026; `utils/nowBoard.js`,
-  pure, drawn by `components/assistant/NowBoard.jsx`), from the figures the
-  Dashboard already holds - no model, so it works with the assistant off. A
-  psychologist's order: a session within the hour, one started and not marked,
-  requests to answer, gaps. A SW's and the RACC Officer's: gaps by child, then
-  today's sessions; what only the psychologist can do goes last. The ISA has no
-  board, only the Ask chips. The header and launcher badge is the same count,
-  and shows nothing while loading or after a failure: a failure must never read
-  as "nothing waiting". On `/report/child/:id` it shows that child's facts
-  instead (`/brief/child/<id>/facts/`); the pill with an x goes back.
+- **It opens simple** (owner, 1 Jan 2027: "too much details when I open it"):
+  the orb, a greeting, ONE blue button, two questions, the box. About 25 words,
+  where it was 98 to 119. The list is behind the button, the rest behind More.
+  Keep it so: a new thing goes in the list, More or an answer, not the opening.
+  Design: `docs/superpowers/specs/2027-01-01-assistant-group-one-design.md`.
+- **One number** (`utils/nowBoard.js`, pure): the button, the list's heading and
+  the badge are `items.length`, and only what THIS person can finish is an item.
+  A social worker's children waiting on the psychologist, sessions still ahead
+  and the ISA's "Good to know" are listed, never counted. The Officer's
+  follow-ups are one row. A failed or unfinished load shows no number: a failure
+  must never read as "nothing waiting".
+- **The ISA and the Officer read the Dashboard's own overview**
+  (`context/DeskContext.jsx`, one copy, one request): `/admin/overview/` or
+  `/casework/overview/`, asked on opening the Dashboard, every 5 minutes and
+  after a save. `utils/deskHealth.js` judges a health row for the card and the
+  list; only a row the ISA can fix counts, and the server says which clear by
+  themselves (`waits`), never the sentence. Links used once on the Dashboard:
+  `/?do=transfer`, `/?do=caseload` (`&from=`), `/?queue=<key>`, `/?section=health`.
+- **"How do I...?" is a table, not the model** (`assistant/howto.py`, 24 topics
+  by role). Matched before the model is asked, so the match is strict: an
+  opening plus the topic's own action, never a looking word. A wrong match takes
+  away an answer that works; `test_howto.py` holds the look-alikes that must
+  still reach the model. Each quoted button is stored with the file that draws
+  it and a test looks there: rename a button and that test fails. A request to
+  change something is still refused, with the steps when they surely fit.
+- **"Did you mean"** (`assistant/suggest.py`) offers up to three ready questions
+  after a declined or unreadable turn, from a fixed list, so no typed word is in
+  a button. "child" or "case" alone offers nothing: a sentence about a child
+  being hurt must never be met with a count.
+- **The line about the outside service stays in sight** under the box on a
+  hosted deployment, with Details. Shorten it if needed, never hide it.
 - **One child at a time** (`utils/childRun.js`, `RunCard.jsx`): a walk through
   the children with something this person can close. A task is ticked only when
   a SUCCESSFUL refresh no longer lists its gap, never on a click, and it says
@@ -4246,8 +4267,7 @@ full freedom over layouts and additions. Design and what was left out:
   - The night drawing is the same artwork recoloured in `utils/embraceArt.js`:
     change a colour in the SVG and its pair in `NIGHT` stops matching.
   - A new screen is looked at in both.
-- **Changed on purpose, against older notes here**: the assistant opens as a
-  chat (greeting, four tiles, the to-do list behind "Show the list"), and its
+- **Changed on purpose, against older notes here**: the assistant's
   floating launcher shows only under 1024px, the header button serving above;
   typing suggests the asker's own children and sends the id, never the name.
   Notification switches save when flipped, with an Undo, and do not ask first.
@@ -4286,7 +4306,7 @@ Owner, 28 Dec 2026 ("minimal as possible", approved from a mock).
 Both of these, every time:
 
 ```
-cd backend && .venv/Scripts/python.exe manage.py test --parallel 4   # 4,622 tests, ~30 s; DATABASE_URL unset
+cd backend && .venv/Scripts/python.exe manage.py test --parallel 4   # 4,670 tests, ~30 s; DATABASE_URL unset
 cd frontend && npm run lint && npm run build
 ```
 

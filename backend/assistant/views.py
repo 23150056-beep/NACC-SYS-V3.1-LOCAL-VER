@@ -17,7 +17,8 @@ from accounts.scoping import (role_of as _role, role_of_user as _role_of,
                               visible_children)
 from accounts.permissions import (IsAdministrator, KeepsRecords, is_admin_or_assignee,
                                   writes_case_referrals)
-from assistant import evaluation, guards, prompts, retention, summary_state, tools
+from assistant import (evaluation, guards, howto, prompts, retention, suggest,
+                       summary_state, tools)
 from assistant.brief_facts import brief_facts, brief_kind
 from assistant.models import AssistantJob, AssistantSetting
 from assistant.redact import CHILD, Masker
@@ -677,7 +678,9 @@ class AssistantMetricsView(AssistantBaseView):
                 runs=Count("id"),
                 n_ok=Count("id", filter=Q(ok=True)),
                 errors=Count("id", filter=Q(ok=False)),
-                avg_latency_ms=Avg("latency_ms"),
+                # A how-to runs no model, so its time says nothing about one.
+                avg_latency_ms=Avg("latency_ms",
+                                   filter=~Q(model_used=howto.HOWTO_MODEL)),
                 accepted=Count("id", filter=Q(outcome=AssistantJob.ACCEPTED)),
                 edited=Count("id", filter=Q(outcome=AssistantJob.EDITED)),
                 discarded=Count("id", filter=Q(outcome=AssistantJob.DISCARDED)),
@@ -964,7 +967,8 @@ class AssistantCapabilitiesView(AssistantBaseView):
                          # the same for everyone, so the panel can say "switched
                          # off by the ISA" before anyone asks anything.
                          "enabled": AssistantSetting.load().enabled,
-                         "brief": brief_kind(role)})
+                         "brief": brief_kind(role),
+                         "howto": howto.browse(role)})
 
 
 # answer_directly's `reason` defaults to "unsupported" in its resolver, so it
@@ -989,7 +993,27 @@ def _answer_kind(call):
 FOLLOWUP_MODEL = "follow-up (no model)"
 
 
-def _answer(request, call, question, model_used, started, masker):
+DID_YOU_MEAN = "I'm not sure what you mean. Did you mean one of these?"
+
+
+def _howto(request, how, question, started):
+    """A how-to answer: logged like any turn, but no model and no lookup."""
+    retention.prune_if_due()
+    creator = request.user if request.user.is_authenticated else None
+    topic_id = how.pop("id")
+    job = AssistantJob.objects.create(
+        job_type="chat", input_ref=question[:150],
+        output_text=f"howto({topic_id})",
+        model_used=howto.HOWTO_MODEL, ok=True, answer=AssistantJob.DATA,
+        result_count=1, latency_ms=int((time.monotonic() - started) * 1000),
+        created_by=creator)
+    return Response({"ok": True, "tool": "howto", "echo": "", "job": job.id,
+                     "args": {}, "filters": [], "followups": [],
+                     "suggestions": [], "result": how})
+
+
+def _answer(request, call, question, model_used, started, masker, asked="",
+            how=None):
     """Log the turn, run the lookup, record how it ended, and respond.
 
     One path for both ways a turn arrives — a typed question the model routed,
@@ -999,7 +1023,7 @@ def _answer(request, call, question, model_used, started, masker):
     `question` is what the log keeps, so it arrives already masked (see
     assistant/redact.py). The tool call is masked here, with the same `masker`:
     by now its arguments hold the real name the lookup needs, and the row must
-    not.
+    not. `asked` is a typed question, only ever scored for suggestions.
     """
     retention.prune_if_due()
     creator = request.user if request.user.is_authenticated else None
@@ -1016,9 +1040,11 @@ def _answer(request, call, question, model_used, started, masker):
         # capability_text, not a copy. This sentence was written before the
         # flags tool existed and never learned about it, which is what a
         # second hardcoded list of capabilities always does.
+        meant = suggest.suggestions(asked, _role(request)) if asked else []
         return Response({
-            "ok": False, "tool": call.tool,
-            "message": f"I didn't follow that. {tools.capability_text(_role(request))}",
+            "ok": False, "tool": call.tool, "suggestions": meant,
+            "message": DID_YOU_MEAN if meant else
+            f"I didn't follow that. {tools.capability_text(_role(request))}",
             "detail": call.error})
 
     # The audit row is written above, before the queryset runs, so a
@@ -1041,7 +1067,7 @@ def _answer(request, call, question, model_used, started, masker):
             "ok": False, "tool": call.tool,
             "message": "I couldn't finish looking that up. Nothing was "
                        "changed — try again, or open the screen directly.",
-            "detail": "resolver failed"})
+            "detail": "resolver failed", "suggestions": []})
 
     # Recorded now because only now is it known. An empty lookup is the
     # failure this chatbot ranks worst, and until this line it left no
@@ -1050,8 +1076,19 @@ def _answer(request, call, question, model_used, started, masker):
     job.result_count = tools.result_size(result)
     job.save(update_fields=["answer", "result_count"])
 
+    meant = []
+    if asked and job.answer == AssistantJob.DECLINED:
+        meant = suggest.suggestions(asked, _role(request))
+        if meant:
+            result = {**result, "text": DID_YOU_MEAN}
+
     used = tools.args_used(call, result)
-    return Response({"ok": True, "tool": call.tool, "echo": call.echo,
+    if how:
+        how.pop("id")
+        return Response({"ok": True, "tool": "howto", "echo": "", "job": job.id,
+                         "args": {}, "filters": [], "followups": [],
+                         "suggestions": [], "result": how})
+    return Response({"suggestions": meant, "ok": True, "tool": call.tool, "echo": call.echo,
                      "result": result, "job": job.id, "args": used,
                      "filters": tools.filters(replace(call, args=used), _role(request)),
                      "followups": tools.followups(call, result, _role(request))})
@@ -1089,6 +1126,12 @@ class AssistantAskView(AssistantBaseView):
         # stays one constant - and the model's arguments get them back here.
         masker = Masker(request)
         masked = masker.mask_text(question)
+        children = [name for token, name in masker.mapping.items()
+                    if token.startswith(CHILD)]
+        # Before any model client exists, so it answers with the model stopped.
+        how = howto.recognise(masked, _role(request), children)
+        if how:
+            return _howto(request, how, masked, time.monotonic())
         client = get_ai_client(allow_hosted=True)
         creator = request.user if request.user.is_authenticated else None
         started = time.monotonic()
@@ -1117,8 +1160,7 @@ class AssistantAskView(AssistantBaseView):
         call = tools.correct_from_words(
             question, call, raw_args,
             masked=masked,
-            children=[name for token, name in masker.mapping.items()
-                      if token.startswith(CHILD)])
+            children=children)
         # The three guards below read the question as typed: they run on this
         # machine, and a masked "CHILD" would read as the word "child" to the
         # first of them. Only the model and the log get the masked text.
@@ -1132,7 +1174,15 @@ class AssistantAskView(AssistantBaseView):
         # And a greeting is a greeting even when the model forgets to say
         # so, which it does two times in three.
         call = tools.correct_greeting(question, call)
-        return _answer(request, call, masked, client.model, started, masker)
+        if call.ok and call.tool == "answer_directly" \
+                and call.args.get("reason") == "action_request":
+            how = howto.for_action(masked, _role(request), children)
+            if how:
+                # Logged as the declined action it is; only the words differ.
+                return _answer(request, call, masked, client.model, started,
+                               masker, how=how)
+        return _answer(request, call, masked, client.model, started, masker,
+                       asked=question)
 
 
 class AssistantFollowupView(AssistantBaseView):

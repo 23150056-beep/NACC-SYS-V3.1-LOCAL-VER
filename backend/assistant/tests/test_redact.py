@@ -345,7 +345,9 @@ class TheLookupStillFindsTheChildTest(ChatAskBase):
     def test_an_action_is_still_refused_as_an_action(self):
         res, _ = self.ask("Book Ana Reyes for Friday", tool="list_my_appointments",
                           args={"when": "today"})
-        self.assertEqual("answer_directly", res.data["tool"])
+        # Refused, and answered with how to do it (assistant/howto.py).
+        self.assertEqual("howto", res.data["tool"])
+        self.assertEqual("book_session", res.data["result"]["topic"]["id"])
         job = AssistantJob.objects.get()
         self.assertEqual(AssistantJob.ACTION, job.answer)
 

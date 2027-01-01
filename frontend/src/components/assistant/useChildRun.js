@@ -1,8 +1,10 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { useCensus } from '../../context/CensusContext';
+import { useDesk } from '../../context/DeskContext';
 import { SOCIAL_WORK } from '../../config/roles';
 import * as runs from '../../utils/childRun';
+import { officerGaps } from '../../utils/nowBoard';
 
 /* The walk through waiting children (utils/childRun.js), kept in this tab's
  * sessionStorage as ids only so a reload resumes it. Signing out clears it
@@ -33,7 +35,11 @@ export function useChildRun() {
   const allowed = SOCIAL_WORK.includes(role) || role === 'Psychologist';
   const [stored, setStored] = useState(() => read(userId));
   const run = allowed && stored?.userId === userId ? stored : null;
-  const gaps = stats.care_gaps || [];
+  const { data: desk } = useDesk();
+  const gaps = useMemo(() => stats.care_gaps || [], [stats.care_gaps]);
+  // The Officer's walk starts with what their follow-up row counts. Only that:
+  // a child's tasks are read from every gap, or a hidden one would look done.
+  const walk = useMemo(() => (role === 'Officer' ? officerGaps(gaps, desk) : gaps), [role, gaps, desk]);
 
   const commit = useCallback((next) => { write(next); setStored(next); }, []);
   useEffect(() => { setStored(read(userId)); }, [userId]);
@@ -41,9 +47,9 @@ export function useChildRun() {
   // A new gap joins its child. Only from figures that loaded.
   useEffect(() => {
     if (!run || !loaded) return;
-    const next = runs.learn(run, stats.care_gaps || []);
+    const next = runs.learn(run, gaps);
     if (next !== run) commit(next);
-  }, [run, loaded, stats.care_gaps, commit]);
+  }, [run, loaded, gaps, commit]);
 
   const names = useRef({ userId, map: new Map() });
   if (names.current.userId !== userId) names.current = { userId, map: new Map() };
@@ -63,7 +69,7 @@ export function useChildRun() {
   const atEnd = Boolean(run) && run.index >= run.ids.length;
   const id = run && !atEnd ? run.ids[run.index] : null;
   const tasks = id != null && loaded ? runs.tasksOf(run, id, gaps, role) : [];
-  const queue = allowed && loaded ? runs.queueOf(gaps, role) : [];
+  const queue = allowed && loaded ? runs.queueOf(walk, role) : [];
 
   return {
     active,
