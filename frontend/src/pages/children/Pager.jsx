@@ -27,7 +27,8 @@ export default function Pager({ page, pages, size, onSize, onPage, from, to, cou
       <span className="racco-rec-count">
         Showing <strong>{span}</strong> of {filtered ? <><strong>{count}</strong> matching · {total.all} {children}</> : <><strong>{count || total.all}</strong> {children}</>}
       </span>
-      {count > 10 && (
+      {/* Up to 15 every choice shows everything (a short last page joins the one before). */}
+      {count > 15 && (
         <label className="racco-rec-rows">
           Rows
           <span>

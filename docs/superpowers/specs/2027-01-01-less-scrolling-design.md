@@ -35,11 +35,28 @@ Dashboard 2,200; Records on a 390 px phone 3,111. About 812 px are on screen.
 ## The ISA's Dashboard
 
 - A queue at zero is a word in one "Nothing waiting" line under its group; only
-  queues with something in them are tiles. The Officer's desk is not changed yet
-  (`foldClear`, on for the console only).
+  queues with something in them are tiles (`foldClear`).
 - System health, People & access, Workload and Security log are four tabs of one
   card. Each tab shows what would make somebody open it (rows to check, warnings).
   All four stay mounted, so a test's result survives a change of tab.
   `/?section=health` opens the health tab. The recovery-key warning stands above
   the tabs, always in sight.
 - The pre-assessment figures and the clinical team sit side by side.
+
+## The RACC Officer's Dashboard (2 Jan 2027)
+
+Owner, after seeing every role's screens: shorten it the same way, and do not
+leave one child alone on a second page of Records.
+
+- The casework desk's queues at zero fold into the same "Nothing waiting" line.
+- Workload and Clinical team are two tabs of one card, Workload first. The tab
+  part is the console's, shared, not a second copy.
+- The pre-assessment card is one line when nothing is open. It says so only once
+  the figures have loaded. With something open the three figures stay, flatter.
+- If the desk cannot be loaded the clinical team is still shown on its own.
+
+## Records: a small last page (2 Jan 2027)
+
+A last page of five rows or fewer joins the page before it, so 11 to 15 children
+are one page and 16 are two. "Rows" is offered from 16 children: below that every
+choice shows the same list.

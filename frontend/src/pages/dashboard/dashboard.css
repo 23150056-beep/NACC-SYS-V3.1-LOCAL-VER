@@ -258,7 +258,7 @@
   color: var(--text-muted);
 }
 
-/* The console's four tabs. The outline is drawn inside (.dash-inset): the card clips. */
+/* The tabs of the console and the casework desk (consoleParts DeskTabs). The outline is drawn inside (.dash-inset): the card clips. */
 .dash-tabs { display: flex; flex-wrap: wrap; border-bottom: 1px solid var(--divider); }
 .dash-tab {
   flex: 1 1 auto;

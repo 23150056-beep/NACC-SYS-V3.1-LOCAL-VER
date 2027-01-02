@@ -1,5 +1,5 @@
 /* eslint-disable react-refresh/only-export-components -- this file is the shared parts: the components and the constants they are built from, which change together */
-import { Fragment, useEffect, useState } from 'react';
+import { Fragment, useEffect, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { verifyPsychologist } from '../../api/auth';
 import { useCensus } from '../../context/CensusContext';
@@ -12,7 +12,7 @@ import { agencyDateText, clock, timeAgo } from '../../utils/time';
 /* The parts the ISA's admin console (AdminConsole.jsx) and the RACC Officer's
  * casework desk (CaseworkDesk.jsx) share: the card and its head, the queue
  * tiles and the rows that open under them, the overview hook, the workload
- * card. Lifted out of AdminConsole.jsx so the two cannot drift; the lift
+ * card, the tabs that join cards into one. Lifted out of AdminConsole.jsx so the two cannot drift; the lift
  * itself changed nothing on the ISA's console; the only pixels that differ from
  * before are the RACC Officer's chip and avatar tone in People & access.
  *
@@ -293,7 +293,7 @@ function QueuePanel({ queue, id, onChanged }) {
   );
 }
 
-/* The queues at zero, under `foldClear`: a line of names instead of a tile each.
+/* The queues at zero, under `foldClear` (both desks): a line of names instead of a tile each.
  * What the good case is stays with the name, as a title and for a screen reader. */
 function ClearLine({ queues }) {
   return (
@@ -631,6 +631,75 @@ export function Workload({ workload, noSocialWorker, twoCols, plain }) {
       {workload.no_availability.length === 0 && leave.length === 0 && (
         <Strip icon="check-circle">Every psychologist has availability posted, and nobody is on leave in the next 7 days.</Strip>
       )}
+    </div>
+  );
+}
+
+/* ------------------------------- the tabs ------------------------------- */
+
+// What the Workload card already warns about: nobody to hold a child, or no
+// hours. The desk's rows say `may_hold`; the console's carry no such field.
+export function workloadBadge(workload, noSocialWorker) {
+  const unheld = workload.unassigned + noSocialWorker
+    + [...workload.psychologists, ...workload.social_workers]
+      .filter((p) => p.inactive_account || p.may_hold === false)
+      .reduce((sum, p) => sum + p.active, 0);
+  const noHours = workload.no_availability.length;
+  return unheld || noHours ? [
+    <Icon key="w" name="alert-triangle" size={12} />,
+    // No figure for children: one with neither worker would count twice.
+    [unheld && 'children with no holder',
+      noHours && `${noHours} with no availability`].filter(Boolean).join(', '),
+  ] : null;
+}
+
+/* Several cards as one, a tab each. Every panel stays mounted (`hidden`), so
+ * what was done inside one survives a switch. `tabs` is [[key, label]];
+ * `badges[key]` is [what is drawn, what a screen reader is told after it, red
+ * or amber]; `prefix` makes the ids; `buttons` is a ref for a caller that
+ * moves the focus itself. */
+export function DeskTabs({ tabs, prefix, label, tab, onTab, panels, badges = {}, minHeight, cardRef, buttons, above }) {
+  const own = useRef({});
+  const refs = buttons || own;
+  const onKeyDown = (e) => {
+    const at = tabs.findIndex(([k]) => k === tab);
+    const to = { ArrowRight: at + 1, ArrowLeft: at - 1, Home: 0, End: tabs.length - 1 }[e.key];
+    if (to === undefined) return;
+    e.preventDefault();
+    const [key] = tabs[(to + tabs.length) % tabs.length];
+    onTab(key);
+    refs.current[key]?.focus();
+  };
+  return (
+    <div ref={cardRef} className="racco-glass" style={cardStyle}>
+      {above}
+      <div className="dash-tabs" role="tablist" aria-label={label} onKeyDown={onKeyDown}>
+        {tabs.map(([key, name]) => (
+          <button
+            key={key} type="button" role="tab" id={`${prefix}-tab-${key}`} aria-controls={`${prefix}-panel-${key}`}
+            aria-selected={tab === key} tabIndex={tab === key ? 0 : -1}
+            ref={(el) => { refs.current[key] = el; }}
+            className="racco-btn dash-tab dash-inset" onClick={() => onTab(key)}
+          >
+            {name}
+            {badges[key] && (
+              <span className={`dash-badge${badges[key][2] ? ' is-danger' : ''}`}>
+                <span aria-hidden="true" style={{ display: 'inline-flex' }}>{badges[key][0]}</span>
+                <span className="racco-sr-only">{typeof badges[key][0] === 'number' ? `${badges[key][0]} ` : ''}{badges[key][1]}</span>
+              </span>
+            )}
+          </button>
+        ))}
+      </div>
+      {tabs.map(([key]) => (
+        <div
+          key={key} role="tabpanel" id={`${prefix}-panel-${key}`} aria-labelledby={`${prefix}-tab-${key}`}
+          hidden={tab !== key} tabIndex={0} className="dash-inset"
+          style={minHeight ? { minHeight } : undefined}
+        >
+          {panels[key]}
+        </div>
+      ))}
     </div>
   );
 }

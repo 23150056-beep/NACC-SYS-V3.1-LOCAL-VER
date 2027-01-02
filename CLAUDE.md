@@ -4282,10 +4282,11 @@ full freedom over layouts and additions. Design and what was left out:
   Missing tile on Results & Reports, a remark from a Monitoring row, sections
   in Settings, day headings in the audit trail.
 
-## Less scrolling: Records and the ISA's Dashboard
+## Less scrolling: Records, the ISA's and the Officer's Dashboard
 
 Owner, 1 Jan 2027: fit each page "without scrolling too much", still readable,
-logic unchanged. These two first; any other page waits for the owner's OK.
+logic unchanged. Records and the ISA's Dashboard first, the RACC Officer's on
+2 Jan 2027; any other page waits for the owner's OK.
 Design: `docs/superpowers/specs/2027-01-01-less-scrolling-design.md`.
 
 - **Records pages its list**: 10 rows (default), 25 or All, kept in
@@ -4294,19 +4295,24 @@ Design: `docs/superpowers/specs/2027-01-01-less-scrolling-design.md`.
   `shown`. Export CSV, its logged count, the tiles and Previous/Next child must
   keep reading `visible`. Any change of search, tab, tile, filter or sort goes
   to page 1 (`listKey`); a background refresh does not. The page is kept in the
-  history entry, so Back from a child returns to it.
+  history entry, so Back from a child returns to it. **A last page of five rows
+  or fewer joins the page before it**: 11 to 15 children are one page.
 - **The toolbar and column titles stick** inside `<main>`. The card is
   `overflow: clip`: `hidden` makes it a scroller and nothing sticks. The titles
   stick only while the table fits its card, which is measured.
 - **"All set" is muted**, so a row that needs something is the coloured one.
   Psychologist caseloads start folded.
 - **The console folds queues at zero** into one "Nothing waiting: ..." line
-  (`foldClear`, the console's only; the casework desk still draws every tile).
+  (`foldClear`), and so does the Officer's casework desk.
 - **Health, People, Workload and Security are four tabs of one card**
   (`ConsoleTabs`). All four stay mounted, `hidden`, or a Test's answer is lost
   on a switch. A tab wears a badge only when something inside wants a look. The
   lockout badge reads the queue, not the log, which keeps the newest five. The
   recovery-key warning stands above the tabs.
+- **The Officer's Workload and Clinical team are two tabs of one card**, the
+  console's own tab part (`DeskTabs` in `consoleParts.jsx`). Their
+  pre-assessment card is one line when nothing is open, and only once the
+  figures have loaded: a failed load must never read as "nothing waiting".
 - **A zero is never red**: Reminders and the pre-assessment labels are muted
   at 0, on every role's Dashboard.
 - **The assistant's first-time tip is a line under the header**, not a popover

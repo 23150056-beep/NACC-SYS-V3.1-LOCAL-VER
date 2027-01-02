@@ -102,7 +102,13 @@ export default function Dashboard() {
   // The ISA's figures and clinical team share a line where there is room.
   const isIsa = role === 'Administrator';
   const paired = isIsa && layout.paneWidth >= 740 && perPsych.length > 0;
-  const paColumns = !paired && layout.paneWidth >= 500;
+  // The RACC Officer's card is flatter, and one line when nothing is open.
+  // Only a loaded census may say so. Its number sits beside the label, so three
+  // columns wait for a wider pane.
+  const isOfficer = role === 'Officer';
+  const paColumns = !paired && layout.paneWidth >= (isOfficer ? 680 : 500);
+  const paClear = isOfficer && loaded && !failed && paCounts.notFinished === 0;
+  const paRow = isOfficer || !paColumns;
 
   // The figures. A social worker gets the Census at a glance in this place
   // (owner, 28 Oct 2026); everyone else the pre-assessment card.
@@ -111,7 +117,16 @@ export default function Dashboard() {
       <div style={{ background: 'var(--blue-50)' }}>
         <CardHead level={2} icon="hourglass" tone="warning" title="Pre-assessments waiting on someone" meta={`${paCounts.notFinished} open`} />
       </div>
-      <div className="racco-tiles" style={{ display: 'grid', gridTemplateColumns: paColumns ? 'repeat(3, minmax(0, 1fr))' : 'minmax(0, 1fr)', gap: 1, background: 'var(--divider)' }}>
+      {paClear ? (
+        <p className="dash-clear">
+          <Icon name="check-circle" size={14} style={{ flex: 'none', marginTop: 2, color: 'var(--success-700)' }} />
+          <span>
+            Nothing waiting: {paCounts.finished === 0 ? 'there are no active children.'
+              : paCounts.finished === 1 ? '1 child has finished their pre-assessment.'
+                : `${paCounts.finished} children have finished their pre-assessment.`}
+          </span>
+        </p>
+      ) : <div className="racco-tiles" style={{ display: 'grid', gridTemplateColumns: paColumns ? 'repeat(3, minmax(0, 1fr))' : 'minmax(0, 1fr)', gap: 1, background: 'var(--divider)' }}>
         {[
           { label: 'Not yet started', n: Number(census.by_pre_assessment?.not_started) || 0, hint: 'Active children with no pre-assessment started', fg: 'var(--red-700)' },
           { label: 'In progress', n: paCounts.inProgress, hint: 'Started or being re-assessed, not finished', fg: 'var(--warning-700)' },
@@ -121,13 +136,13 @@ export default function Dashboard() {
              Monitoring counts it), with the finished count in the hint. */
           { label: 'In Pre-Assessment', n: paCounts.notFinished, hint: `Not finished yet · ${paCounts.finished} completed${paCounts.reassessing ? ` · ${paCounts.reassessing} re-assessing` : ''}`, fg: 'var(--blue-700)' },
         ].map((b) => (
-          <div key={b.label} className={`dash-figure${paColumns ? '' : ' is-row'}`}>
+          <div key={b.label} className={`dash-figure${paRow ? ' is-row' : ''}`}>
             <span style={{ fontFamily: 'var(--font-sans)', fontWeight: 800, fontSize: 'var(--text-3xs)', letterSpacing: '0.08em', textTransform: 'uppercase', color: b.n ? b.fg : 'var(--text-muted)' }}>{b.label}</span>
             <span style={{ fontFamily: 'var(--font-display)', fontWeight: 800, fontSize: 32, lineHeight: 1, color: 'var(--text-strong)', fontVariantNumeric: 'tabular-nums' }}>{b.n}</span>
             <span style={{ fontSize: 12, lineHeight: 1.45, color: 'var(--text-muted)' }}>{b.hint}</span>
           </div>
         ))}
-      </div>
+      </div>}
     </div>
   );
   const figures = (
@@ -139,9 +154,11 @@ export default function Dashboard() {
   // With no third column the day sits right after the figures, not at the foot.
   const day = (isStaff || !layout.rightRailOn) && <TodayCard wide />;
   const reminders = <Reminders gaps={gaps} role={role} />;
-  const team = !isPsych && !isStaff && perPsych.length > 0 && (
-    <div className="racco-glass dash-list" style={cardStyle}>
-      <CardHead level={2} title="Clinical team" meta="all time" />
+  // `plain`: a panel of the Officer's desk tabs, which draws the card itself
+  // and sits under the desk's own h2.
+  const teamCard = !isPsych && !isStaff && perPsych.length > 0 && ((plain) => (
+    <div className={plain ? 'dash-list' : 'racco-glass dash-list'} style={plain ? undefined : cardStyle}>
+      <CardHead level={plain ? 3 : 2} title="Clinical team" meta="all time" />
       <table className="dash-team">
         <thead>
           <tr>
@@ -165,7 +182,8 @@ export default function Dashboard() {
         </tbody>
       </table>
     </div>
-  );
+  ));
+  const team = teamCard && teamCard(false);
 
   /* Quick actions. Every one of these OPENS something — the form, the booking
    * drawer, the upload drawer, the queue.
@@ -252,8 +270,7 @@ export default function Dashboard() {
         <>
           {reminders}
           {day}
-          {OVERSEES_CASEWORK.includes(role) && <CaseworkDesk />}
-          {team}
+          {OVERSEES_CASEWORK.includes(role) && <CaseworkDesk team={teamCard} />}
         </>
       )}
 

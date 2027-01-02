@@ -77,6 +77,8 @@ const readRows = () => {
     return ROW_SIZES.includes(v) ? v : '10';
   } catch { return '10'; }
 };
+// A last page of 5 rows or fewer joins the page before it.
+const pageCount = (count, perPage) => Math.max(1, Math.ceil((count - 5) / perPage));
 
 function csvCell(v) {
   const s = v == null ? '' : String(v);
@@ -378,9 +380,9 @@ export default function Children() {
   });
   if (at.key !== listKey) setAt({ key: listKey, page: 1 });
   const perPage = rowsPer === 'all' ? visible.length || 1 : Number(rowsPer);
-  const pages = Math.max(1, Math.ceil(visible.length / perPage));
+  const pages = pageCount(visible.length, perPage);
   const page = Math.min(at.key === listKey ? at.page : 1, pages);
-  const shown = visible.slice((page - 1) * perPage, page * perPage);
+  const shown = visible.slice((page - 1) * perPage, page === pages ? visible.length : page * perPage);
   const pickRows = (v) => {
     setRowsPer(v);
     try { localStorage.setItem(ROWS_KEY, v); } catch { /* lasts until reload */ }

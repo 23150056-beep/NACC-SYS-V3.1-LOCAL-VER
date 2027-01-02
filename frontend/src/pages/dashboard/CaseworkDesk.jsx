@@ -4,7 +4,7 @@ import { useLayout } from '../../context/LayoutContext';
 import { Button, Icon } from '../../ui';
 import { useOpenFromLink } from '../../utils/links';
 import {
-  CardSkeleton, DeskHeader, NeedsYouNow, Workload,
+  CardSkeleton, DeskHeader, DeskTabs, NeedsYouNow, Workload, workloadBadge,
 } from './consoleParts';
 import { TransferDrawer, useTransferDone } from './TransferDrawer';
 import { PsychCaseloadDrawer, usePsychCaseloadDone } from './PsychCaseloadDrawer';
@@ -21,8 +21,8 @@ import { PsychCaseloadDrawer, usePsychCaseloadDone } from './PsychCaseloadDrawer
  * Only an account in OVERSEES_CASEWORK that is not the ISA mounts this; the ISA
  * keeps the admin console.
  *
- * The tiles, the rows that open under them and the workload card are the ones
- * the console draws (consoleParts.jsx). Every row opens a screen the Officer can
+ * The tiles, the rows that open under them, the workload card and the tabs are
+ * the ones the console draws (consoleParts.jsx). Every row opens a screen the Officer can
  * open: Records, with the record's own form or a search.
  */
 
@@ -75,7 +75,12 @@ function DeskActions({ narrow, onChanged }) {
   );
 }
 
-export default function CaseworkDesk() {
+const TABS = [['workload', 'Workload'], ['team', 'Clinical team']];
+
+// `team(plain)` draws the Dashboard's clinical team, or nothing when there is
+// none: a tab beside Workload, its own card if the desk did not load.
+export default function CaseworkDesk({ team }) {
+  const [tab, setTab] = useState('workload');
   const { paneWidth } = useLayout();
   const { data, failed, refused, busy, at: checkedAt, load } = useDeskOpening();
   const error = !failed ? '' : refused ? 'Only the ISA and the RACC Officer can open the casework desk.'
@@ -95,12 +100,25 @@ export default function CaseworkDesk() {
       <NeedsYouNow
         needs={data?.needs} groups={GROUPS} loadingText="Loading the casework desk…"
         error={data ? '' : error} canRetry={!refused} busy={busy} onRetry={refresh}
-        cols={tileCols} tight={tight}
+        cols={tileCols} tight={tight} foldClear
         footer={<DeskActions narrow={paneWidth < 560} onChanged={refreshAfterWrite} />}
       />
-      {data ? (
+      {data && team ? (
+        <DeskTabs
+          tabs={TABS} prefix="casework" label="Workload and clinical team"
+          tab={tab} onTab={setTab}
+          // Side by side, Workload is about this tall: the team keeps it, so the
+          // page does not move on a switch. A phone has no floor.
+          minHeight={paneWidth >= 520 ? 320 : undefined}
+          badges={{ workload: workloadBadge(data.workload, noSocialWorker) }}
+          panels={{
+            workload: <Workload plain workload={data.workload} noSocialWorker={noSocialWorker} twoCols={paneWidth >= 370} />,
+            team: team(true),
+          }}
+        />
+      ) : data ? (
         <Workload workload={data.workload} noSocialWorker={noSocialWorker} twoCols={paneWidth >= 370} />
-      ) : !error && (
+      ) : error ? team && team(false) : (
         <div aria-hidden="true">
           <CardSkeleton rows={5} minHeight={300} />
         </div>

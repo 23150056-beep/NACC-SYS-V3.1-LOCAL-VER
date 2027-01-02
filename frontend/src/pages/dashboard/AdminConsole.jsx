@@ -13,7 +13,8 @@ import { useOpenFromLink } from '../../utils/links';
 import { agencyDateText, agencyDay, agencyToday, clock, dayDiff } from '../../utils/time';
 import ConsoleActions from './ConsoleActions';
 import {
-  CardHead, CardSkeleton, DeskHeader, NeedsYouNow, Quiet, SubHead, Workload, cardStyle, linkBtn, monthDay, plural,
+  CardHead, CardSkeleton, DeskHeader, DeskTabs, NeedsYouNow, Quiet, SubHead, Workload, linkBtn, monthDay, plural,
+  workloadBadge,
 } from './consoleParts';
 import UserAvatar from '../../components/UserAvatar';
 import './dashboard.css';
@@ -551,35 +552,15 @@ function ConsoleTabs({ data, noSocialWorker, paneWidth }) {
     });
   });
 
-  const onKeyDown = (e) => {
-    const at = TABS.findIndex(([k]) => k === tab);
-    const to = { ArrowRight: at + 1, ArrowLeft: at - 1, Home: 0, End: TABS.length - 1 }[e.key];
-    if (to === undefined) return;
-    e.preventDefault();
-    const [key] = TABS[(to + TABS.length) % TABS.length];
-    setTab(key);
-    buttons.current[key]?.focus();
-  };
-
   const { workload } = data;
   const temp = data.people.temp_passwords.length;
-  // What the Workload card already warns about: nobody to hold a child, or no hours.
-  const unheld = workload.unassigned + noSocialWorker
-    + [...workload.psychologists.filter((p) => p.inactive_account), ...workload.social_workers.filter((s) => s.inactive_account)]
-      .reduce((sum, p) => sum + p.active, 0);
-  const noHours = workload.no_availability.length;
   // From the queue, not the log: the log keeps only the newest five lockouts.
   const lockouts = data.needs.find((q) => q.key === 'lockouts')?.count ?? 0;
   // [what is drawn, what a screen reader is told after it, red or amber]
   const badges = {
     health: health.flagged ? [health.flagged, 'to check', health.bad] : null,
     people: temp ? [temp, `temporary ${plural(temp, 'password', 'passwords')} not changed`] : null,
-    workload: unheld || noHours ? [
-      <Icon key="w" name="alert-triangle" size={12} />,
-      // No figure for children: one with neither worker would count twice.
-      [unheld && 'children with no holder',
-        noHours && `${noHours} with no availability`].filter(Boolean).join(', '),
-    ] : null,
+    workload: workloadBadge(workload, noSocialWorker),
     security: lockouts ? [lockouts, `${plural(lockouts, 'lockout', 'lockouts')} in the last 24 hours`] : null,
   };
 
@@ -591,41 +572,17 @@ function ConsoleTabs({ data, noSocialWorker, paneWidth }) {
   };
 
   return (
-    <div ref={card} className="racco-glass" style={cardStyle}>
-      {data.recovery_key_set && (
+    <DeskTabs
+      tabs={TABS} prefix="console" label="System, people, workload and security"
+      tab={tab} onTab={setTab} panels={panels} badges={badges} cardRef={card} buttons={buttons}
+      // A floor under the wide panels, so a short one does not pull the page up.
+      minHeight={paneWidth >= 700 ? 250 : undefined}
+      above={data.recovery_key_set && (
         <div role="status" style={{ padding: '10px 14px', borderBottom: '1px solid var(--border)', background: 'var(--warning-50)', color: 'var(--warning-700)', fontSize: 12.5, lineHeight: 1.45, fontWeight: 700 }}>
           The recovery key (ISA_RECOVERY_PASSWORD) is still set on the server. Remove it now that you are back in.
         </div>
       )}
-      <div className="dash-tabs" role="tablist" aria-label="System, people, workload and security" onKeyDown={onKeyDown}>
-        {TABS.map(([key, label]) => (
-          <button
-            key={key} type="button" role="tab" id={`console-tab-${key}`} aria-controls={`console-panel-${key}`}
-            aria-selected={tab === key} tabIndex={tab === key ? 0 : -1}
-            ref={(el) => { buttons.current[key] = el; }}
-            className="racco-btn dash-tab dash-inset" onClick={() => setTab(key)}
-          >
-            {label}
-            {badges[key] && (
-              <span className={`dash-badge${badges[key][2] ? ' is-danger' : ''}`}>
-                <span aria-hidden="true" style={{ display: 'inline-flex' }}>{badges[key][0]}</span>
-                <span className="racco-sr-only">{typeof badges[key][0] === 'number' ? `${badges[key][0]} ` : ''}{badges[key][1]}</span>
-              </span>
-            )}
-          </button>
-        ))}
-      </div>
-      {TABS.map(([key]) => (
-        // A floor under the wide panels, so a short one does not pull the page up.
-        <div
-          key={key} role="tabpanel" id={`console-panel-${key}`} aria-labelledby={`console-tab-${key}`}
-          hidden={tab !== key} tabIndex={0} className="dash-inset"
-          style={paneWidth >= 700 ? { minHeight: 250 } : undefined}
-        >
-          {panels[key]}
-        </div>
-      ))}
-    </div>
+    />
   );
 }
 
